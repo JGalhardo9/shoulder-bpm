@@ -57,8 +57,12 @@ def logout(request: Request) -> dict[str, bool]:
 
 class DevLogin(BaseModel):
     login: str = Field(min_length=1, max_length=200)
-    nome: str = Field(min_length=1, max_length=200)
-    grupos: list[str] = []
+
+
+def _nome_do_login(login: str) -> str:
+    """'ana.silva@empresa.com' -> 'Ana Silva'"""
+    partes = login.split("@")[0].replace("_", ".").replace("-", ".").split(".")
+    return " ".join(p.capitalize() for p in partes if p) or login
 
 
 @router.post("/auth/dev-login")
@@ -67,9 +71,10 @@ def dev_login(
 ) -> UsuarioLogado:
     if not settings.dev_login_ativo:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
-    perfil = PerfilExterno(
-        login=dados.login.lower(), nome=dados.nome, email=None, grupos=tuple(dados.grupos)
-    )
+    login = dados.login.strip().lower()
+    admins = {a.strip().lower() for a in settings.dev_login_admins}
+    grupos = (settings.grupo_dev,) if login in admins else ()
+    perfil = PerfilExterno(login=login, nome=_nome_do_login(login), email=None, grupos=grupos)
     return iniciar_sessao(request, perfil, repo, settings)
 
 

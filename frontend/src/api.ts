@@ -68,10 +68,10 @@ export interface Inicio {
 export const api = {
   me: () => requisicao<Usuario>("/api/me"),
   configLogin: () => requisicao<ConfigLogin>("/auth/config"),
-  devLogin: (login: string, nome: string, grupos: string[]) =>
+  devLogin: (login: string) =>
     requisicao<Usuario>("/auth/dev-login", {
       method: "POST",
-      body: JSON.stringify({ login, nome, grupos }),
+      body: JSON.stringify({ login }),
     }),
   logout: () => requisicao<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   inicio: () => requisicao<Inicio>("/api/inicio"),

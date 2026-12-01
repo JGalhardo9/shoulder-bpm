@@ -10,8 +10,6 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   const [config, setConfig] = useState<ConfigLogin | null>(null);
   const [erro, setErro] = useState<string | null>(erroInicial);
   const [login, setLogin] = useState("");
-  const [nome, setNome] = useState("");
-  const [dev, setDev] = useState(true);
 
   useEffect(() => {
     api.configLogin().then(setConfig).catch(() => setErro("Servidor indisponível."));
@@ -20,7 +18,7 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   const entrarDev = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      aoEntrar(await api.devLogin(login, nome || login, dev ? ["BPM-DEV"] : []));
+      aoEntrar(await api.devLogin(login));
     } catch (err) {
       setErro((err as Error).message);
     }
@@ -49,17 +47,10 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
             <strong style={{ fontSize: 14 }}>Login de desenvolvimento</strong>
             <label className="campo">
               Login
-              <input required value={login} onChange={(e) => setLogin(e.target.value)} />
+              <input required autoFocus autoComplete="username" value={login}
+                onChange={(e) => setLogin(e.target.value)} />
             </label>
-            <label className="campo">
-              Nome
-              <input value={nome} onChange={(e) => setNome(e.target.value)} />
-            </label>
-            <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
-              <input type="checkbox" checked={dev} onChange={(e) => setDev(e.target.checked)} />
-              Desenvolvedor (grupo BPM-DEV)
-            </label>
-            <button type="submit" className="botao botao-secundario">Entrar (dev)</button>
+            <button type="submit" className="botao">Entrar</button>
           </form>
         )}
       </section>

@@ -221,7 +221,7 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 Já decidido: login pelo Okta (AD); SQL Server 2022 Enterprise (CU27) em Windows Server 2022; procedures em `dbo` com o prefixo do processo; migração gradual, um processo por vez, começando por um piloto.
 
-- **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`, e o Início mostra o botão de Administração só para esse grupo.
+- **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
 - **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
   - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
   - Fontes: Shoulder Serif nos títulos e Shoulder Sans nos textos.
@@ -242,5 +242,5 @@ Já decidido: login pelo Okta (AD); SQL Server 2022 Enterprise (CU27) em Windows
 - **Backend** (`backend/`): `uv sync`, copiar `.env.example` para `.env` e preencher, `uv run alembic upgrade head`, `uv run uvicorn app.main:app --reload --port 8000`.
 - **Frontend** (`frontend/`): `npm install` e `npm run dev` (porta 5173, com proxy de `/api`, `/auth` e `/health` para a API).
 - **Verificações** (as mesmas da CI): `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app tests`, `uv run pytest` e `npm run build`.
-- Com `BPM_AMBIENTE=dev`, a tela de login mostra um login simulado, que fica desligado em homologação e produção. Fora de `dev`, a API não sobe sem Okta e `BPM_SESSION_SECRET`.
+- Com `BPM_AMBIENTE=dev`, a tela de login mostra um login simulado (só o login; o nome é deduzido dele), que fica desligado em homologação e produção. Os logins em `BPM_DEV_LOGIN_ADMINS` (padrão `admin`) entram como DEV. Fora de `dev`, a API não sobe sem Okta e `BPM_SESSION_SECRET`.
 - Cada fase cria as suas tabelas em `app/infra/modelos.py` e numa migração Alembic nova. Os textos são `NVARCHAR` e as datas `DATETIME2` em UTC.

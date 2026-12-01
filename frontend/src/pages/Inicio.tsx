@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
 import { api, type Inicio as DadosInicio, type ProcessoResumo, type Usuario } from "../api";
 
 function primeiroNome(nome: string) {
@@ -48,16 +47,6 @@ export default function Inicio({ usuario }: { usuario: Usuario }) {
           </p>
         )}
       </section>
-
-      {usuario.eh_dev && (
-        <section className="faixa-admin" aria-label="Administração">
-          <div>
-            <strong>Administração</strong>
-            <span>Construtor de processos, fontes de dados e fila de atenção.</span>
-          </div>
-          <Link to="/admin" className="botao">Abrir administração</Link>
-        </section>
-      )}
 
       {erro && <p className="aviso-erro">{erro}</p>}
 

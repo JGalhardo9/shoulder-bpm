@@ -41,6 +41,8 @@ class Settings(BaseSettings):
 
     # Login simulado: só existe em desenvolvimento, nunca em hml/prod
     dev_login_habilitado: bool = True
+    # Logins que, no login simulado, entram como DEV (ex.: BPM_DEV_LOGIN_ADMINS=["admin","juliano"])
+    dev_login_admins: list[str] = ["admin"]
 
     @model_validator(mode="after")
     def _exigir_segredos_fora_de_dev(self) -> "Settings":
