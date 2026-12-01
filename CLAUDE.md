@@ -203,6 +203,7 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm`, login pelo Okta, layout base com o menu do protótipo.
    - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
+   - Status: 🟡 código pronto e testado; falta validar com o SQL Server de desenvolvimento e o app do Okta.
 2. **Catálogo de procedures.** Leitura de `sys.procedures`/`sys.parameters`, tela de habilitar procedures, execução segura com log em `ExecucaoAutomacao`.
    - Pronto quando: a TI habilita uma procedure real e executa um teste pela tela.
 3. **Construtor de formulário.** Tipos de campo, condições, listas por procedure, preenchimento automático e pré-visualização ao vivo.
@@ -226,4 +227,12 @@ Já decidido: login pelo Okta (AD); SQL Server 2022 Enterprise (CU27) em Windows
 
 * [ ] Existe um banco de homologação (cópia de produção) ou é preciso criar?
 * [ ] Qual servidor de e-mail (SMTP) o sistema deve usar para os avisos?
-* [ ] Onde ficará o repositório e a integração contínua (GitHub, Azure DevOps, GitLab)?
+* [x] Onde ficará o repositório e a integração contínua? GitHub (`JGalhardo9/shoulder-bpm`) com GitHub Actions.
+
+## Como rodar em desenvolvimento
+
+- **Backend** (`backend/`): `uv sync`, copiar `.env.example` para `.env` e preencher, `uv run alembic upgrade head`, `uv run uvicorn app.main:app --reload --port 8000`.
+- **Frontend** (`frontend/`): `npm install` e `npm run dev` (porta 5173, com proxy de `/api`, `/auth` e `/health` para a API).
+- **Verificações** (as mesmas da CI): `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy app tests`, `uv run pytest` e `npm run build`.
+- Com `BPM_AMBIENTE=dev`, a tela de login mostra um login simulado, que fica desligado em homologação e produção. Fora de `dev`, a API não sobe sem Okta e `BPM_SESSION_SECRET`.
+- Cada fase cria as suas tabelas em `app/infra/modelos.py` e numa migração Alembic nova. Os textos são `NVARCHAR` e as datas `DATETIME2` em UTC.

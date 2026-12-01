@@ -1,0 +1,100 @@
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.config import Ambiente, Settings
+from app.infra.okta import perfil_do_token
+from tests.conftest import RepositorioUsuariosMemoria
+
+
+def test_health(cliente: TestClient) -> None:
+    r = cliente.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "ambiente": "dev"}
+
+
+def test_sem_login_retorna_401(cliente: TestClient) -> None:
+    assert cliente.get("/api/me").status_code == 401
+    assert cliente.get("/api/inicio").status_code == 401
+
+
+def test_dev_login_e_inicio_vazio(cliente: TestClient, repo: RepositorioUsuariosMemoria) -> None:
+    r = cliente.post(
+        "/auth/dev-login", json={"login": "Ana.Silva", "nome": "Ana Silva", "grupos": ["BPM-TI"]}
+    )
+    assert r.status_code == 200
+    assert r.json()["login"] == "ana.silva"
+    assert r.json()["eh_ti"] is True
+    assert "ana.silva" in repo.perfis
+
+    me = cliente.get("/api/me").json()
+    assert me["nome"] == "Ana Silva"
+
+    inicio = cliente.get("/api/inicio").json()
+    assert inicio == {"mais_usados": [], "tarefas": [], "solicitacoes": []}
+
+
+def test_usuario_fora_do_grupo_ti(cliente: TestClient) -> None:
+    r = cliente.post("/auth/dev-login", json={"login": "joao", "nome": "João", "grupos": ["Lojas"]})
+    assert r.json()["eh_ti"] is False
+
+
+def test_logout_encerra_sessao(cliente: TestClient) -> None:
+    cliente.post("/auth/dev-login", json={"login": "joao", "nome": "João"})
+    assert cliente.get("/api/me").status_code == 200
+    cliente.post("/auth/logout")
+    assert cliente.get("/api/me").status_code == 401
+
+
+def test_config_login_em_dev(cliente: TestClient) -> None:
+    assert cliente.get("/auth/config").json() == {"okta": False, "dev_login": True}
+
+
+def test_dev_login_nao_existe_em_producao(cliente_producao: TestClient) -> None:
+    r = cliente_producao.post("/auth/dev-login", json={"login": "x", "nome": "X"})
+    assert r.status_code == 404
+    assert cliente_producao.get("/auth/config").json() == {"okta": True, "dev_login": False}
+
+
+def test_okta_nao_configurado_em_dev(cliente: TestClient) -> None:
+    assert cliente.get("/auth/login").status_code == 503
+
+
+def test_producao_exige_segredos() -> None:
+    with pytest.raises(ValidationError):
+        Settings(ambiente=Ambiente.PRODUCAO, _env_file=None)
+
+
+def test_perfil_do_token_okta() -> None:
+    perfil = perfil_do_token(
+        {
+            "sub": "00u1",
+            "preferred_username": "Maria.Souza@empresa.com.br",
+            "name": "Maria Souza",
+            "email": "maria.souza@empresa.com.br",
+            "groups": ["BPM-TI", "Lojas"],
+        }
+    )
+    assert perfil.login == "maria.souza@empresa.com.br"
+    assert perfil.nome == "Maria Souza"
+    assert perfil.grupos == ("BPM-TI", "Lojas")
+
+
+def test_perfil_do_token_sem_grupos() -> None:
+    perfil = perfil_do_token({"sub": "00u2"})
+    assert perfil.login == "00u2"
+    assert perfil.grupos == ()
+
+
+def test_sem_banco_configurado_retorna_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient as Cliente
+
+    from app.infra import db
+    from app.main import create_app
+
+    monkeypatch.setattr(db, "get_settings", lambda: Settings(_env_file=None))
+    db.get_engine.cache_clear()
+    with Cliente(create_app(Settings(_env_file=None))) as c:
+        r = c.post("/auth/dev-login", json={"login": "x", "nome": "X"})
+    assert r.status_code == 503
+    assert "BPM_DATABASE_URL" in r.json()["detail"]

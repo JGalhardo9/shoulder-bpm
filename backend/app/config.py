@@ -1,0 +1,65 @@
+"""Configuração lida de variáveis de ambiente (prefixo BPM_) ou do arquivo .env.
+
+Senhas e segredos nunca ficam no código nem no repositório.
+"""
+
+from enum import StrEnum
+from functools import lru_cache
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SEGREDO_DEV = "segredo-apenas-para-desenvolvimento"
+
+
+class Ambiente(StrEnum):
+    DESENVOLVIMENTO = "dev"
+    HOMOLOGACAO = "hml"
+    PRODUCAO = "prod"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="BPM_", env_file=".env", extra="ignore")
+
+    ambiente: Ambiente = Ambiente.DESENVOLVIMENTO
+
+    # Banco: URL SQLAlchemy, ex.:
+    # mssql+pyodbc://usuario:senha@servidor/banco?driver=ODBC+Driver+18+for+SQL+Server
+    database_url: SecretStr | None = None
+
+    # Sessão (cookie assinado)
+    session_secret: SecretStr = SecretStr(_SEGREDO_DEV)
+    session_max_age_horas: int = 10
+
+    # Okta (OIDC)
+    okta_issuer: str | None = None  # ex.: https://empresa.okta.com/oauth2/default
+    okta_client_id: str | None = None
+    okta_client_secret: SecretStr | None = None
+
+    # Grupo do AD que dá acesso à área de Administração (TI)
+    grupo_ti: str = "BPM-TI"
+
+    # Login simulado: só existe em desenvolvimento, nunca em hml/prod
+    dev_login_habilitado: bool = True
+
+    @model_validator(mode="after")
+    def _exigir_segredos_fora_de_dev(self) -> "Settings":
+        if self.ambiente != Ambiente.DESENVOLVIMENTO:
+            if self.session_secret.get_secret_value() == _SEGREDO_DEV:
+                raise ValueError("Defina BPM_SESSION_SECRET fora do ambiente de desenvolvimento")
+            if not self.okta_configurado:
+                raise ValueError("Okta é obrigatório fora do ambiente de desenvolvimento")
+        return self
+
+    @property
+    def okta_configurado(self) -> bool:
+        return bool(self.okta_issuer and self.okta_client_id and self.okta_client_secret)
+
+    @property
+    def dev_login_ativo(self) -> bool:
+        return self.ambiente == Ambiente.DESENVOLVIMENTO and self.dev_login_habilitado
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

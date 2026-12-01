@@ -1,0 +1,62 @@
+import { useCallback, useEffect, useState } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
+import { api, NaoAutenticado, type Usuario } from "./api";
+import Layout from "./components/Layout";
+import EmConstrucao from "./pages/EmConstrucao";
+import Inicio from "./pages/Inicio";
+import Login from "./pages/Login";
+
+export default function App() {
+  const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    setErro(null);
+    try {
+      setUsuario(await api.me());
+    } catch (e) {
+      setUsuario(null);
+      if (!(e instanceof NaoAutenticado)) setErro("Não foi possível falar com o servidor.");
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+
+  const sair = async () => {
+    await api.logout();
+    setUsuario(null);
+  };
+
+  if (carregando) return null;
+  if (!usuario) return <Login erroInicial={erro} aoEntrar={setUsuario} />;
+
+  return (
+    <Routes>
+      <Route element={<Layout usuario={usuario} aoSair={sair} />}>
+        <Route index element={<Inicio usuario={usuario} />} />
+        <Route path="nova" element={<EmConstrucao titulo="Nova solicitação" fase={6} />} />
+        <Route path="tarefas" element={<EmConstrucao titulo="Minhas tarefas" fase={6} />} />
+        <Route path="acompanhar" element={<EmConstrucao titulo="Acompanhar" fase={6} />} />
+        {usuario.eh_ti && (
+          <>
+            <Route
+              path="admin/construtor"
+              element={<EmConstrucao titulo="Construtor de processos" fase={3} />}
+            />
+            <Route
+              path="admin/catalogo"
+              element={<EmConstrucao titulo="Fontes de dados" fase={2} />}
+            />
+          </>
+        )}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
