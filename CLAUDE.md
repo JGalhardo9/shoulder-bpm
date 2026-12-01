@@ -1,0 +1,229 @@
+# Novo BPM — Especificação do MVP
+
+Dec 1, 2026 · @Juliano
+
+Este documento é o guia de construção do novo BPM: um motor genérico onde a TI só desenha processos, os usuários só preenchem e acompanham, e todo trabalho operacional roda pelas stored procedures que já existem no SQL Server. Ele foi escrito para ser levado ao Claude Code como especificação do projeto.
+
+## Visão e princípios
+
+O sistema substitui a plataforma atual, que separa a criação em várias telas (Processos, Workflows, eForms, Componentes), exige configuração técnica a cada processo e deixa tarefas sem prazo e sem responsável.
+
+1. **Genérico.** Nenhum processo é programado. TIC.01, uniforme ou qualquer outro existem só como dados (definição + formulário), criados pela TI no construtor.
+2. **A TI só cria processos.** Não há tarefa manual da TI dentro dos fluxos. A TI só é acionada quando uma automação falha.
+3. **Procedures são a única integração.** Listas do formulário (funcionários, filiais, produtos) e ações (liberar acesso, registrar pedido) são procedures do mesmo banco SQL Server. O sistema lê os parâmetros sozinho; criar processo nunca exige código.
+4. **Simples para quem usa.** Busca em linguagem natural, formulário em passos, só os campos relevantes, salvamento automático, e sempre visível quem está com o pedido e até quando.
+5. **Toda tarefa tem dono e prazo.** Responsável é sempre um papel ("supervisor da filial de quem pediu"), nunca uma pessoa fixa.
+6. **Versões imutáveis.** Publicar cria uma versão nova; um pedido aberto termina na versão em que começou.
+7. **Seguro por padrão.** Auditoria, histórico, anexos, comentários e prazos vêm ligados em todo processo.
+
+## Escopo do MVP
+
+O MVP está pronto quando um processo real, criado só pelo construtor, roda de ponta a ponta em produção: formulário com listas de procedures, aprovação com prazo, regra, automação por procedure e acompanhamento.
+
+| Entra no MVP | Fica para depois |
+| --- | --- |
+| Login pelo Okta (AD), usuários, grupos e papéis | Geração de rascunho de processo por IA (texto → etapas) |
+| Construtor: etapas (início, aprovação, tarefa, regra, automação, aviso, fim) | Modelos prontos e cópia de processo |
+| Construtor de formulário com pré-visualização ao vivo e campos condicionais | Dashboards e indicadores de SLA |
+| Catálogo de procedures: listas e automações, parâmetros lidos do banco | Integrações fora do SQL Server (APIs, e-mail recebido) |
+| Versionamento: rascunho, testar, publicar, versões imutáveis | Aplicativo mobile (o web já será responsivo) |
+| Início do usuário com busca, minhas tarefas e minhas solicitações | Assinatura eletrônica |
+| Formulário em passos com salvamento automático | Importação dos processos da plataforma atual |
+| Acompanhamento em linha do tempo, comentários e anexos |  |
+| Prazos por etapa, lembretes e aviso de atraso |  |
+| Auditoria completa e view de relatório por processo |  |
+
+## Arquitetura e stack recomendada
+
+O backend será em Python 3.12 com FastAPI, e o frontend em React com TypeScript. Python conversa bem com SQL Server pelo pyodbc, e o desenho do sistema não muda com a escolha da linguagem.
+
+&#91;embedded content: arquitetura do MVP · 3 camadas\]
+
+O navegador só fala com a API. Dentro dela, o construtor grava definições, o motor avança os pedidos e o catálogo é o único caminho até as procedures; automações e prazos rodam em jobs com fila.
+
+| Peça | Escolha | Por quê |
+| --- | --- | --- |
+| API | Python 3.12 + FastAPI | Rápido de desenvolver, validação com Pydantic e documentação da API gerada sozinha |
+| Acesso ao schema bpm | SQLAlchemy 2 + Alembic | Migrações do banco versionadas junto com o código |
+| Chamada de procedures | pyodbc + ODBC Driver 18 for SQL Server | Execução de procedures com parâmetros tipados, sem SQL montado em texto |
+| Jobs e retentativas | Worker Python separado (APScheduler), com a fila numa tabela do schema bpm | Sem infraestrutura nova; Celery com Redis só se o volume exigir |
+| Frontend | React + TypeScript + Vite | Construtor e formulários dinâmicos com pré-visualização ao vivo |
+| Login | Okta via OIDC (Authlib), com os grupos do AD enviados pelo Okta | Usuários e grupos que a empresa já mantém |
+| Hospedagem | Windows Server: API e worker como serviços do Windows, com o IIS na frente como proxy reverso | O servidor de produção da empresa é Windows |
+
+## Modelo de dados
+
+Todas as tabelas do sistema ficam num schema próprio, `bpm`, no mesmo SQL Server das procedures. A definição de cada processo (etapas, regras e formulários) é guardada como JSON numa versão imutável; os dados preenchidos ficam em JSON na instância, e uma view por processo os expõe em colunas para relatórios, substituindo o mapeamento manual de exportação de hoje.
+
+| Tabela | Guarda | Campos principais |
+| --- | --- | --- |
+| `Usuario`, `Grupo`, `UsuarioGrupo` | Pessoas e grupos, vindos do Okta a cada login | login, nome, e-mail, ativo |
+| `Processo` | O processo em si | código, nome, área, palavras de busca, quem pode abrir |
+| `ProcessoVersao` | Cada versão publicada ou em rascunho | número, status (rascunho, publicada, arquivada), definição JSON, publicada por/em |
+| `ProcedureCatalogo` | Procedures liberadas para uso | nome, tipo (lista, ação, responsável), parâmetros lidos do banco, habilitada |
+| `Instancia` | Cada pedido (protocolo) | protocolo, versão, status, solicitante, dados JSON, criada/concluída em |
+| `Tarefa` | Cada etapa humana de um pedido | etapa, responsável resolvido, status, prazo, decisão, concluída por/em |
+| `ExecucaoAutomacao` | Cada chamada de procedure | procedure, parâmetros enviados, resultado, tentativa, erro, duração |
+| `Evento` | Trilha de auditoria | instância, tipo, usuário, data, antes/depois |
+| `Comentario`, `Anexo` | Conversa e arquivos do pedido | autor, texto ou arquivo, data |
+
+Um rascunho em preenchimento é uma `Instancia` com status rascunho; o salvamento automático só atualiza o JSON de dados.
+
+Exemplo resumido da definição de uma versão:
+
+```json
+{
+  "etapas": [
+    { "id": "inicio", "tipo": "inicio", "formulario": "f_pedido" },
+    { "id": "aprov", "tipo": "aprovacao", "responsavel": { "procedure": "sp_supervisor_da_filial", "param": "filial" }, "prazoDiasUteis": 1 },
+    { "id": "regra1", "tipo": "regra", "se": { "campo": "quantidade", "op": ">", "valor": 5 }, "entao": "aprovRH", "senao": "registrar" },
+    { "id": "registrar", "tipo": "automacao", "procedure": "sp_registra_pedido_uniforme", "parametros": { "@quantidade": "quantidade", "@protocolo": "$protocolo" }, "seErro": "retentar3" },
+    { "id": "fim", "tipo": "fim" }
+  ],
+  "transicoes": [["inicio","aprov"],["aprov","regra1"],["registrar","fim"]],
+  "formularios": { "f_pedido": { "passos": [ { "titulo": "Pedido", "campos": [ { "id": "quantidade", "tipo": "numero", "rotulo": "Quantidade", "obrigatorio": true } ] } ] } }
+}
+```
+
+## Motor de execução e catálogo de procedures
+
+O motor avança cada pedido etapa por etapa a partir da definição da versão: etapas humanas viram `Tarefa` com prazo, regras são avaliadas na hora, e automações vão para uma fila de jobs com retentativa.
+
+**Três usos de procedure**, todos cadastrados no catálogo:
+
+| Tipo | Para que serve | Contrato esperado |
+| --- | --- | --- |
+| Lista | Opções de um campo (funcionários, filiais) | Recebe filtros opcionais; devolve `id`, `rotulo` e colunas extras, que podem preencher outros campos sozinhas |
+| Ação | Etapa de automação (liberar acesso, registrar pedido) | Recebe parâmetros ligados a campos ou ao sistema (`$protocolo`, `$solicitante`); pode devolver uma linha cujos valores voltam para os dados do pedido |
+| Responsável | Resolver um papel relativo ("supervisor da filial X") | Recebe um valor do pedido; devolve um ou mais logins |
+
+**Leitura dos parâmetros.** O catálogo lê `sys.procedures` e `sys.parameters` (nome, tipo, tamanho, se é de saída) e guarda em cache. Ao escolher a procedure no construtor, cada parâmetro é ligado automaticamente ao campo de nome mais parecido; a TI só confere. Um botão "Atualizar do banco" relê os parâmetros quando uma procedure mudar, e o construtor avisa as versões afetadas.
+
+**Padrão das procedures.** Elas ficam em `dbo` e começam pelo código do processo (`CML01_`, `CML03_`, `COM01_`); o catálogo usa esse prefixo para agrupá-las por processo. Cópias de backup e teste (terminadas em `_BKP`, `_BKP_<data>`, `_TESTE`, `_dev`, uma data ou um nome de pessoa) ficam ocultas por padrão. O catálogo também avisa sobre prefixos quase iguais, como `CMLO5_` (com a letra O) ao lado de `CML05_` (com zero), que hoje existem lado a lado.
+
+Procedures de aviso e de prazo, como `CML03_NOTIFICA_SLA_ATRASO_ATIVIDADE`, podem continuar como etapas de automação, mas o motor já controla prazos e avisos sozinho; decida caso a caso ao migrar cada processo.
+
+**Execução.** Sempre pelo pyodbc com parâmetros nomeados e tipados (`EXEC dbo.procedure @param = ?`), com o nome da procedure conferido contra o catálogo antes de cada chamada; nunca SQL montado com texto vindo do usuário. O sistema usa um login de banco próprio, com permissão só de `EXECUTE` nas procedures liberadas e de leitura e escrita no schema `bpm`. Só procedures marcadas como habilitadas no catálogo podem ser usadas.
+
+**Falhas.** Cada chamada gera um registro em `ExecucaoAutomacao`. A política padrão é tentar de novo 3 vezes com intervalo crescente; se ainda falhar, o pedido fica com status "Erro na automação" e cai numa fila de atenção da TI, que pode reexecutar depois de corrigir a causa. Esse é o único ponto em que a TI atua num pedido.
+
+**Prazos.** Um job periódico calcula prazos em dias úteis (com calendário de feriados), manda lembrete antes do vencimento e marca atraso. Se a etapa estiver configurada para isso, o atraso repassa a tarefa ao gestor.
+
+## Telas e comportamento
+
+São seis telas no MVP, todas responsivas e seguindo o [protótipo](https://claude.ai/artifact/34Lw5Y9ECqTo7UyMJkKqAh), que serve de referência visual para o Claude Code.
+
+| Tela | Quem usa | Comportamento essencial |
+| --- | --- | --- |
+| Início | Todos | Busca por texto livre nos nomes e palavras-chave dos processos que a pessoa pode abrir; mais usados; minhas tarefas ordenadas por prazo (atrasadas primeiro); minhas solicitações com progresso |
+| Preencher | Solicitante e responsáveis | Formulário em passos com barra de progresso; campos condicionais; listas e preenchimento automático por procedure; salvamento automático; revisão final mostrando quem aprova e o prazo |
+| Tarefa | Responsável | Os dados do pedido, o formulário da etapa (se houver) e os botões de decisão; reprovar exige motivo |
+| Acompanhar | Solicitante e envolvidos | Linha do tempo com etapa atual, responsável e prazo; enviar lembrete; comentários e anexos; histórico completo |
+| Criar processo | TI | Quatro passos: começar, etapas, formulário (com pré-visualização ao vivo), publicar com verificação automática |
+| Catálogo e atenção | TI | Habilitar procedures, ver parâmetros, reler do banco; fila de automações com erro para reexecutar |
+
+**Campos do formulário no MVP:** texto curto e longo, número, data, escolha única e múltipla, lista de procedure, anexo, tabela de itens (linhas repetidas) e texto informativo. Cada campo tem pergunta, ajuda opcional, obrigatório, valor padrão e condição para aparecer ("mostrar quando campo X = valor").
+
+**Verificação ao publicar:** toda etapa humana tem responsável e prazo; toda regra aponta para etapas existentes; todo parâmetro obrigatório de procedure está ligado; nenhum campo obrigatório fica impossível de preencher; não há etapas sem saída.
+
+## Arquitetura técnica
+
+O código é um monólito modular num único repositório, com o motor de execução isolado em Python puro. Estas regras valem desde a Fase 1 e o Claude Code deve segui-las em todas as fases.
+
+### Organização do código
+
+```text
+bpm/
+  backend/
+    app/
+      api/          # rotas FastAPI: só entrada, saída e permissões
+      motor/        # motor de execução: Python puro, sem FastAPI e sem banco
+      construtor/   # definições, validação e publicação de versões
+      formularios/  # esquema de campos, condições e validação de respostas
+      catalogo/     # leitura de parâmetros e execução de procedures
+      infra/        # SQLAlchemy, pyodbc, Okta, e-mail, arquivos
+      worker/       # jobs: automações, prazos e lembretes
+    migrations/     # Alembic
+    tests/
+  frontend/         # React + TypeScript + Vite
+  CLAUDE.md         # esta especificação (fonte única)
+```
+
+As dependências só vão num sentido: `api` → módulos → `motor`. O motor nunca importa `infra`; ele recebe por injeção as interfaces de que precisa (repositório de pedidos, executor de procedure, notificador, relógio). Assim o motor é testado sozinho, sem banco.
+
+### Ambientes e modo de teste
+
+| Ambiente | Banco | Procedures |
+| --- | --- | --- |
+| Desenvolvimento | Banco de desenvolvimento | Simuladas por padrão |
+| Homologação | Cópia do banco de produção | Executadas de verdade |
+| Produção | Banco de produção | Executadas de verdade |
+
+O botão "Testar como usuário" cria pedidos marcados como teste. Neles as automações não rodam: o histórico registra qual procedure seria chamada e com quais parâmetros. Um pedido de teste nunca executa uma procedure de produção.
+
+### Execução segura das automações
+
+- **Sem execução duplicada:** cada execução tem uma chave única (protocolo + etapa + versão), gravada em `ExecucaoAutomacao` com índice único. O worker nunca repete uma chave que terminou com sucesso. Quando a procedure aceitar, a chave também vai como parâmetro (`@chave_execucao`), para ela própria ignorar repetições.
+- **Retentativa só quando faz sentido:** timeout, deadlock (erro 1205) e queda de conexão são tentados de novo. Erro de negócio lançado pela procedure (`RAISERROR`/`THROW`) vai direto para a fila de atenção da TI.
+- **Tempo limite:** 60 segundos por chamada, ajustável por procedure no catálogo.
+- **Consistência:** o resultado da procedure e o avanço do pedido são gravados juntos, na mesma transação do schema `bpm`.
+
+### Concorrência
+
+- `Instancia` e `Tarefa` têm coluna `rowversion`. Toda decisão envia a versão que a tela leu; se mudou, a API responde 409 e a tela avisa que a tarefa já foi concluída por outra pessoa.
+- O worker reserva jobs com `UPDATE TOP (n) ... WITH (UPDLOCK, READPAST, ROWLOCK) OUTPUT ...`, para que mais de um worker possa rodar sem pegar o mesmo job.
+
+### Regras e condições
+
+Regras e condições de campo são uma árvore JSON (`campo`, `op`, `valor`, combinadas com `e`/`ou`), avaliada por um interpretador próprio com operadores fixos. Nunca se usa `eval` ou `exec`. Toda regra é validada na publicação.
+
+### Avisos
+
+Uma interface `Notificador` com duas implementações no MVP: e-mail por SMTP (servidor da empresa) e notificação dentro do sistema. Teams pode entrar depois sem mudar o motor.
+
+### Testes
+
+- **Motor, regras e formulários:** testes unitários com pytest, sem banco, cobrindo todos os tipos de etapa e caminhos de regra.
+- **Catálogo e repositórios:** testes de integração contra um SQL Server 2022 de desenvolvimento.
+- **Ponta a ponta:** Playwright cobrindo criar processo, preencher, aprovar e executar automação.
+- Nenhuma fase do plano termina com teste falhando.
+
+### Deploy e operação
+
+- Git com integração contínua rodando ruff (estilo), mypy (tipos), pytest e o build do frontend a cada alteração.
+- No Windows Server 2022, a API (Uvicorn) e o worker rodam como serviços do Windows; o IIS faz o HTTPS, serve o frontend e repassa as chamadas para a API.
+- Configuração por variáveis de ambiente; senha do banco e segredo do Okta nunca ficam no código nem no repositório.
+- Logs estruturados em JSON, com o protocolo em cada linha; endpoint `/health` para monitoramento; o schema `bpm` entra no backup do banco.
+
+## Plano de construção para o Claude Code
+
+A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa separada e testada antes da próxima.
+
+**Documentação.** Este `CLAUDE.md` é a fonte única do projeto; não há arquivos de documentação separados. Ao concluir uma fase, marque-a como `✅` na lista abaixo. Quando uma decisão mudar esta especificação, edite a seção afetada aqui mesmo (o histórico fica no git).
+
+1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm`, login pelo Okta, layout base com o menu do protótipo.
+   - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
+2. **Catálogo de procedures.** Leitura de `sys.procedures`/`sys.parameters`, tela de habilitar procedures, execução segura com log em `ExecucaoAutomacao`.
+   - Pronto quando: a TI habilita uma procedure real e executa um teste pela tela.
+3. **Construtor de formulário.** Tipos de campo, condições, listas por procedure, preenchimento automático e pré-visualização ao vivo.
+   - Pronto quando: um formulário criado na tela abre na pré-visualização igual ao que o usuário verá.
+4. **Construtor de etapas e versões.** Etapas, regras, responsáveis por grupo ou procedure, prazos, verificação e publicação.
+   - Pronto quando: um processo é publicado, editado e republicado sem afetar pedidos da versão anterior.
+5. **Motor de execução.** Instâncias, tarefas, avaliação de regras, fila de automações com retentativa, prazos em dias úteis e lembretes.
+   - Pronto quando: um pedido de teste passa por aprovação, regra e automação até o fim sozinho.
+6. **Telas do usuário.** Início com busca, preenchimento em passos com salvamento automático, tarefa, acompanhamento, comentários e anexos.
+   - Pronto quando: um gerente de loja abre, acompanha e recebe o resultado sem ajuda.
+7. **Relatórios e produção.** Views por processo, fila de atenção da TI, testes de carga, implantação no servidor e piloto com um processo real. Depois do piloto, os demais processos migram aos poucos, um por vez, enquanto a plataforma atual segue rodando os que ainda não migraram.
+   - Pronto quando: o piloto roda em produção por duas semanas sem intervenção manual além de falhas de automação.
+
+## Questões em aberto
+
+Já decidido: login pelo Okta (AD); SQL Server 2022 Enterprise (CU27) em Windows Server 2022; procedures em `dbo` com o prefixo do processo; migração gradual, um processo por vez, começando por um piloto.
+
+- [ ] Escolher o processo real que será o piloto da fase 7.
+- [ ] Definir com o jurídico por quanto tempo guardar pedidos e anexos (pode ficar para depois do MVP).
+- [ ] Decidir o destino das cópias de procedures (`_BKP`, `_TESTE`, `_dev`, nomes de pessoas) e do prefixo `CMLO5_`.
+
+* [ ] Existe um banco de homologação (cópia de produção) ou é preciso criar?
+* [ ] Qual servidor de e-mail (SMTP) o sistema deve usar para os avisos?
+* [ ] Onde ficará o repositório e a integração contínua (GitHub, Azure DevOps, GitLab)?
