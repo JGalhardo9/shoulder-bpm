@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { api, NaoAutenticado, type Usuario } from "./api";
 import Layout from "./components/Layout";
 import EmConstrucao from "./pages/EmConstrucao";
+import Admin from "./pages/Admin";
 import Inicio from "./pages/Inicio";
 import Login from "./pages/Login";
 
@@ -43,8 +44,9 @@ export default function App() {
         <Route path="nova" element={<EmConstrucao titulo="Nova solicitação" fase={6} />} />
         <Route path="tarefas" element={<EmConstrucao titulo="Minhas tarefas" fase={6} />} />
         <Route path="acompanhar" element={<EmConstrucao titulo="Acompanhar" fase={6} />} />
-        {usuario.eh_ti && (
+        {usuario.eh_dev && (
           <>
+            <Route path="admin" element={<Admin />} />
             <Route
               path="admin/construtor"
               element={<EmConstrucao titulo="Construtor de processos" fase={3} />}
@@ -52,6 +54,10 @@ export default function App() {
             <Route
               path="admin/catalogo"
               element={<EmConstrucao titulo="Fontes de dados" fase={2} />}
+            />
+            <Route
+              path="admin/atencao"
+              element={<EmConstrucao titulo="Fila de atenção" fase={5} />}
             />
           </>
         )}

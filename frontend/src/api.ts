@@ -20,7 +20,7 @@ export interface Usuario {
   nome: string;
   email: string | null;
   grupos: string[];
-  eh_ti: boolean;
+  eh_dev: boolean;
 }
 
 export interface ConfigLogin {
@@ -51,6 +51,14 @@ export interface SolicitacaoResumo {
   etapas_concluidas: number;
 }
 
+export interface AreaAdmin {
+  id: string;
+  titulo: string;
+  descricao: string;
+  fase: number;
+  disponivel: boolean;
+}
+
 export interface Inicio {
   mais_usados: ProcessoResumo[];
   tarefas: TarefaResumo[];
@@ -67,6 +75,7 @@ export const api = {
     }),
   logout: () => requisicao<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   inicio: () => requisicao<Inicio>("/api/inicio"),
+  adminAreas: () => requisicao<AreaAdmin[]>("/api/admin/areas"),
   buscarProcessos: (q: string) =>
     requisicao<ProcessoResumo[]>(`/api/processos/busca?q=${encodeURIComponent(q)}`),
 };

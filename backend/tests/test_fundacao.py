@@ -20,11 +20,11 @@ def test_sem_login_retorna_401(cliente: TestClient) -> None:
 
 def test_dev_login_e_inicio_vazio(cliente: TestClient, repo: RepositorioUsuariosMemoria) -> None:
     r = cliente.post(
-        "/auth/dev-login", json={"login": "Ana.Silva", "nome": "Ana Silva", "grupos": ["BPM-TI"]}
+        "/auth/dev-login", json={"login": "Ana.Silva", "nome": "Ana Silva", "grupos": ["BPM-DEV"]}
     )
     assert r.status_code == 200
     assert r.json()["login"] == "ana.silva"
-    assert r.json()["eh_ti"] is True
+    assert r.json()["eh_dev"] is True
     assert "ana.silva" in repo.perfis
 
     me = cliente.get("/api/me").json()
@@ -34,9 +34,9 @@ def test_dev_login_e_inicio_vazio(cliente: TestClient, repo: RepositorioUsuarios
     assert inicio == {"mais_usados": [], "tarefas": [], "solicitacoes": []}
 
 
-def test_usuario_fora_do_grupo_ti(cliente: TestClient) -> None:
+def test_usuario_fora_do_grupo_dev(cliente: TestClient) -> None:
     r = cliente.post("/auth/dev-login", json={"login": "joao", "nome": "João", "grupos": ["Lojas"]})
-    assert r.json()["eh_ti"] is False
+    assert r.json()["eh_dev"] is False
 
 
 def test_logout_encerra_sessao(cliente: TestClient) -> None:
@@ -72,12 +72,12 @@ def test_perfil_do_token_okta() -> None:
             "preferred_username": "Maria.Souza@empresa.com.br",
             "name": "Maria Souza",
             "email": "maria.souza@empresa.com.br",
-            "groups": ["BPM-TI", "Lojas"],
+            "groups": ["BPM-DEV", "Lojas"],
         }
     )
     assert perfil.login == "maria.souza@empresa.com.br"
     assert perfil.nome == "Maria Souza"
-    assert perfil.grupos == ("BPM-TI", "Lojas")
+    assert perfil.grupos == ("BPM-DEV", "Lojas")
 
 
 def test_perfil_do_token_sem_grupos() -> None:
@@ -128,3 +128,35 @@ def test_dev_sem_banco_usa_memoria() -> None:
         r = c.post("/auth/dev-login", json={"login": "x", "nome": "X"})
         assert r.status_code == 200
         assert c.get("/api/inicio").status_code == 200
+
+
+def test_admin_exige_login(cliente: TestClient) -> None:
+    assert cliente.get("/api/admin/areas").status_code == 401
+
+
+def test_admin_bloqueado_para_quem_nao_e_dev(cliente: TestClient) -> None:
+    cliente.post("/auth/dev-login", json={"login": "loja", "nome": "Loja", "grupos": ["Lojas"]})
+    r = cliente.get("/api/admin/areas")
+    assert r.status_code == 403
+
+
+def test_admin_liberado_para_dev(cliente: TestClient) -> None:
+    cliente.post("/auth/dev-login", json={"login": "dev", "nome": "Dev", "grupos": ["BPM-DEV"]})
+    r = cliente.get("/api/admin/areas")
+    assert r.status_code == 200
+    assert {a["id"] for a in r.json()} == {"construtor", "catalogo", "atencao"}
+
+
+def test_grupo_dev_configuravel(repo: RepositorioUsuariosMemoria) -> None:
+    from app.api.deps import get_repositorio_usuarios
+    from app.main import create_app
+
+    s = Settings(grupo_dev="TI-Sistemas", _env_file=None)
+    app = create_app(s)
+    app.dependency_overrides[get_settings] = lambda: s
+    app.dependency_overrides[get_repositorio_usuarios] = lambda: repo
+    with TestClient(app) as c:
+        c.post("/auth/dev-login", json={"login": "x", "nome": "X", "grupos": ["BPM-DEV"]})
+        assert c.get("/api/admin/areas").status_code == 403
+        c.post("/auth/dev-login", json={"login": "y", "nome": "Y", "grupos": ["TI-Sistemas"]})
+        assert c.get("/api/admin/areas").status_code == 200

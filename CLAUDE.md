@@ -221,6 +221,14 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 Já decidido: login pelo Okta (AD); SQL Server 2022 Enterprise (CU27) em Windows Server 2022; procedures em `dbo` com o prefixo do processo; migração gradual, um processo por vez, começando por um piloto.
 
+- **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`, e o Início mostra o botão de Administração só para esse grupo.
+- **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
+  - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
+  - Fontes: Shoulder Serif nos títulos e Shoulder Sans nos textos.
+  - Botões retos, com a lateral direita inferior arredondada.
+  - Os arquivos das fontes são de uso interno e **não vão para o git** (`frontend/public/marca/fontes/`, ignorada). Sem eles, o sistema usa as alternativas oficiais do brandbook: Kaisei Decol e Raleway.
+  - O botão Taffy leva texto preto, porque o texto branco não tem contraste suficiente.
+
 - [ ] Escolher o processo real que será o piloto da fase 7.
 - [ ] Definir com o jurídico por quanto tempo guardar pedidos e anexos (pode ficar para depois do MVP).
 - [ ] Decidir o destino das cópias de procedures (`_BKP`, `_TESTE`, `_dev`, nomes de pessoas) e do prefixo `CMLO5_`.

@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.config import Ambiente, Settings, get_settings
 from app.infra.db import get_session
@@ -20,7 +20,7 @@ class UsuarioLogado(BaseModel):
     nome: str
     email: str | None
     grupos: list[str]
-    eh_ti: bool
+    eh_dev: bool
 
 
 class _RepositorioUsuariosMemoria:
@@ -54,7 +54,7 @@ def iniciar_sessao(
         nome=perfil.nome,
         email=perfil.email,
         grupos=list(perfil.grupos),
-        eh_ti=settings.grupo_ti in perfil.grupos,
+        eh_dev=settings.grupo_dev in perfil.grupos,
     )
     request.session.clear()
     request.session[CHAVE_SESSAO] = usuario.model_dump()
@@ -65,12 +65,17 @@ def usuario_atual(request: Request) -> UsuarioLogado:
     dados: dict[str, Any] | None = request.session.get(CHAVE_SESSAO)
     if not dados:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Faça login para continuar")
-    return UsuarioLogado.model_validate(dados)
+    try:
+        return UsuarioLogado.model_validate(dados)
+    except ValidationError:
+        # Sessão de uma versão anterior do sistema: pede login de novo
+        request.session.clear()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Faça login para continuar") from None
 
 
-def usuario_ti(usuario: Annotated[UsuarioLogado, Depends(usuario_atual)]) -> UsuarioLogado:
-    if not usuario.eh_ti:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso restrito à TI")
+def usuario_dev(usuario: Annotated[UsuarioLogado, Depends(usuario_atual)]) -> UsuarioLogado:
+    if not usuario.eh_dev:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Acesso restrito aos desenvolvedores")
     return usuario
 
 

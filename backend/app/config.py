@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     okta_client_id: str | None = None
     okta_client_secret: SecretStr | None = None
 
-    # Grupo do AD que dá acesso à área de Administração (TI)
-    grupo_ti: str = "BPM-TI"
+    # Grupo do AD dos desenvolvedores: único que acessa a área de Administração
+    grupo_dev: str = "BPM-DEV"
 
     # Login simulado: só existe em desenvolvimento, nunca em hml/prod
     dev_login_habilitado: bool = True

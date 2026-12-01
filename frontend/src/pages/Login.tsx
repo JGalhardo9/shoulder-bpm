@@ -11,7 +11,7 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   const [erro, setErro] = useState<string | null>(erroInicial);
   const [login, setLogin] = useState("");
   const [nome, setNome] = useState("");
-  const [ti, setTi] = useState(true);
+  const [dev, setDev] = useState(true);
 
   useEffect(() => {
     api.configLogin().then(setConfig).catch(() => setErro("Servidor indisponível."));
@@ -20,7 +20,7 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   const entrarDev = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      aoEntrar(await api.devLogin(login, nome || login, ti ? ["BPM-TI"] : []));
+      aoEntrar(await api.devLogin(login, nome || login, dev ? ["BPM-DEV"] : []));
     } catch (err) {
       setErro((err as Error).message);
     }
@@ -29,13 +29,13 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   return (
     <main className="login-pagina">
       <section className="cartao cartao-destaque login-cartao">
+        <img className="login-logo" src="/marca/logo-taffy.png" alt="shoulder" />
         <h1>Processos</h1>
         <p className="rotulo" style={{ margin: 0 }}>Entre com sua conta da empresa.</p>
         {erro && <p className="aviso-erro">{erro}</p>}
 
         {config?.okta && (
-          <a className="botao botao-grande" href="/auth/login"
-            style={{ display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none", color: "#fff" }}>
+          <a className="botao botao-grande" href="/auth/login">
             Entrar com Okta
           </a>
         )}
@@ -56,8 +56,8 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
               <input value={nome} onChange={(e) => setNome(e.target.value)} />
             </label>
             <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
-              <input type="checkbox" checked={ti} onChange={(e) => setTi(e.target.checked)} />
-              Membro da TI (BPM-TI)
+              <input type="checkbox" checked={dev} onChange={(e) => setDev(e.target.checked)} />
+              Desenvolvedor (grupo BPM-DEV)
             </label>
             <button type="submit" className="botao botao-secundario">Entrar (dev)</button>
           </form>
