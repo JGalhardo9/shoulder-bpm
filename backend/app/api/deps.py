@@ -8,7 +8,13 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Ambiente, Settings, get_settings
 from app.infra.db import get_session
-from app.infra.usuarios import PerfilExterno, RepositorioUsuarios, RepositorioUsuariosSql
+from app.infra.exemplos import usuarios_exemplo
+from app.infra.usuarios import (
+    PerfilExterno,
+    RepositorioUsuarios,
+    RepositorioUsuariosMemoria,
+    RepositorioUsuariosSql,
+)
 
 CHAVE_SESSAO = "usuario"
 SettingsDep = Annotated[Settings, Depends(get_settings)]
@@ -23,17 +29,8 @@ class UsuarioLogado(BaseModel):
     eh_dev: bool
 
 
-class _RepositorioUsuariosMemoria:
-    """Só para desenvolvimento sem banco configurado: usuários ficam na memória."""
-
-    def __init__(self) -> None:
-        self._ids: dict[str, int] = {}
-
-    def sincronizar(self, perfil: PerfilExterno) -> int:
-        return self._ids.setdefault(perfil.login, len(self._ids) + 1)
-
-
-_repo_memoria = _RepositorioUsuariosMemoria()
+# Protótipo: sem banco, os usuários ficam na memória da API, com pessoas de exemplo
+_repo_memoria = RepositorioUsuariosMemoria(usuarios_exemplo())
 
 
 def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuarios]:
@@ -47,14 +44,14 @@ def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuar
 def iniciar_sessao(
     request: Request, perfil: PerfilExterno, repo: RepositorioUsuarios, settings: Settings
 ) -> UsuarioLogado:
-    usuario_id = repo.sincronizar(perfil)
+    registro = repo.sincronizar(perfil)
     usuario = UsuarioLogado(
-        id=usuario_id,
-        login=perfil.login,
-        nome=perfil.nome,
-        email=perfil.email,
-        grupos=list(perfil.grupos),
-        eh_dev=settings.grupo_dev in perfil.grupos,
+        id=registro.id,
+        login=registro.login,
+        nome=registro.nome,
+        email=registro.email,
+        grupos=list(registro.grupos),
+        eh_dev=registro.eh_admin(settings.grupo_dev),
     )
     request.session.clear()
     request.session[CHAVE_SESSAO] = usuario.model_dump()

@@ -176,6 +176,32 @@ h1, h2, h3 { font-family: var(--fonte-titulo); font-weight: 400; letter-spacing:
   border: 1px solid var(--borda); padding: 2px 8px;
 }
 
+/* Formulários e tabelas */
+.linha-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.marcador { display: flex; gap: 8px; align-items: center; font-size: 14px; height: 44px; }
+.botao-pequeno { height: 36px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+.tabela-rolagem { overflow-x: auto; }
+.tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tabela th {
+  text-align: left; font-size: 12px; font-weight: 600; color: var(--texto-3);
+  text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 12px;
+  border-bottom: 1px solid var(--borda);
+}
+.tabela td { padding: 12px; border-bottom: 1px solid var(--borda-suave); vertical-align: middle; }
+.tabela tr:last-child td { border-bottom: none; }
+.lista-historico { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.lista-historico li {
+  display: flex; gap: 16px; flex-wrap: wrap; padding: 10px 0; font-size: 14px;
+  border-bottom: 1px solid var(--borda-suave);
+}
+.lista-historico li:last-child { border-bottom: none; }
+.aviso { margin: 0; padding: 12px 16px; font-size: 14px; border-bottom-right-radius: var(--raio-canto); }
+.aviso-ok { background: var(--avocado-20); color: var(--avocado); border: 1px solid #c9c7b4; }
+.aviso-erro-caixa { background: #fdecea; color: var(--perigo); border: 1px solid #f3c7c2; }
+.visualmente-oculto {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
 /* ---------- Login ---------- */
 .login-pagina {
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;

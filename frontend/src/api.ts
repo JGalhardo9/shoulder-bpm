@@ -9,7 +9,8 @@ async function requisicao<T>(caminho: string, init?: RequestInit): Promise<T> {
   if (r.status === 401) throw new NaoAutenticado();
   if (!r.ok) {
     const corpo = await r.json().catch(() => ({}));
-    throw new Error(corpo.detail ?? `Erro ${r.status}`);
+    const detalhe = Array.isArray(corpo.detail) ? "Confira os dados informados." : corpo.detail;
+    throw new Error(detalhe ?? `Erro ${r.status}`);
   }
   return r.json() as Promise<T>;
 }
@@ -59,6 +60,26 @@ export interface AreaAdmin {
   disponivel: boolean;
 }
 
+export interface UsuarioAdmin {
+  id: number;
+  login: string;
+  nome: string;
+  email: string | null;
+  admin_marcado: boolean;
+  admin_pelo_grupo: boolean;
+  eh_admin: boolean;
+  cadastrado_por: string | null;
+  criado_em: string;
+  ultimo_login_em: string | null;
+}
+
+export interface EventoUsuario {
+  em: string;
+  por: string;
+  alvo: string;
+  acao: string;
+}
+
 export interface Inicio {
   mais_usados: ProcessoResumo[];
   tarefas: TarefaResumo[];
@@ -76,6 +97,18 @@ export const api = {
   logout: () => requisicao<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   inicio: () => requisicao<Inicio>("/api/inicio"),
   adminAreas: () => requisicao<AreaAdmin[]>("/api/admin/areas"),
+  usuarios: () => requisicao<UsuarioAdmin[]>("/api/admin/usuarios"),
+  historicoUsuarios: () => requisicao<EventoUsuario[]>("/api/admin/usuarios/historico"),
+  cadastrarUsuario: (email: string, admin: boolean) =>
+    requisicao<UsuarioAdmin>("/api/admin/usuarios", {
+      method: "POST",
+      body: JSON.stringify({ email, admin }),
+    }),
+  mudarAdmin: (id: number, admin: boolean) =>
+    requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ admin }),
+    }),
   buscarProcessos: (q: string) =>
     requisicao<ProcessoResumo[]>(`/api/processos/busca?q=${encodeURIComponent(q)}`),
 };

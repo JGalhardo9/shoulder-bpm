@@ -6,6 +6,7 @@ import EmConstrucao from "./pages/EmConstrucao";
 import Admin from "./pages/Admin";
 import Inicio from "./pages/Inicio";
 import Login from "./pages/Login";
+import Usuarios from "./pages/Usuarios";
 
 export default function App() {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
@@ -47,6 +48,7 @@ export default function App() {
         {usuario.eh_dev && (
           <>
             <Route path="admin" element={<Admin />} />
+            <Route path="admin/usuarios" element={<Usuarios eu={usuario} />} />
             <Route
               path="admin/construtor"
               element={<EmConstrucao titulo="Construtor de processos" fase={3} />}

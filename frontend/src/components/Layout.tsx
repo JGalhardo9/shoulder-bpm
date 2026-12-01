@@ -63,6 +63,7 @@ export default function Layout({ usuario, aoSair, tarefasPendentes = 0 }: Props)
         {naAdmin ? (
           <>
             <NavLink to="/admin" end className={classe}>Painel</NavLink>
+            <NavLink to="/admin/usuarios" className={classe}>Usuários</NavLink>
             <NavLink to="/admin/construtor" className={classe}>Construtor de processos</NavLink>
             <NavLink to="/admin/catalogo" className={classe}>Fontes de dados</NavLink>
             <NavLink to="/admin/atencao" className={classe}>Fila de atenção</NavLink>

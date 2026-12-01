@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from app.config import Ambiente, Settings, get_settings
 from app.infra.okta import perfil_do_token
-from tests.conftest import RepositorioUsuariosMemoria
+from app.infra.usuarios import RepositorioUsuariosMemoria
 
 
 def test_health(cliente: TestClient) -> None:
@@ -23,7 +23,7 @@ def test_dev_login_e_inicio_vazio(cliente: TestClient, repo: RepositorioUsuarios
     assert r.status_code == 200
     assert r.json()["login"] == "ana.silva"
     assert r.json()["eh_dev"] is False
-    assert "ana.silva" in repo.perfis
+    assert [u.login for u in repo.listar()] == ["ana.silva"]
 
     me = cliente.get("/api/me").json()
     assert me["nome"] == "Ana Silva"
@@ -142,7 +142,7 @@ def test_admin_liberado_para_dev(cliente: TestClient) -> None:
     cliente.post("/auth/dev-login", json={"login": "Admin"})
     r = cliente.get("/api/admin/areas")
     assert r.status_code == 200
-    assert {a["id"] for a in r.json()} == {"construtor", "catalogo", "atencao"}
+    assert {a["id"] for a in r.json()} == {"usuarios", "construtor", "catalogo", "atencao"}
 
 
 def test_grupo_dev_configuravel(repo: RepositorioUsuariosMemoria) -> None:

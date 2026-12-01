@@ -226,7 +226,7 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
    - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
    - Status no protótipo: ✅ login de desenvolvimento, layout com a marca e as duas telas iniciais do DEV, com dados em memória. A validação com banco e Okta fica para o MVP.
    - **Okta adiado (01/12/2026):** depende do time de infraestrutura. Até lá, o login de desenvolvimento é usado; o fluxo OIDC já está pronto e só precisa das variáveis `BPM_OKTA_*`.
-   - Pendente (antes da Fase 2; no protótipo, em memória): tela **Usuários** na Administração.
+   - ✅ Tela **Usuários** na Administração (no protótipo, em memória, com 4 pessoas fictícias de exemplo):
      - Lista quem já entrou e permite cadastrar um e-mail antes do primeiro login.
      - Marca ou desmarca quem é admin. No MVP, isso vira uma coluna em `bpm.Usuario`, sem tabela nova.
      - É admin quem está no grupo `BPM_GRUPO_DEV` **ou** marcado nessa tela.

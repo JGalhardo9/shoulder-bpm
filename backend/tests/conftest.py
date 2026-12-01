@@ -5,18 +5,8 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_repositorio_usuarios
 from app.config import Ambiente, Settings, get_settings
-from app.infra.usuarios import PerfilExterno
+from app.infra.usuarios import RepositorioUsuariosMemoria
 from app.main import create_app
-
-
-class RepositorioUsuariosMemoria:
-    def __init__(self) -> None:
-        self.perfis: dict[str, PerfilExterno] = {}
-        self._ids: dict[str, int] = {}
-
-    def sincronizar(self, perfil: PerfilExterno) -> int:
-        self.perfis[perfil.login] = perfil
-        return self._ids.setdefault(perfil.login, len(self._ids) + 1)
 
 
 @pytest.fixture
