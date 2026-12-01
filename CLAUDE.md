@@ -229,7 +229,10 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Server 2022 Enterprise (CU27) em Windows Server 2022; procedures em `dbo` com o prefixo do processo; migração gradual, um processo por vez, começando por um piloto.
 
-- **Tabelas existentes (01/12/2026).** As tabelas de negócio de cada processo e as procedures já existem no banco (`dbo`) e não são recriadas. O sistema da plataforma atual tem a própria tabela de usuários; o novo BPM cria só a sua, `bpm.Usuario`, além das tabelas de controle do motor no schema `bpm`.
+- **Tabelas existentes e novas (01/12/2026, confirmado).**
+  - **Dados do negócio (já existem, não mexer):** as tabelas de cada processo e as procedures em `dbo`. Só são lidas ou gravadas pelas procedures do catálogo.
+  - **Controle do fluxo (novas, no schema `bpm`):** `Usuario`, `Processo`, `ProcessoVersao`, `ProcedureCatalogo`, `Instancia`, `Tarefa`, `ExecucaoAutomacao`, `Evento`, `Comentario` e `Anexo`. Cada uma é criada na fase que a usa.
+  - **Separadas da plataforma atual:** nada é compartilhado com as tabelas de controle dela (incluindo usuários), porque ela segue rodando os processos que ainda não migraram.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
 - **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
   - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
