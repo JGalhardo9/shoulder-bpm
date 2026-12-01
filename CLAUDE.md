@@ -203,8 +203,15 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm`, login pelo Okta, layout base com o menu do protótipo.
    - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
-   - Status: 🟡 código pronto e testado; falta validar com o SQL Server de desenvolvimento e o app do Okta.
-   - Pendente (fazer assim que o banco de dev estiver ligado, antes da Fase 2): tela **Acessos** na Administração para dar e tirar permissão de admin por e-mail. É admin quem está no grupo `BPM_GRUPO_DEV` **ou** na lista. Cada inclusão e remoção vai para a auditoria (quem, para quem, quando). Ninguém remove o próprio acesso, o último admin não pode ser removido, e a permissão vale a partir do próximo login.
+   - Status: 🟡 código pronto e testado; falta ligar o SQL Server de desenvolvimento.
+   - **Okta adiado (01/12/2026):** depende do time de infraestrutura. Até lá, o login de desenvolvimento é usado; o fluxo OIDC já está pronto e só precisa das variáveis `BPM_OKTA_*`.
+   - Pendente (fazer assim que o banco de dev estiver ligado, antes da Fase 2): tela **Usuários** na Administração.
+     - Lista quem já entrou e permite cadastrar um e-mail antes do primeiro login.
+     - Marca ou desmarca quem é admin, por uma coluna em `bpm.Usuario`, sem tabela nova.
+     - É admin quem está no grupo `BPM_GRUPO_DEV` **ou** marcado nessa tela.
+     - Cada mudança vai para a auditoria: quem fez, para quem e quando.
+     - Ninguém remove o próprio acesso, e o último admin não pode ser removido.
+     - A permissão vale a partir do próximo login.
 2. **Catálogo de procedures.** Leitura de `sys.procedures`/`sys.parameters`, tela de habilitar procedures, execução segura com log em `ExecucaoAutomacao`.
    - Pronto quando: a TI habilita uma procedure real e executa um teste pela tela.
 3. **Construtor de formulário.** Tipos de campo, condições, listas por procedure, preenchimento automático e pré-visualização ao vivo.
@@ -220,8 +227,9 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 ## Questões em aberto
 
-Já decidido: login pelo Okta (AD); SQL Server 2022 Enterprise (CU27) em Windows Server 2022; procedures em `dbo` com o prefixo do processo; migração gradual, um processo por vez, começando por um piloto.
+Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Server 2022 Enterprise (CU27) em Windows Server 2022; procedures em `dbo` com o prefixo do processo; migração gradual, um processo por vez, começando por um piloto.
 
+- **Tabelas existentes (01/12/2026).** As tabelas de negócio de cada processo e as procedures já existem no banco (`dbo`) e não são recriadas. O sistema da plataforma atual tem a própria tabela de usuários; o novo BPM cria só a sua, `bpm.Usuario`, além das tabelas de controle do motor no schema `bpm`.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
 - **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
   - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
