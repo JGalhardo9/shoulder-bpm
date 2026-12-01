@@ -204,6 +204,7 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm`, login pelo Okta, layout base com o menu do protótipo.
    - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
    - Status: 🟡 código pronto e testado; falta validar com o SQL Server de desenvolvimento e o app do Okta.
+   - Pendente (fazer assim que o banco de dev estiver ligado, antes da Fase 2): tela **Acessos** na Administração para dar e tirar permissão de admin por e-mail. É admin quem está no grupo `BPM_GRUPO_DEV` **ou** na lista. Cada inclusão e remoção vai para a auditoria (quem, para quem, quando). Ninguém remove o próprio acesso, o último admin não pode ser removido, e a permissão vale a partir do próximo login.
 2. **Catálogo de procedures.** Leitura de `sys.procedures`/`sys.parameters`, tela de habilitar procedures, execução segura com log em `ExecucaoAutomacao`.
    - Pronto quando: a TI habilita uma procedure real e executa um teste pela tela.
 3. **Construtor de formulário.** Tipos de campo, condições, listas por procedure, preenchimento automático e pré-visualização ao vivo.
