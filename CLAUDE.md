@@ -4,6 +4,27 @@ Dec 1, 2026 · @Juliano
 
 Este documento é o guia de construção do novo BPM: um motor genérico onde a TI só desenha processos, os usuários só preenchem e acompanham, e todo trabalho operacional roda pelas stored procedures que já existem no SQL Server. Ele foi escrito para ser levado ao Claude Code como especificação do projeto.
 
+## ⛔ REGRA ABSOLUTA: procedures e dados existentes são somente leitura
+
+**É proibido alterar qualquer procedure ou dado existente no banco.** Não há exceção, nem para "corrigir", "testar" ou "melhorar".
+
+- **Nunca** executar `ALTER`, `CREATE OR ALTER`, `DROP`, `CREATE` ou `RENAME` em procedures, views, funções, triggers ou tabelas do `dbo`, nem em qualquer objeto que não seja do schema `bpm`.
+- **Nunca** executar `UPDATE`, `INSERT`, `DELETE`, `MERGE` ou `TRUNCATE` nas tabelas de negócio (`dbo`).
+- **Nunca** gerar scripts de alteração de procedures para alguém rodar, nem sugerir mudar uma procedure como solução. Se uma procedure parecer errada, apenas **avisar o Juliano** e seguir sem ela.
+- O sistema só **executa** procedures (`EXEC`) habilitadas no catálogo e só **lê** os metadados (`sys.procedures`, `sys.parameters`). As únicas tabelas que o sistema cria e altera são as do schema `bpm`.
+- O login de banco do sistema terá apenas `EXECUTE` nas procedures liberadas e leitura e escrita no schema `bpm`. Nenhuma permissão de `ALTER` ou DDL fora do `bpm`.
+
+## 🧪 Fase atual: PROTÓTIPO (sem banco)
+
+O projeto hoje é um **protótipo para apresentar à chefia**. Se for aprovado, segue para o MVP descrito abaixo.
+
+- **Sem conexão com nenhum banco**, nem de desenvolvimento nem de produção. Não pedir dados de conexão e não conectar.
+- **Dados em memória ou de exemplo:** usuários, processos, pedidos e tarefas ficam na memória da API ou em arquivos de exemplo dentro do repositório. Tudo some quando a API reinicia, e isso é aceitável.
+- **Procedures simuladas:** listas e automações devolvem dados de exemplo. Os nomes e parâmetros podem imitar os reais, mas nenhuma chamada sai da máquina.
+- **Okta adiado:** só o login de desenvolvimento.
+- **O que importa é a demonstração:** telas completas, fluxo navegável de ponta a ponta e visual da marca. O código continua organizado como no MVP (motor isolado, interfaces injetadas), para que trocar a memória pelo banco depois seja só uma nova implementação dos repositórios.
+- As migrações Alembic do schema `bpm` continuam no repositório, mas não são executadas no protótipo.
+
 ## Visão e princípios
 
 O sistema substitui a plataforma atual, que separa a criação em várias telas (Processos, Workflows, eForms, Componentes), exige configuração técnica a cada processo e deixa tarefas sem prazo e sem responsável.
@@ -203,11 +224,11 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm`, login pelo Okta, layout base com o menu do protótipo.
    - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
-   - Status: 🟡 código pronto e testado; falta ligar o SQL Server de desenvolvimento.
+   - Status no protótipo: ✅ login de desenvolvimento, layout com a marca e as duas telas iniciais do DEV, com dados em memória. A validação com banco e Okta fica para o MVP.
    - **Okta adiado (01/12/2026):** depende do time de infraestrutura. Até lá, o login de desenvolvimento é usado; o fluxo OIDC já está pronto e só precisa das variáveis `BPM_OKTA_*`.
-   - Pendente (fazer assim que o banco de dev estiver ligado, antes da Fase 2): tela **Usuários** na Administração.
+   - Pendente (antes da Fase 2; no protótipo, em memória): tela **Usuários** na Administração.
      - Lista quem já entrou e permite cadastrar um e-mail antes do primeiro login.
-     - Marca ou desmarca quem é admin, por uma coluna em `bpm.Usuario`, sem tabela nova.
+     - Marca ou desmarca quem é admin. No MVP, isso vira uma coluna em `bpm.Usuario`, sem tabela nova.
      - É admin quem está no grupo `BPM_GRUPO_DEV` **ou** marcado nessa tela.
      - Cada mudança vai para a auditoria: quem fez, para quem e quando.
      - Ninguém remove o próprio acesso, e o último admin não pode ser removido.
