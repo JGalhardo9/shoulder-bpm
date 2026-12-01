@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.config import Ambiente, Settings
+from app.config import Ambiente, Settings, get_settings
 from app.infra.okta import perfil_do_token
 from tests.conftest import RepositorioUsuariosMemoria
 
@@ -94,7 +94,37 @@ def test_sem_banco_configurado_retorna_503(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(db, "get_settings", lambda: Settings(_env_file=None))
     db.get_engine.cache_clear()
-    with Cliente(create_app(Settings(_env_file=None))) as c:
+    prod = Settings(
+        ambiente=Ambiente.HOMOLOGACAO,
+        session_secret="x" * 40,
+        okta_issuer="https://exemplo.okta.com",
+        okta_client_id="c",
+        okta_client_secret="s",
+        dev_login_habilitado=True,
+        _env_file=None,
+    )
+    app = create_app(prod)
+    app.dependency_overrides[get_settings] = lambda: prod
+    with Cliente(app) as c:
+        r = c.get("/auth/config")
+        assert r.json()["dev_login"] is False
+    monkeypatch.setattr(db, "get_settings", lambda: prod)
+    from app.api.deps import get_repositorio_usuarios
+
+    gen = get_repositorio_usuarios(prod)
+    with pytest.raises(db.BancoNaoConfigurado):
+        next(gen)
+
+
+def test_dev_sem_banco_usa_memoria() -> None:
+    from fastapi.testclient import TestClient as Cliente
+
+    from app.main import create_app
+
+    dev = Settings(_env_file=None)
+    app = create_app(dev)
+    app.dependency_overrides[get_settings] = lambda: dev
+    with Cliente(app) as c:
         r = c.post("/auth/dev-login", json={"login": "x", "nome": "X"})
-    assert r.status_code == 503
-    assert "BPM_DATABASE_URL" in r.json()["detail"]
+        assert r.status_code == 200
+        assert c.get("/api/inicio").status_code == 200

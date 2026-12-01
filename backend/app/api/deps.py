@@ -6,11 +6,12 @@ from typing import Annotated, Any
 from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from app.config import Settings, get_settings
+from app.config import Ambiente, Settings, get_settings
 from app.infra.db import get_session
 from app.infra.usuarios import PerfilExterno, RepositorioUsuarios, RepositorioUsuariosSql
 
 CHAVE_SESSAO = "usuario"
+SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 class UsuarioLogado(BaseModel):
@@ -22,7 +23,23 @@ class UsuarioLogado(BaseModel):
     eh_ti: bool
 
 
-def get_repositorio_usuarios() -> Iterator[RepositorioUsuarios]:
+class _RepositorioUsuariosMemoria:
+    """Só para desenvolvimento sem banco configurado: usuários ficam na memória."""
+
+    def __init__(self) -> None:
+        self._ids: dict[str, int] = {}
+
+    def sincronizar(self, perfil: PerfilExterno) -> int:
+        return self._ids.setdefault(perfil.login, len(self._ids) + 1)
+
+
+_repo_memoria = _RepositorioUsuariosMemoria()
+
+
+def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuarios]:
+    if settings.database_url is None and settings.ambiente == Ambiente.DESENVOLVIMENTO:
+        yield _repo_memoria
+        return
     for sessao in get_session():
         yield RepositorioUsuariosSql(sessao)
 
@@ -57,6 +74,5 @@ def usuario_ti(usuario: Annotated[UsuarioLogado, Depends(usuario_atual)]) -> Usu
     return usuario
 
 
-SettingsDep = Annotated[Settings, Depends(get_settings)]
 UsuarioDep = Annotated[UsuarioLogado, Depends(usuario_atual)]
 RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
