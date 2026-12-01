@@ -1,0 +1,75 @@
+"""Esquema dos formulários: passos, campos, listas por procedure e preenchimento automático."""
+
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+
+class Modelo(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+class TipoCampo(StrEnum):
+    TEXTO = "texto"
+    TEXTO_LONGO = "texto_longo"
+    NUMERO = "numero"
+    DATA = "data"
+    ESCOLHA_UNICA = "escolha_unica"
+    ESCOLHA_MULTIPLA = "escolha_multipla"
+    LISTA = "lista"  # opções vindas de uma procedure de lista
+    ANEXO = "anexo"
+    TABELA = "tabela"
+    INFORMATIVO = "informativo"
+
+
+class Opcao(Modelo):
+    valor: str
+    rotulo: str
+
+
+class FonteLista(Modelo):
+    """Procedure que alimenta um campo do tipo lista."""
+
+    procedure: str
+    # parâmetro da procedure -> id do campo cujo valor é enviado
+    parametros: dict[str, str] = {}
+    # coluna devolvida pela procedure -> id do campo que ela preenche sozinha
+    preenche: dict[str, str] = {}
+
+
+class Campo(Modelo):
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$")
+    tipo: TipoCampo
+    rotulo: str
+    ajuda: str | None = None
+    obrigatorio: bool = False
+    somente_leitura: bool = False
+    # valor padrão; "$solicitante.nome", "$solicitante.login" e "$hoje" vêm do sistema
+    padrao: Any = None
+    opcoes: list[Opcao] = []
+    lista: FonteLista | None = None
+    mostrar_quando: dict[str, Any] | None = None
+    largura: int = Field(default=1, ge=1, le=3)  # colunas de 3 na tela larga
+    texto: str | None = None  # conteúdo do campo informativo
+
+
+class Secao(Modelo):
+    titulo: str | None = None
+    campos: list[Campo]
+
+
+class Passo(Modelo):
+    titulo: str
+    secoes: list[Secao]
+
+    def campos(self) -> list[Campo]:
+        return [c for s in self.secoes for c in s.campos]
+
+
+class Formulario(Modelo):
+    passos: list[Passo]
+
+    def campos(self) -> list[Campo]:
+        return [c for p in self.passos for c in p.campos()]

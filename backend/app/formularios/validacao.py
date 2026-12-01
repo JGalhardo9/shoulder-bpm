@@ -1,0 +1,70 @@
+"""Validação das respostas de um formulário (vale igual no navegador e na API)."""
+
+from collections.abc import Mapping
+from datetime import date
+from typing import Any
+
+from app.formularios.condicoes import avaliar
+from app.formularios.esquema import Campo, Formulario, TipoCampo
+
+
+def _vazio(v: Any) -> bool:
+    return v is None or v == "" or v == []
+
+
+def campos_visiveis(form: Formulario, respostas: Mapping[str, Any]) -> list[Campo]:
+    return [c for c in form.campos() if avaliar(c.mostrar_quando, respostas)]
+
+
+def _erro_de_tipo(campo: Campo, valor: Any) -> str | None:
+    match campo.tipo:
+        case TipoCampo.NUMERO:
+            if isinstance(valor, bool) or not isinstance(valor, int | float):
+                try:
+                    float(str(valor).replace(",", "."))
+                except ValueError:
+                    return "Informe um número."
+        case TipoCampo.DATA:
+            try:
+                date.fromisoformat(str(valor))
+            except ValueError:
+                return "Informe uma data válida."
+        case TipoCampo.ESCOLHA_UNICA:
+            if campo.opcoes and valor not in {o.valor for o in campo.opcoes}:
+                return "Escolha uma das opções."
+        case TipoCampo.ESCOLHA_MULTIPLA:
+            validos = {o.valor for o in campo.opcoes}
+            if not isinstance(valor, list) or (validos and not set(valor) <= validos):
+                return "Escolha entre as opções."
+        case TipoCampo.TEXTO | TipoCampo.TEXTO_LONGO | TipoCampo.LISTA:
+            if not isinstance(valor, str | int):
+                return "Valor inválido."
+            if len(str(valor)) > 4000:
+                return "Texto longo demais."
+    return None
+
+
+def validar_respostas(form: Formulario, respostas: Mapping[str, Any]) -> dict[str, str]:
+    """Devolve {id_do_campo: mensagem}. Vazio = tudo certo.
+
+    Campos escondidos pela condição e informativos não são cobrados.
+    """
+    erros: dict[str, str] = {}
+    for campo in campos_visiveis(form, respostas):
+        if campo.tipo == TipoCampo.INFORMATIVO:
+            continue
+        valor = respostas.get(campo.id)
+        if _vazio(valor):
+            if campo.obrigatorio:
+                erros[campo.id] = "Campo obrigatório."
+            continue
+        erro = _erro_de_tipo(campo, valor)
+        if erro:
+            erros[campo.id] = erro
+    return erros
+
+
+def limpar_respostas(form: Formulario, respostas: Mapping[str, Any]) -> dict[str, Any]:
+    """Guarda só os campos conhecidos e visíveis (descarta lixo e campos escondidos)."""
+    visiveis = {c.id for c in campos_visiveis(form, respostas) if c.tipo != TipoCampo.INFORMATIVO}
+    return {k: v for k, v in respostas.items() if k in visiveis and not _vazio(v)}

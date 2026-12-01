@@ -15,10 +15,12 @@ def test_health(cliente: TestClient) -> None:
 
 def test_sem_login_retorna_401(cliente: TestClient) -> None:
     assert cliente.get("/api/me").status_code == 401
-    assert cliente.get("/api/inicio").status_code == 401
+    assert cliente.get("/api/processos").status_code == 401
 
 
-def test_dev_login_e_inicio_vazio(cliente: TestClient, repo: RepositorioUsuariosMemoria) -> None:
+def test_dev_login_e_sem_solicitacoes(
+    cliente: TestClient, repo: RepositorioUsuariosMemoria
+) -> None:
     r = cliente.post("/auth/dev-login", json={"login": "Ana.Silva"})
     assert r.status_code == 200
     assert r.json()["login"] == "ana.silva"
@@ -28,8 +30,7 @@ def test_dev_login_e_inicio_vazio(cliente: TestClient, repo: RepositorioUsuarios
     me = cliente.get("/api/me").json()
     assert me["nome"] == "Ana Silva"
 
-    inicio = cliente.get("/api/inicio").json()
-    assert inicio == {"mais_usados": [], "tarefas": [], "solicitacoes": []}
+    assert cliente.get("/api/solicitacoes/minhas").json() == []
 
 
 def test_usuario_fora_do_grupo_dev(cliente: TestClient) -> None:
@@ -125,7 +126,7 @@ def test_dev_sem_banco_usa_memoria() -> None:
     with Cliente(app) as c:
         r = c.post("/auth/dev-login", json={"login": "x"})
         assert r.status_code == 200
-        assert c.get("/api/inicio").status_code == 200
+        assert c.get("/api/processos").status_code == 200
 
 
 def test_admin_exige_login(cliente: TestClient) -> None:

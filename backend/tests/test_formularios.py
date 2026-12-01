@@ -1,0 +1,96 @@
+import pytest
+
+from app.formularios.condicoes import CondicaoInvalida, avaliar, campos_citados, validar
+from app.formularios.validacao import limpar_respostas, validar_respostas
+from app.infra.exemplos import processos_exemplo
+
+
+@pytest.mark.parametrize(
+    ("cond", "respostas", "esperado"),
+    [
+        (None, {}, True),
+        ({"campo": "wifi", "op": "=", "valor": "sim"}, {"wifi": "sim"}, True),
+        ({"campo": "wifi", "op": "=", "valor": "sim"}, {"wifi": "nao"}, False),
+        ({"campo": "qtd", "op": ">", "valor": 5}, {"qtd": 6}, True),
+        ({"campo": "qtd", "op": ">", "valor": 5}, {"qtd": "7"}, True),
+        ({"campo": "qtd", "op": ">", "valor": 5}, {}, False),
+        ({"campo": "qtd", "op": "<=", "valor": 5}, {"qtd": "abc"}, False),
+        ({"campo": "obs", "op": "contem", "valor": "URG"}, {"obs": "é urgente"}, True),
+        ({"campo": "tags", "op": "contem", "valor": "a"}, {"tags": ["a", "b"]}, True),
+        ({"campo": "x", "op": "vazio"}, {"x": ""}, True),
+        ({"campo": "x", "op": "preenchido"}, {"x": "1"}, True),
+        (
+            {"e": [{"campo": "a", "op": "=", "valor": 1}, {"campo": "b", "op": "=", "valor": 2}]},
+            {"a": 1, "b": 2},
+            True,
+        ),
+        (
+            {"ou": [{"campo": "a", "op": "=", "valor": 1}, {"campo": "b", "op": "=", "valor": 2}]},
+            {"a": 0, "b": 2},
+            True,
+        ),
+        ({"nao": {"campo": "a", "op": "=", "valor": 1}}, {"a": 1}, False),
+    ],
+)
+def test_avaliar(cond: dict | None, respostas: dict, esperado: bool) -> None:  # type: ignore[type-arg]
+    assert avaliar(cond, respostas) is esperado
+
+
+def test_operador_desconhecido_e_recusado() -> None:
+    with pytest.raises(CondicaoInvalida):
+        avaliar({"campo": "a", "op": "__import__", "valor": "os"}, {})
+    with pytest.raises(CondicaoInvalida):
+        validar({"e": [{"campo": "a", "op": "eval"}]})
+
+
+def test_campos_citados() -> None:
+    cond = {"e": [{"campo": "a", "op": "=", "valor": 1}, {"nao": {"campo": "b", "op": "vazio"}}]}
+    assert campos_citados(cond) == {"a", "b"}
+
+
+# ---------- TIC.01 ----------
+
+FORM = processos_exemplo()[0].formulario
+
+COMPLETO = {
+    "requisicao_nome": "ana.ribeiro",
+    "requisicao_data": "2026-12-01",
+    "tipo_funcionario": "loja",
+    "filial": "101",
+    "funcionario": "200101",
+    "desconto": "sim",
+    "linx": "sim",
+    "apelido_linx": "MARINA.T",
+    "email_gerencial": "nao",
+    "bpm": "sim",
+    "wifi": "sim",
+    "mac_address": "AA:BB:CC:DD:EE:FF",
+}
+
+
+def test_tic01_todas_as_condicoes_sao_validas() -> None:
+    for campo in FORM.campos():
+        validar(campo.mostrar_quando)
+
+
+def test_tic01_completo_passa() -> None:
+    assert validar_respostas(FORM, COMPLETO) == {}
+
+
+def test_tic01_obrigatorios() -> None:
+    erros = validar_respostas(FORM, {"tipo_funcionario": "loja", "wifi": "sim", "linx": "sim"})
+    assert {"filial", "funcionario", "apelido_linx", "mac_address", "desconto"} <= set(erros)
+
+
+def test_tic01_campo_escondido_nao_e_cobrado_nem_guardado() -> None:
+    respostas = {**COMPLETO, "wifi": "nao", "linx": "nao"}
+    del respostas["mac_address"]
+    del respostas["apelido_linx"]
+    assert validar_respostas(FORM, respostas) == {}
+    sujo = {**respostas, "mac_address": "11:22:33:44:55:66", "campo_inventado": "x"}
+    assert "mac_address" not in limpar_respostas(FORM, sujo)
+    assert "campo_inventado" not in limpar_respostas(FORM, sujo)
+
+
+def test_tic01_opcao_invalida() -> None:
+    assert "desconto" in validar_respostas(FORM, {**COMPLETO, "desconto": "talvez"})

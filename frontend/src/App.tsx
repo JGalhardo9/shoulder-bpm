@@ -4,7 +4,8 @@ import { api, NaoAutenticado, type Usuario } from "./api";
 import Layout from "./components/Layout";
 import EmConstrucao from "./pages/EmConstrucao";
 import Admin from "./pages/Admin";
-import Inicio from "./pages/Inicio";
+import Preencher from "./pages/Preencher";
+import Processos from "./pages/Processos";
 import Login from "./pages/Login";
 import Usuarios from "./pages/Usuarios";
 
@@ -41,8 +42,9 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout usuario={usuario} aoSair={sair} />}>
-        <Route index element={<Inicio usuario={usuario} />} />
-        <Route path="nova" element={<EmConstrucao titulo="Nova solicitação" fase={6} />} />
+        <Route index element={<Navigate to="/processos" replace />} />
+        <Route path="processos" element={<Processos usuario={usuario} />} />
+        <Route path="processos/:codigo" element={<Preencher />} />
         <Route path="tarefas" element={<EmConstrucao titulo="Minhas tarefas" fase={6} />} />
         <Route path="acompanhar" element={<EmConstrucao titulo="Acompanhar" fase={6} />} />
         {usuario.eh_dev && (

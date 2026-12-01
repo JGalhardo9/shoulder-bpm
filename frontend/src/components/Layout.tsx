@@ -21,9 +21,9 @@ export default function Layout({ usuario, aoSair, tarefasPendentes = 0 }: Props)
   const local = useLocation();
   useEffect(() => setMenuAberto(false), [local.pathname]);
 
-  // Duas telas iniciais para DEV: Processos (/) e Administração (/admin)
+  // Duas telas iniciais para DEV: Workspace (/processos) e Administração (/admin)
   const naAdmin = usuario.eh_dev && local.pathname.startsWith("/admin");
-  const inicio = naAdmin ? "/admin" : "/";
+  const inicio = naAdmin ? "/admin" : "/processos";
 
   const classe = ({ isActive }: { isActive: boolean }) =>
     isActive ? "menu-link ativo" : "menu-link";
@@ -49,9 +49,9 @@ export default function Layout({ usuario, aoSair, tarefasPendentes = 0 }: Props)
 
         {usuario.eh_dev && (
           <div className="espacos" role="group" aria-label="Escolher área">
-            <Link to="/" className={naAdmin ? "espaco" : "espaco ativo"}
+            <Link to="/processos" className={naAdmin ? "espaco" : "espaco ativo"}
               aria-current={naAdmin ? undefined : "page"}>
-              Processos
+              Workspace
             </Link>
             <Link to="/admin" className={naAdmin ? "espaco ativo" : "espaco"}
               aria-current={naAdmin ? "page" : undefined}>
@@ -70,8 +70,7 @@ export default function Layout({ usuario, aoSair, tarefasPendentes = 0 }: Props)
           </>
         ) : (
           <>
-            <NavLink to="/" end className={classe}>Início</NavLink>
-            <NavLink to="/nova" className={classe}>Nova solicitação</NavLink>
+            <NavLink to="/processos" className={classe}>Processos</NavLink>
             <NavLink to="/tarefas" className={classe}>
               Minhas tarefas
               {tarefasPendentes > 0 && <span className="selo">{tarefasPendentes}</span>}

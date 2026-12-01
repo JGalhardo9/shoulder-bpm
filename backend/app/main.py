@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import admin, auth, inicio
+from app.api import admin, auth, processos
 from app.config import Ambiente, Settings, get_settings
 from app.infra.db import BancoNaoConfigurado
 from app.infra.logs import configurar_logs
@@ -35,7 +35,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "ambiente": settings.ambiente.value}
 
     app.include_router(auth.router)
-    app.include_router(inicio.router)
+    app.include_router(processos.router)
     app.include_router(admin.router)
     return app
 

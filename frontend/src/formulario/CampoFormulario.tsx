@@ -1,0 +1,192 @@
+import { useEffect, useState } from "react";
+import { api, type Campo, type OpcaoLista } from "../api";
+import type { Respostas } from "./condicoes";
+
+interface Props {
+  codigo: string;
+  campo: Campo;
+  respostas: Respostas;
+  erro?: string;
+  aoMudar: (id: string, valor: unknown, extras?: Record<string, unknown>) => void;
+  aoRotulo?: (id: string, rotulo: string) => void;
+}
+
+function formatarData(iso: unknown) {
+  if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return String(iso ?? "");
+  const [a, m, d] = iso.split("-");
+  return `${d}/${m}/${a}`;
+}
+
+/** Valores dos campos de que a lista depende, no formato que a API espera. */
+function dependencias(campo: Campo, r: Respostas): Record<string, string> | null {
+  const valores: Record<string, string> = {};
+  for (const idCampo of Object.values(campo.lista?.parametros ?? {})) {
+    const v = r[idCampo];
+    if (v === undefined || v === null || v === "") return null;
+    valores[idCampo] = String(v);
+  }
+  return valores;
+}
+
+function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, idInput, descricao }: Props & {
+  idInput: string;
+  descricao?: string;
+}) {
+  const [opcoes, setOpcoes] = useState<OpcaoLista[]>([]);
+  const [carregando, setCarregando] = useState(false);
+  const deps = dependencias(campo, respostas);
+  const chave = JSON.stringify(deps);
+  const valor = respostas[campo.id];
+
+  useEffect(() => {
+    if (deps === null) {
+      setOpcoes([]);
+      return;
+    }
+    let vivo = true;
+    setCarregando(true);
+    api
+      .opcoes(codigo, campo.id, deps)
+      .then((o) => {
+        if (!vivo) return;
+        setOpcoes(o);
+        // a escolha anterior não existe mais (mudou a filial, por exemplo): limpa
+        if (valor && !o.some((x) => x.valor === valor)) aoMudar(campo.id, "", {});
+      })
+      .finally(() => vivo && setCarregando(false));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codigo, campo.id, chave]);
+
+  useEffect(() => {
+    const rotulo = opcoes.find((o) => o.valor === valor)?.rotulo;
+    if (rotulo) aoRotulo?.(campo.id, rotulo);
+  }, [opcoes, valor, campo.id, aoRotulo]);
+
+  const aguardando = deps === null;
+  return (
+    <select
+      id={idInput}
+      value={String(valor ?? "")}
+      disabled={aguardando || carregando}
+      aria-describedby={descricao}
+      onChange={(e) => {
+        const escolhida = opcoes.find((o) => o.valor === e.target.value);
+        aoMudar(campo.id, e.target.value, escolhida?.extras ?? {});
+      }}
+    >
+      <option value="">
+        {aguardando ? "Preencha o campo anterior primeiro" : carregando ? "Carregando…" : "Selecione"}
+      </option>
+      {opcoes.map((o) => (
+        <option key={o.valor} value={o.valor}>{o.rotulo}</option>
+      ))}
+    </select>
+  );
+}
+
+export default function CampoFormulario(props: Props) {
+  const { campo, respostas, erro, aoMudar } = props;
+  const idInput = `campo-${campo.id}`;
+  const idAjuda = campo.ajuda ? `${idInput}-ajuda` : undefined;
+  const idErro = erro ? `${idInput}-erro` : undefined;
+  const descricao = [idAjuda, idErro].filter(Boolean).join(" ") || undefined;
+  const valor = respostas[campo.id];
+  const classe = `campo-form largura-${campo.largura}${erro ? " com-erro" : ""}`;
+
+  if (campo.tipo === "informativo") {
+    return (
+      <div className={`${classe} informativo`}>
+        <strong>{campo.rotulo}</strong>
+        <p>{campo.texto}</p>
+      </div>
+    );
+  }
+
+  const rotulo = (
+    <>
+      {campo.rotulo}
+      {campo.obrigatorio && !campo.somenteLeitura && <span className="obrigatorio" aria-hidden="true"> *</span>}
+      {campo.obrigatorio && !campo.somenteLeitura && <span className="visualmente-oculto"> (obrigatório)</span>}
+    </>
+  );
+  const rodape = (
+    <>
+      {campo.ajuda && <span id={idAjuda} className="ajuda">{campo.ajuda}</span>}
+      {erro && <span id={idErro} className="erro-campo">{erro}</span>}
+    </>
+  );
+
+  if (campo.tipo === "escolha_unica" || campo.tipo === "escolha_multipla") {
+    const multipla = campo.tipo === "escolha_multipla";
+    const marcados = multipla ? ((valor as string[]) ?? []) : [];
+    return (
+      <fieldset className={classe} aria-describedby={descricao}>
+        <legend>{rotulo}</legend>
+        <div className="opcoes">
+          {campo.opcoes.map((o) => (
+            <label key={o.valor} className="opcao">
+              <input
+                type={multipla ? "checkbox" : "radio"}
+                name={idInput}
+                value={o.valor}
+                disabled={campo.somenteLeitura}
+                checked={multipla ? marcados.includes(o.valor) : valor === o.valor}
+                onChange={(e) =>
+                  aoMudar(
+                    campo.id,
+                    multipla
+                      ? e.target.checked
+                        ? [...marcados, o.valor]
+                        : marcados.filter((x) => x !== o.valor)
+                      : o.valor,
+                  )
+                }
+              />
+              {o.rotulo}
+            </label>
+          ))}
+        </div>
+        {rodape}
+      </fieldset>
+    );
+  }
+
+  let controle;
+  if (campo.somenteLeitura) {
+    controle = (
+      <input id={idInput} readOnly aria-describedby={descricao}
+        value={campo.tipo === "data" ? formatarData(valor) : String(valor ?? "")} />
+    );
+  } else if (campo.tipo === "lista") {
+    controle = <Lista {...props} idInput={idInput} descricao={descricao} />;
+  } else if (campo.tipo === "texto_longo") {
+    controle = (
+      <textarea id={idInput} rows={3} value={String(valor ?? "")} aria-describedby={descricao}
+        onChange={(e) => aoMudar(campo.id, e.target.value)} />
+    );
+  } else if (campo.tipo === "anexo" || campo.tipo === "tabela") {
+    controle = <p className="legenda">Este tipo de campo ainda não está no protótipo.</p>;
+  } else {
+    controle = (
+      <input
+        id={idInput}
+        type={campo.tipo === "numero" ? "number" : campo.tipo === "data" ? "date" : "text"}
+        value={String(valor ?? "")}
+        aria-describedby={descricao}
+        aria-invalid={Boolean(erro)}
+        onChange={(e) => aoMudar(campo.id, e.target.value)}
+      />
+    );
+  }
+
+  return (
+    <div className={classe}>
+      <label htmlFor={idInput}>{rotulo}</label>
+      {controle}
+      {rodape}
+    </div>
+  );
+}
