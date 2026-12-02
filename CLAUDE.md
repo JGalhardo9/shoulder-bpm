@@ -14,6 +14,10 @@ Este documento é o guia de construção do novo BPM: um motor genérico onde a 
 - O sistema só **executa** procedures (`EXEC`) habilitadas no catálogo e só **lê** os metadados (`sys.procedures`, `sys.parameters`). As únicas tabelas que o sistema cria e altera são as do schema `bpm`.
 - O login de banco do sistema terá apenas `EXECUTE` nas procedures liberadas e leitura e escrita no schema `bpm`. Nenhuma permissão de `ALTER` ou DDL fora do `bpm`.
 
+## 📌 Ao começar uma sessão
+
+Se existir o arquivo `SEGUIMENTO.md` na raiz do projeto, **leia-o antes de tudo**. Ele traz o ponto em que paramos, as preferências do Juliano, o levantamento das funcionalidades do BPM atual e a lista do que falta, com prioridade. O arquivo fica só na máquina local e fora do git, porque cita sistemas internos e o repositório é público. Atualize-o ao fim de cada sessão.
+
 ## 🧪 Fase atual: PROTÓTIPO (sem banco)
 
 O projeto hoje é um **protótipo para apresentar à chefia**. Se for aprovado, segue para o MVP descrito abaixo.
