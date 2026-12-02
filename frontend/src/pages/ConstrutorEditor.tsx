@@ -1,0 +1,194 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Processo } from "../api";
+import EditorFormulario from "../construtor/EditorFormulario";
+import FluxoEtapas from "../construtor/FluxoEtapas";
+
+type Aba = "comecar" | "etapas" | "formulario" | "publicar";
+const ABAS: { id: Aba; titulo: string }[] = [
+  { id: "comecar", titulo: "1. Começar" },
+  { id: "etapas", titulo: "2. Etapas" },
+  { id: "formulario", titulo: "3. Formulário" },
+  { id: "publicar", titulo: "4. Publicar" },
+];
+
+export default function ConstrutorEditor() {
+  const { codigo = "" } = useParams();
+  const [processo, setProcesso] = useState<Processo | null>(null);
+  const [problemas, setProblemas] = useState<ProblemaVerificacao[]>([]);
+  const [versaoPublicada, setVersaoPublicada] = useState<number | null>(null);
+  const [catalogo, setCatalogo] = useState<ProcedureCatalogo[]>([]);
+  const [aba, setAba] = useState<Aba>("etapas");
+  const [salvo, setSalvo] = useState<"salvo" | "salvando" | "erro">("salvo");
+  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    Promise.all([api.rascunho(codigo), api.catalogo()])
+      .then(([r, cat]) => {
+        setProcesso(r.processo);
+        setProblemas(r.problemas);
+        setVersaoPublicada(r.versao_publicada);
+        setCatalogo(cat);
+      })
+      .catch((e: Error) => setAviso({ tipo: "erro", texto: e.message }));
+  }, [codigo]);
+
+  // salvamento automático do rascunho (espera a pessoa parar de mexer)
+  const mudar = (p: Processo) => {
+    setProcesso(p);
+    setSalvo("salvando");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(async () => {
+      try {
+        const r = await api.salvarRascunho(p);
+        setProblemas(r.problemas);
+        setSalvo("salvo");
+      } catch (e) {
+        setSalvo("erro");
+        setAviso({ tipo: "erro", texto: (e as Error).message });
+      }
+    }, 700);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const idsComProblema = useMemo(() => new Set(problemas.map((p) => p.item).filter(Boolean) as string[]), [problemas]);
+
+  if (!processo) return aviso ? <p className="aviso-erro">{aviso.texto}</p> : null;
+
+  const publicar = async () => {
+    setAviso(null);
+    try {
+      window.clearTimeout(timer.current);
+      await api.salvarRascunho(processo);
+      const r = await api.publicar(processo.codigo);
+      setVersaoPublicada(r.versao_publicada);
+      const novo = await api.rascunho(processo.codigo);
+      setProcesso(novo.processo);
+      setProblemas(novo.problemas);
+      setAviso({ tipo: "ok", texto: `Versão ${r.versao_publicada} publicada. Pedidos novos já usam esta versão; os abertos terminam na anterior.` });
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: (e as Error).message });
+    }
+  };
+
+  const descartar = async () => {
+    if (!window.confirm("Descartar todas as alterações não publicadas?")) return;
+    try {
+      await api.descartarRascunho(processo.codigo);
+      const r = await api.rascunho(processo.codigo);
+      setProcesso(r.processo);
+      setProblemas(r.problemas);
+      setAviso({ tipo: "ok", texto: "Alterações descartadas. O rascunho voltou a ser igual à versão no ar." });
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: (e as Error).message });
+    }
+  };
+
+  const porAba = (onde: string) => problemas.filter((p) => p.onde === onde).length;
+
+  return (
+    <div className="construtor">
+      <section className="cartao cabecalho-construtor">
+        <Link to="/admin/construtor" className="voltar">← Construtor</Link>
+        <div className="cabecalho-cartao">
+          <div>
+            <span className="codigo-processo">{processo.codigo} · {processo.area}</span>
+            <h1>{processo.nome}</h1>
+          </div>
+          <div className="estado-rascunho">
+            <span className="legenda">
+              Rascunho da v{processo.versao}
+              {versaoPublicada ? ` · no ar: v${versaoPublicada}` : " · ainda não publicado"}
+            </span>
+            <span className={`legenda salvo-${salvo}`} role="status">
+              {salvo === "salvando" ? "Salvando…" : salvo === "erro" ? "Erro ao salvar" : "Rascunho salvo"}
+            </span>
+          </div>
+        </div>
+        <div className="abas" role="tablist">
+          {ABAS.map((a) => {
+            const n = a.id === "etapas" ? porAba("etapas") : a.id === "formulario" ? porAba("formulario") : 0;
+            return (
+              <button key={a.id} type="button" role="tab" aria-selected={aba === a.id}
+                className={aba === a.id ? "ativa" : ""} onClick={() => setAba(a.id)}>
+                {a.titulo}
+                {n > 0 && <span className="selo" aria-label={`${n} pendência(s)`}>{n}</span>}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {aviso && <p role="status" className={aviso.tipo === "erro" ? "aviso aviso-erro-caixa" : "aviso aviso-ok"}>{aviso.texto}</p>}
+
+      {aba === "comecar" && (
+        <section className="cartao">
+          <h2>Começar</h2>
+          <div className="grade-form">
+            <label className="campo">
+              Código
+              <input value={processo.codigo} readOnly />
+            </label>
+            <label className="campo">
+              Nome
+              <input value={processo.nome} onChange={(e) => mudar({ ...processo, nome: e.target.value })} />
+            </label>
+            <label className="campo">
+              Área
+              <input value={processo.area} onChange={(e) => mudar({ ...processo, area: e.target.value })} />
+            </label>
+            <label className="campo largura-3" style={{ gridColumn: "1 / -1" }}>
+              Descrição <span className="legenda">(aparece no cartão do processo)</span>
+              <input value={processo.descricao} onChange={(e) => mudar({ ...processo, descricao: e.target.value })} />
+            </label>
+            <label className="campo" style={{ gridColumn: "1 / -1" }}>
+              Palavras de busca <span className="legenda">(separadas por vírgula; ajudam a achar o processo com as palavras de quem usa)</span>
+              <input value={processo.palavrasBusca.join(", ")}
+                onChange={(e) => mudar({ ...processo, palavrasBusca: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
+            </label>
+          </div>
+        </section>
+      )}
+
+      {aba === "etapas" && (
+        <FluxoEtapas processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} aoMudar={mudar} />
+      )}
+
+      {aba === "formulario" && (
+        <EditorFormulario processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} aoMudar={mudar} />
+      )}
+
+      {aba === "publicar" && (
+        <section className="cartao">
+          <h2>Verificação</h2>
+          {problemas.length === 0 ? (
+            <p className="aviso aviso-ok">Tudo certo: toda etapa humana tem responsável e prazo, as procedures estão ligadas e não há etapas sem saída.</p>
+          ) : (
+            <>
+              <p className="legenda" style={{ margin: 0 }}>Corrija estes pontos para poder publicar:</p>
+              <ul className="lista-problemas">
+                {problemas.map((p, i) => (
+                  <li key={i}>
+                    <button type="button" className="botao-link" onClick={() => setAba(p.onde === "formulario" ? "formulario" : "etapas")}>
+                      {p.onde === "formulario" ? "Formulário" : "Etapas"}
+                    </button>{" "}
+                    {p.mensagem}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <div className="acoes">
+            <button type="button" className="botao botao-avocado" disabled={problemas.length > 0 || salvo === "salvando"} onClick={publicar}>
+              Publicar versão {processo.versao}
+            </button>
+            {versaoPublicada && (
+              <button type="button" className="botao botao-secundario" onClick={descartar}>Descartar alterações</button>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

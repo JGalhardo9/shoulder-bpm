@@ -37,7 +37,7 @@ AREAS = [
         titulo="Construtor de processos",
         descricao="Criar e publicar processos: etapas, formulários e regras.",
         fase=3,
-        disponivel=False,
+        disponivel=True,
     ),
     AreaAdmin(
         id="catalogo",

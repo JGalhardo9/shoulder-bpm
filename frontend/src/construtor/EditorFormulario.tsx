@@ -1,0 +1,439 @@
+import { useState } from "react";
+import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
+import CampoFormulario from "../formulario/CampoFormulario";
+import { visivel, type Respostas } from "../formulario/condicoes";
+import { LigacaoParametros } from "./PainelEtapa";
+import { idUnico, ligarParametros, slug, todosCampos } from "./util";
+
+const TIPOS: { tipo: TipoCampo; rotulo: string }[] = [
+  { tipo: "texto", rotulo: "Texto curto" },
+  { tipo: "texto_longo", rotulo: "Texto longo" },
+  { tipo: "numero", rotulo: "Número" },
+  { tipo: "data", rotulo: "Data" },
+  { tipo: "escolha_unica", rotulo: "Escolha única" },
+  { tipo: "escolha_multipla", rotulo: "Escolha múltipla" },
+  { tipo: "lista", rotulo: "Lista de procedure" },
+  { tipo: "anexo", rotulo: "Anexo" },
+  { tipo: "tabela", rotulo: "Tabela de itens" },
+  { tipo: "informativo", rotulo: "Texto informativo" },
+];
+const ROTULO_TIPO = Object.fromEntries(TIPOS.map((t) => [t.tipo, t.rotulo]));
+
+type Caminho = { passo: number; secao: number; campo: number };
+
+function novoCampo(tipo: TipoCampo, existentes: Set<string>): Campo {
+  const rotulo = `Novo ${ROTULO_TIPO[tipo].toLowerCase()}`;
+  return {
+    id: idUnico(slug(rotulo), existentes), tipo, rotulo, ajuda: null, obrigatorio: false,
+    somenteLeitura: false, padrao: null, largura: tipo === "tabela" || tipo === "informativo" ? 3 : 1,
+    opcoes: tipo.startsWith("escolha") ? [{ valor: "sim", rotulo: "Sim" }, { valor: "nao", rotulo: "Não" }] : [],
+    lista: tipo === "lista" ? { procedure: "", parametros: {}, preenche: {} } : null,
+    mostrarQuando: null, texto: tipo === "informativo" ? "Escreva aqui a orientação." : null,
+    colunas: tipo === "tabela" ? [{ ...novoCampoSimples("Coluna 1"), id: "coluna_1" }] : [],
+  };
+}
+
+function novoCampoSimples(rotulo: string): Campo {
+  return {
+    id: slug(rotulo), tipo: "texto", rotulo, ajuda: null, obrigatorio: false, somenteLeitura: false,
+    padrao: null, largura: 1, opcoes: [], lista: null, mostrarQuando: null, texto: null, colunas: [],
+  };
+}
+
+interface Props {
+  processo: Processo;
+  catalogo: ProcedureCatalogo[];
+  idsComProblema: Set<string>;
+  aoMudar: (p: Processo) => void;
+}
+
+export default function EditorFormulario({ processo, catalogo, idsComProblema, aoMudar }: Props) {
+  const [sel, setSel] = useState<Caminho | null>(null);
+  const [passoPrevia, setPassoPrevia] = useState(0);
+  const [respostasPrevia, setRespostasPrevia] = useState<Respostas>({});
+  const passos = processo.formulario.passos;
+  const ids = new Set(todosCampos(processo).map((c) => c.id));
+
+  const alterar = (fn: (p: Processo) => void) => {
+    const copia = structuredClone(processo);
+    fn(copia);
+    aoMudar(copia);
+  };
+
+  const campoSel = sel ? passos[sel.passo]?.secoes[sel.secao]?.campos[sel.campo] : undefined;
+  const mudarCampo = (m: Partial<Campo>) =>
+    sel && alterar((p) => {
+      const lista = p.formulario.passos[sel.passo].secoes[sel.secao].campos;
+      lista[sel.campo] = { ...lista[sel.campo], ...m };
+    });
+
+  const mover = (c: Caminho, delta: number) =>
+    alterar((p) => {
+      const lista = p.formulario.passos[c.passo].secoes[c.secao].campos;
+      const alvo = c.campo + delta;
+      if (alvo < 0 || alvo >= lista.length) return;
+      [lista[c.campo], lista[alvo]] = [lista[alvo], lista[c.campo]];
+      setSel({ ...c, campo: alvo });
+    });
+
+  const remover = (c: Caminho) => {
+    alterar((p) => p.formulario.passos[c.passo].secoes[c.secao].campos.splice(c.campo, 1));
+    setSel(null);
+  };
+
+  const adicionarCampo = (passo: number, secao: number, tipo: TipoCampo) => {
+    const campos = passos[passo].secoes[secao].campos;
+    alterar((p) => p.formulario.passos[passo].secoes[secao].campos.push(novoCampo(tipo, ids)));
+    setSel({ passo, secao, campo: campos.length });
+    setPassoPrevia(passo);
+  };
+
+  const buscarOpcoes = (campo: Campo, valores: Record<string, string>) =>
+    api.opcoesPrevia(processo.codigo, campo, valores);
+
+  const camposPrevia = passos[passoPrevia]?.secoes ?? [];
+  // valores padrão como o usuário veria (o sistema troca $solicitante e $hoje de verdade)
+  const sistema: Record<string, string> = {
+    "$solicitante.login": "(login de quem pedir)",
+    "$solicitante.nome": "(nome de quem pedir)",
+    "$hoje": new Date().toISOString().slice(0, 10),
+  };
+  const padroes: Respostas = Object.fromEntries(
+    todosCampos(processo)
+      .filter((c) => c.padrao !== null && c.padrao !== undefined && c.padrao !== "")
+      .map((c) => [c.id, typeof c.padrao === "string" ? (sistema[c.padrao] ?? c.padrao) : c.padrao]),
+  );
+  const respostasVisao: Respostas = { ...padroes, ...respostasPrevia };
+
+  return (
+    <div className="editor-form">
+      {/* ---------- estrutura ---------- */}
+      <section className="cartao coluna-estrutura" aria-label="Estrutura do formulário">
+        <h2>Estrutura</h2>
+        {passos.map((passo, pi) => (
+          <div key={pi} className="bloco-passo">
+            <div className="linha-titulo">
+              <span className="numero-passo">{pi + 1}</span>
+              <input aria-label={`Título do passo ${pi + 1}`} value={passo.titulo}
+                onChange={(e) => alterar((p) => { p.formulario.passos[pi].titulo = e.target.value; })} />
+              {passos.length > 1 && (
+                <button type="button" className="botao-link" aria-label={`Remover passo ${pi + 1}`}
+                  onClick={() => { alterar((p) => p.formulario.passos.splice(pi, 1)); setSel(null); setPassoPrevia(0); }}>
+                  Remover
+                </button>
+              )}
+            </div>
+            {passo.secoes.map((secao, si) => (
+              <div key={si} className="bloco-secao">
+                <input className="titulo-secao-input" placeholder="Seção sem título" aria-label="Título da seção"
+                  value={secao.titulo ?? ""}
+                  onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
+                <ul className="lista-campos-editor">
+                  {secao.campos.map((c, ci) => {
+                    const caminho = { passo: pi, secao: si, campo: ci };
+                    const ativo = sel?.passo === pi && sel.secao === si && sel.campo === ci;
+                    return (
+                      <li key={c.id + ci} className={`${ativo ? "ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}`}>
+                        <button type="button" className="item-campo" onClick={() => { setSel(caminho); setPassoPrevia(pi); }}>
+                          <span>{c.rotulo}{c.obrigatorio && " *"}</span>
+                          <span className="legenda">{ROTULO_TIPO[c.tipo]}{c.mostrarQuando ? " · condicional" : ""}</span>
+                        </button>
+                        <span className="acoes-item">
+                          <button type="button" aria-label="Subir" onClick={() => mover(caminho, -1)}>↑</button>
+                          <button type="button" aria-label="Descer" onClick={() => mover(caminho, 1)}>↓</button>
+                          <button type="button" aria-label={`Remover ${c.rotulo}`} onClick={() => remover(caminho)}>✕</button>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <label className="adicionar-campo">
+                  <span className="visualmente-oculto">Adicionar campo</span>
+                  <select value="" onChange={(e) => e.target.value && adicionarCampo(pi, si, e.target.value as TipoCampo)}>
+                    <option value="">+ Adicionar campo…</option>
+                    {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
+                  </select>
+                </label>
+              </div>
+            ))}
+            <button type="button" className="botao-link" onClick={() =>
+              alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: "Nova seção", campos: [] }))}>
+              + Seção
+            </button>
+          </div>
+        ))}
+        <button type="button" className="botao botao-secundario botao-pequeno"
+          onClick={() => alterar((p) => p.formulario.passos.push({ titulo: `Passo ${p.formulario.passos.length + 1}`, secoes: [{ titulo: null, campos: [] }] }))}>
+          + Passo
+        </button>
+      </section>
+
+      {/* ---------- propriedades ---------- */}
+      <section className="cartao coluna-propriedades" aria-label="Propriedades do campo">
+        <h2>Campo</h2>
+        {!campoSel ? (
+          <p className="legenda">Selecione um campo na estrutura para editar.</p>
+        ) : (
+          <PropriedadesCampo campo={campoSel} processo={processo} catalogo={catalogo} aoMudar={mudarCampo} />
+        )}
+      </section>
+
+      {/* ---------- pré-visualização ---------- */}
+      <section className="cartao coluna-previa" aria-label="Pré-visualização">
+        <div className="cabecalho-cartao">
+          <h2>Pré-visualização</h2>
+          <span className="legenda">como o usuário verá</span>
+        </div>
+        <div className="abas-previa" role="tablist">
+          {passos.map((p, i) => (
+            <button key={i} type="button" role="tab" aria-selected={i === passoPrevia}
+              className={i === passoPrevia ? "ativa" : ""} onClick={() => setPassoPrevia(i)}>
+              {i + 1}. {p.titulo}
+            </button>
+          ))}
+        </div>
+        {camposPrevia.map((secao, si) => {
+          const visiveis = secao.campos.filter((c) => visivel(c, respostasVisao));
+          if (!visiveis.length) return null;
+          return (
+            <div key={si} className="secao-previa">
+              {secao.titulo && <h3 className="titulo-secao">{secao.titulo}</h3>}
+              <div className="grade-form">
+                {visiveis.map((c) => (
+                  <CampoFormulario key={c.id} codigo={processo.codigo} campo={c} respostas={respostasVisao}
+                    buscarOpcoes={buscarOpcoes}
+                    aoMudar={(id, valor, extras) => setRespostasPrevia((r) => {
+                      const novo = { ...r, [id]: valor };
+                      if (c.lista && extras) for (const [col, dest] of Object.entries(c.lista.preenche)) novo[dest] = extras[col] ?? "";
+                      return novo;
+                    })} />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        {camposPrevia.every((s) => s.campos.length === 0) && <div className="vazio">Este passo ainda não tem campos.</div>}
+      </section>
+    </div>
+  );
+}
+
+function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
+  campo: Campo;
+  processo: Processo;
+  catalogo: ProcedureCatalogo[];
+  aoMudar: (m: Partial<Campo>) => void;
+}) {
+  const outros = todosCampos(processo).filter((c) => c.id !== campo.id && c.tipo !== "informativo");
+  const cond = campo.mostrarQuando && "campo" in campo.mostrarQuando ? campo.mostrarQuando : null;
+  const composta = campo.mostrarQuando && !cond;
+  const procsLista = catalogo.filter((p) => p.tipo === "lista");
+  const proc = catalogo.find((p) => p.nome === campo.lista?.procedure);
+  const condicional = Boolean(campo.mostrarQuando);
+  const campoCond = cond ? outros.find((c) => c.id === cond.campo) : undefined;
+
+  return (
+    <div className="propriedades">
+      <label className="campo">
+        Pergunta
+        <input value={campo.rotulo} onChange={(e) => aoMudar({ rotulo: e.target.value })} />
+      </label>
+      <div className="linha-dupla">
+        <label className="campo">
+          Tipo
+          <select value={campo.tipo} onChange={(e) => {
+            const tipo = e.target.value as TipoCampo;
+            const base = novoCampo(tipo, new Set());
+            aoMudar({ tipo, opcoes: campo.opcoes.length ? campo.opcoes : base.opcoes, lista: campo.lista ?? base.lista,
+              colunas: campo.colunas.length ? campo.colunas : base.colunas, texto: campo.texto ?? base.texto });
+          }}>
+            {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
+          </select>
+        </label>
+        <label className="campo">
+          Largura
+          <select value={campo.largura} onChange={(e) => aoMudar({ largura: Number(e.target.value) })}>
+            <option value={1}>1/3</option><option value={2}>2/3</option><option value={3}>Inteira</option>
+          </select>
+        </label>
+      </div>
+      <label className="campo">
+        Identificador <span className="legenda">(usado nas procedures e regras)</span>
+        <input value={campo.id} onChange={(e) => aoMudar({ id: slug(e.target.value) })} />
+      </label>
+
+      {campo.tipo === "informativo" ? (
+        <label className="campo">
+          Texto
+          <textarea rows={4} value={campo.texto ?? ""} onChange={(e) => aoMudar({ texto: e.target.value })} />
+        </label>
+      ) : (
+        <>
+          <label className="campo">
+            Ajuda <span className="legenda">(opcional)</span>
+            <input value={campo.ajuda ?? ""} onChange={(e) => aoMudar({ ajuda: e.target.value || null })} />
+          </label>
+          <div className="opcoes opcoes-linha">
+            <label className="opcao">
+              <input type="checkbox" checked={campo.obrigatorio} onChange={(e) => aoMudar({ obrigatorio: e.target.checked })} />
+              Obrigatório
+            </label>
+            <label className="opcao">
+              <input type="checkbox" checked={campo.somenteLeitura} onChange={(e) => aoMudar({ somenteLeitura: e.target.checked })} />
+              Somente leitura
+            </label>
+          </div>
+          <label className="campo">
+            Valor padrão <span className="legenda">($solicitante.login, $solicitante.nome, $hoje)</span>
+            <input value={campo.padrao === null || campo.padrao === undefined ? "" : String(campo.padrao)}
+              onChange={(e) => aoMudar({ padrao: e.target.value || null })} />
+          </label>
+        </>
+      )}
+
+      {(campo.tipo === "escolha_unica" || campo.tipo === "escolha_multipla") && (
+        <label className="campo">
+          Opções <span className="legenda">(uma por linha)</span>
+          <textarea rows={4} value={campo.opcoes.map((o) => o.rotulo).join("\n")}
+            onChange={(e) => aoMudar({
+              opcoes: e.target.value.split("\n").map((linha) => {
+                const existente = campo.opcoes.find((o) => o.rotulo === linha);
+                return existente ?? { valor: slug(linha, "opcao"), rotulo: linha };
+              }),
+            })} />
+        </label>
+      )}
+
+      {campo.tipo === "lista" && campo.lista && (
+        <fieldset className="grupo-campos">
+          <legend>Lista de procedure</legend>
+          <label className="campo">
+            Procedure
+            <select value={campo.lista.procedure} onChange={(e) => {
+              const p = catalogo.find((x) => x.nome === e.target.value);
+              aoMudar({ lista: { procedure: e.target.value, preenche: campo.lista!.preenche,
+                parametros: p ? ligarParametros(p.parametros, outros) : {} } });
+            }}>
+              <option value="">Escolha…</option>
+              {procsLista.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+            </select>
+          </label>
+          {proc && <p className="legenda" style={{ margin: 0 }}>{proc.descricao}</p>}
+          {proc && (
+            <LigacaoParametros parametros={proc.parametros} ligados={campo.lista.parametros}
+              opcoes={outros.map((c) => ({ valor: c.id, rotulo: c.rotulo }))}
+              aoMudar={(l) => aoMudar({ lista: { ...campo.lista!, parametros: l } })} />
+          )}
+          <div className="parametros">
+            <span className="legenda">Preenchimento automático (coluna da procedure → campo):</span>
+            {Object.entries(campo.lista.preenche).map(([coluna, destino]) => (
+              <div key={coluna} className="linha-parametro">
+                <code>{coluna}</code>
+                <select value={destino} onChange={(e) => aoMudar({ lista: { ...campo.lista!, preenche: { ...campo.lista!.preenche, [coluna]: e.target.value } } })}>
+                  {outros.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
+                </select>
+                <button type="button" className="botao-link" aria-label={`Remover ${coluna}`} onClick={() => {
+                  const { [coluna]: _x, ...resto } = campo.lista!.preenche;
+                  aoMudar({ lista: { ...campo.lista!, preenche: resto } });
+                }}>✕</button>
+              </div>
+            ))}
+            <AdicionarPreenche campos={outros.map((c) => ({ valor: c.id, rotulo: c.rotulo }))}
+              aoAdicionar={(col, dest) => aoMudar({ lista: { ...campo.lista!, preenche: { ...campo.lista!.preenche, [col]: dest } } })} />
+          </div>
+        </fieldset>
+      )}
+
+      {campo.tipo === "tabela" && (
+        <fieldset className="grupo-campos">
+          <legend>Colunas</legend>
+          {campo.colunas.map((col, i) => (
+            <div key={i} className="linha-coluna">
+              <input aria-label={`Nome da coluna ${i + 1}`} value={col.rotulo}
+                onChange={(e) => aoMudar({ colunas: campo.colunas.map((c, j) => j === i ? { ...c, rotulo: e.target.value, id: slug(e.target.value, "coluna") } : c) })} />
+              <select aria-label={`Tipo da coluna ${i + 1}`} value={col.tipo === "lista" ? `lista:${col.lista?.procedure ?? ""}` : col.tipo}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  aoMudar({ colunas: campo.colunas.map((c, j) => j !== i ? c : v.startsWith("lista:")
+                    ? { ...c, tipo: "lista", lista: { procedure: v.slice(6), parametros: {}, preenche: {} } }
+                    : { ...c, tipo: v as TipoCampo, lista: null }) });
+                }}>
+                <option value="texto">Texto</option>
+                <option value="numero">Número</option>
+                {procsLista.filter((p) => p.parametros.length === 0).map((p) => (
+                  <option key={p.nome} value={`lista:${p.nome}`}>Lista: {p.nome}</option>
+                ))}
+              </select>
+              <label className="opcao">
+                <input type="checkbox" checked={col.obrigatorio}
+                  onChange={(e) => aoMudar({ colunas: campo.colunas.map((c, j) => j === i ? { ...c, obrigatorio: e.target.checked } : c) })} />
+                Obrig.
+              </label>
+              <button type="button" className="botao-link" aria-label={`Remover coluna ${i + 1}`}
+                onClick={() => aoMudar({ colunas: campo.colunas.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          <button type="button" className="botao-link" onClick={() =>
+            aoMudar({ colunas: [...campo.colunas, novoCampoSimples(`Coluna ${campo.colunas.length + 1}`)] })}>
+            + Coluna
+          </button>
+        </fieldset>
+      )}
+
+      <fieldset className="grupo-campos">
+        <legend>Mostrar só quando</legend>
+        {composta ? (
+          <p className="legenda">Condição composta (vários campos). Mantida como está.</p>
+        ) : (
+          <>
+            <label className="opcao">
+              <input type="checkbox" checked={condicional} onChange={(e) =>
+                aoMudar({ mostrarQuando: e.target.checked ? ({ campo: outros[0]?.id ?? "", op: "=", valor: "" } as Condicao) : null })} />
+              Este campo depende de outra resposta
+            </label>
+            {cond && (
+              <div className="linha-condicao">
+                <select aria-label="Campo da condição" value={cond.campo}
+                  onChange={(e) => aoMudar({ mostrarQuando: { ...cond, campo: e.target.value } })}>
+                  {outros.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
+                </select>
+                <select aria-label="Operação" value={cond.op} onChange={(e) => aoMudar({ mostrarQuando: { ...cond, op: e.target.value } })}>
+                  <option value="=">=</option><option value="!=">≠</option><option value="preenchido">preenchido</option>
+                </select>
+                {cond.op !== "preenchido" && (campoCond?.opcoes.length ? (
+                  <select aria-label="Valor" value={String(cond.valor ?? "")} onChange={(e) => aoMudar({ mostrarQuando: { ...cond, valor: e.target.value } })}>
+                    <option value="">—</option>
+                    {campoCond.opcoes.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+                  </select>
+                ) : (
+                  <input aria-label="Valor" value={String(cond.valor ?? "")} onChange={(e) => aoMudar({ mostrarQuando: { ...cond, valor: e.target.value } })} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </fieldset>
+    </div>
+  );
+}
+
+function AdicionarPreenche({ campos, aoAdicionar }: {
+  campos: { valor: string; rotulo: string }[];
+  aoAdicionar: (coluna: string, destino: string) => void;
+}) {
+  const [coluna, setColuna] = useState("");
+  const [destino, setDestino] = useState("");
+  return (
+    <div className="linha-parametro">
+      <input aria-label="Coluna da procedure" placeholder="coluna" value={coluna} onChange={(e) => setColuna(e.target.value)} />
+      <select aria-label="Campo que recebe" value={destino} onChange={(e) => setDestino(e.target.value)}>
+        <option value="">campo…</option>
+        {campos.map((c) => <option key={c.valor} value={c.valor}>{c.rotulo}</option>)}
+      </select>
+      <button type="button" className="botao-link" disabled={!coluna || !destino}
+        onClick={() => { aoAdicionar(coluna.trim(), destino); setColuna(""); setDestino(""); }}>
+        Adicionar
+      </button>
+    </div>
+  );
+}

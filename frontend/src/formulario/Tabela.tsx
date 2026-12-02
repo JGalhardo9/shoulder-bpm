@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Campo, type OpcaoLista } from "../api";
 import type { Respostas } from "./condicoes";
+import type { BuscarOpcoes } from "./CampoFormulario";
 
 type Linha = Record<string, string>;
 
@@ -9,11 +10,12 @@ interface Props {
   campo: Campo;
   respostas: Respostas;
   descricao?: string;
+  buscarOpcoes?: BuscarOpcoes;
   aoMudar: (valor: Linha[]) => void;
 }
 
 /** Tabela de itens (linhas repetidas). Colunas de lista buscam as opções pela API. */
-export function Tabela({ codigo, campo, respostas, descricao, aoMudar }: Props) {
+export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, aoMudar }: Props) {
   const linhas = (Array.isArray(respostas[campo.id]) ? respostas[campo.id] : []) as Linha[];
   const [opcoes, setOpcoes] = useState<Record<string, OpcaoLista[]>>({});
 
@@ -28,7 +30,11 @@ export function Tabela({ codigo, campo, respostas, descricao, aoMudar }: Props) 
   useEffect(() => {
     let vivo = true;
     Promise.all(
-      colunasLista.map((c) => api.opcoes(codigo, campo.id, deps, c.id).then((o) => [c.id, o] as const)),
+      colunasLista.map((c) =>
+        (buscarOpcoes ? buscarOpcoes(c, deps) : api.opcoes(codigo, campo.id, deps, c.id)).then(
+          (o) => [c.id, o] as const,
+        ),
+      ),
     ).then((pares) => vivo && setOpcoes(Object.fromEntries(pares)));
     return () => {
       vivo = false;

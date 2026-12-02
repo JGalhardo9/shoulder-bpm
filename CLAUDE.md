@@ -239,6 +239,7 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
    - Pronto quando: um formulário criado na tela abre na pré-visualização igual ao que o usuário verá.
 4. **Construtor de etapas e versões.** Etapas, regras, responsáveis por grupo ou procedure, prazos, verificação e publicação.
    - Pronto quando: um processo é publicado, editado e republicado sem afetar pedidos da versão anterior.
+   - Status no protótipo: ✅ (02/12/2026). O critério está coberto pelo teste `test_republicar_nao_afeta_pedido_aberto`. A Fase 3 (construtor de formulário com pré-visualização) também foi feita junto.
 5. **Motor de execução.** Instâncias, tarefas, avaliação de regras, fila de automações com retentativa, prazos em dias úteis e lembretes.
    - Pronto quando: um pedido de teste passa por aprovação, regra e automação até o fim sozinho.
 6. **Telas do usuário.** Início com busca, preenchimento em passos com salvamento automático, tarefa, acompanhamento, comentários e anexos.
@@ -270,6 +271,15 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Automações rodam **na hora**, sem fila nem worker no protótipo; a fila com retentativa entra no MVP.
   - Decisão dupla (outra aba ou outra pessoa) responde 409.
   - Só o solicitante, os responsáveis e os DEVs veem um pedido.
+- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com 4 abas: Começar, Etapas, Formulário e Publicar.
+  - **Etapas:** desenho com caixas e setas, feito com React Flow (`@xyflow/react` v13, que entrega as mudanças em `Changeset` com `toArray()`).
+    - A definição ganhou `transicoes` (as setas, uma saída por etapa) e `posicao` (só para o desenho).
+    - A regra desvia por `entao`/`senao`, que são as saídas "Sim" e "Não" da caixa.
+    - Processos antigos sem setas seguem a ordem da lista e ganham um desenho automático ao abrir.
+  - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.
+  - **Formulário:** a pré-visualização ao vivo busca as listas do rascunho pela API, mas só de procedures de lista do catálogo.
+  - **Rascunho:** só é gravado quando alguém altera algo. Publicar cria uma versão nova e imutável.
+  - **Verificação ao publicar:** feita em `backend/app/construtor/validacao.py`.
 - **Telas do Workspace (02/12/2026).**
   - **Minhas tarefas:** atrasadas primeiro, com o contador no menu.
   - **Página do pedido:** etapas, histórico com comentários, dados lidos e o painel de decisão quando a etapa está com a pessoa.

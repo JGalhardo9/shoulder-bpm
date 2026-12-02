@@ -5,6 +5,8 @@ import Layout from "./components/Layout";
 import EmConstrucao from "./pages/EmConstrucao";
 import Acompanhar from "./pages/Acompanhar";
 import Admin from "./pages/Admin";
+import ConstrutorEditor from "./pages/ConstrutorEditor";
+import ConstrutorLista from "./pages/ConstrutorLista";
 import Preencher from "./pages/Preencher";
 import Processos from "./pages/Processos";
 import Login from "./pages/Login";
@@ -55,10 +57,8 @@ export default function App() {
           <>
             <Route path="admin" element={<Admin />} />
             <Route path="admin/usuarios" element={<Usuarios eu={usuario} />} />
-            <Route
-              path="admin/construtor"
-              element={<EmConstrucao titulo="Construtor de processos" fase={3} />}
-            />
+            <Route path="admin/construtor" element={<ConstrutorLista />} />
+            <Route path="admin/construtor/:codigo" element={<ConstrutorEditor />} />
             <Route
               path="admin/catalogo"
               element={<EmConstrucao titulo="Fontes de dados" fase={2} />}

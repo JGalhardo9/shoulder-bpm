@@ -97,7 +97,8 @@ def _rascunho_ou_404(repo: RepoDep, codigo: str) -> Processo:
     publicado = repo.obter(codigo)
     if publicado is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
-    return repo.salvar_rascunho(_com_desenho(publicado))
+    # só vira rascunho de verdade quando alguém salvar uma alteração
+    return _com_desenho(publicado).model_copy(update={"versao": publicado.versao + 1})
 
 
 def _saida(repo: RepoDep, p: Processo, catalogo: CatalogoSimulado) -> Rascunho:

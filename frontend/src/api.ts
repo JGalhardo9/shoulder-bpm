@@ -10,6 +10,7 @@ async function requisicao<T>(caminho: string, init?: RequestInit): Promise<T> {
   if (!r.ok) {
     const corpo = await r.json().catch(() => ({}));
     if (corpo.detail?.campos) throw new ErrosDeCampo(corpo.detail.campos);
+    if (corpo.detail?.mensagem) throw new Error(corpo.detail.mensagem);
     const detalhe = Array.isArray(corpo.detail) ? "Confira os dados informados." : corpo.detail;
     throw new Error(detalhe ?? `Erro ${r.status}`);
   }
@@ -96,18 +97,62 @@ export interface Passo {
   secoes: { titulo: string | null; campos: Campo[] }[];
 }
 
+export type TipoEtapa = "inicio" | "aprovacao" | "tarefa" | "regra" | "automacao" | "aviso" | "fim";
+
 export interface Etapa {
   id: string;
-  tipo: "inicio" | "aprovacao" | "tarefa" | "regra" | "automacao" | "aviso" | "fim";
+  tipo: TipoEtapa;
   titulo: string;
-  responsavel: { descricao: string } | null;
+  responsavel: {
+    descricao: string;
+    procedure: string | null;
+    parametros: Record<string, string>;
+    grupo: string | null;
+  } | null;
   prazoDiasUteis: number | null;
+  procedure: string | null;
+  parametros: Record<string, string>;
+  se: Condicao | null;
+  entao: string | null;
+  senao: string | null;
+  posicao: { x: number; y: number } | null;
 }
 
 export interface Processo extends ProcessoResumo {
   versao: number;
+  palavrasBusca: string[];
   formulario: { passos: Passo[] };
   etapas: Etapa[];
+  transicoes: [string, string][];
+}
+
+export interface ProblemaVerificacao {
+  onde: "formulario" | "etapas" | "geral";
+  item: string | null;
+  mensagem: string;
+}
+
+export interface RascunhoConstrutor {
+  processo: Processo;
+  problemas: ProblemaVerificacao[];
+  versao_publicada: number | null;
+}
+
+export interface ProcessoNoConstrutor {
+  codigo: string;
+  nome: string;
+  area: string;
+  versao_publicada: number | null;
+  publicado_em: string | null;
+  publicado_por: string | null;
+  tem_rascunho: boolean;
+}
+
+export interface ProcedureCatalogo {
+  nome: string;
+  tipo: "lista" | "acao" | "responsavel";
+  descricao: string;
+  parametros: string[];
 }
 
 export interface OpcaoLista {
@@ -223,6 +268,36 @@ export const api = {
       body: JSON.stringify({ texto }),
     }),
   adminAreas: () => requisicao<AreaAdmin[]>("/api/admin/areas"),
+  construtorProcessos: () => requisicao<ProcessoNoConstrutor[]>("/api/admin/construtor/processos"),
+  criarProcesso: (codigo: string, nome: string, area: string) =>
+    requisicao<RascunhoConstrutor>("/api/admin/construtor/processos", {
+      method: "POST",
+      body: JSON.stringify({ codigo, nome, area }),
+    }),
+  rascunho: (codigo: string) =>
+    requisicao<RascunhoConstrutor>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/rascunho`),
+  salvarRascunho: (p: Processo) =>
+    requisicao<RascunhoConstrutor>(`/api/admin/construtor/processos/${encodeURIComponent(p.codigo)}/rascunho`, {
+      method: "PUT",
+      body: JSON.stringify(p),
+    }),
+  descartarRascunho: async (codigo: string) => {
+    const r = await fetch(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/rascunho`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? `Erro ${r.status}`);
+  },
+  publicar: (codigo: string) =>
+    requisicao<RascunhoConstrutor>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/publicar`, {
+      method: "POST",
+    }),
+  opcoesPrevia: (codigo: string, campo: Campo, valores: Record<string, string>) =>
+    requisicao<OpcaoLista[]>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/rascunho/opcoes`, {
+      method: "POST",
+      body: JSON.stringify({ campo, valores }),
+    }),
+  catalogo: () => requisicao<ProcedureCatalogo[]>("/api/admin/catalogo"),
   usuarios: () => requisicao<UsuarioAdmin[]>("/api/admin/usuarios"),
   historicoUsuarios: () => requisicao<EventoUsuario[]>("/api/admin/usuarios/historico"),
   cadastrarUsuario: (email: string, admin: boolean) =>

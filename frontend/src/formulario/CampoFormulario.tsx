@@ -10,7 +10,11 @@ interface Props {
   erro?: string;
   aoMudar: (id: string, valor: unknown, extras?: Record<string, unknown>) => void;
   aoRotulo?: (id: string, rotulo: string) => void;
+  /** Pré-visualização: busca as opções de uma lista ainda não publicada. */
+  buscarOpcoes?: BuscarOpcoes;
 }
+
+export type BuscarOpcoes = (campo: Campo, valores: Record<string, string>) => Promise<OpcaoLista[]>;
 
 function formatarData(iso: unknown) {
   if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return String(iso ?? "");
@@ -29,7 +33,7 @@ function dependencias(campo: Campo, r: Respostas): Record<string, string> | null
   return valores;
 }
 
-function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, idInput, descricao }: Props & {
+function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, buscarOpcoes, idInput, descricao }: Props & {
   idInput: string;
   descricao?: string;
 }) {
@@ -46,8 +50,7 @@ function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, idInput, descricao
     }
     let vivo = true;
     setCarregando(true);
-    api
-      .opcoes(codigo, campo.id, deps)
+    (buscarOpcoes ? buscarOpcoes(campo, deps) : api.opcoes(codigo, campo.id, deps))
       .then((o) => {
         if (!vivo) return;
         setOpcoes(o);
@@ -171,7 +174,7 @@ export default function CampoFormulario(props: Props) {
   } else if (campo.tipo === "tabela") {
     controle = (
       <Tabela codigo={props.codigo} campo={campo} respostas={respostas} descricao={descricao}
-        aoMudar={(v) => aoMudar(campo.id, v)} />
+        buscarOpcoes={props.buscarOpcoes} aoMudar={(v) => aoMudar(campo.id, v)} />
     );
   } else if (campo.tipo === "anexo") {
     controle = (
