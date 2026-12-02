@@ -125,7 +125,7 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, idsComProb
 
   // ---------- cria o modelador uma vez por processo ----------
   useEffect(() => {
-    const m = new BpmnModeler({ container: quadro.current!, keyboard: { bindTo: document } });
+    const m = new BpmnModeler({ container: quadro.current! });
     modeler.current = m;
     let vivo = true;
     let espera: number | undefined;
