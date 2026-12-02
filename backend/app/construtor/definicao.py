@@ -18,11 +18,39 @@ class TipoEtapa(StrEnum):
     FIM = "fim"
 
 
+class TipoResponsavel(StrEnum):
+    SOLICITANTE = "solicitante"  # quem abriu o pedido
+    GERENTE_LOJA = "gerente_loja"  # gerente(s) da loja informada num campo do pedido
+    USUARIOS = "usuarios"  # pessoas escolhidas
+    PROCEDURE = "procedure"  # uma procedure devolve os logins
+    GRUPO = "grupo"  # grupo do AD
+
+
 class Responsavel(Modelo):
-    descricao: str  # como aparece para o usuário: "Supervisor da filial"
+    descricao: str  # como aparece para o usuário: "Gerência comercial"
+    tipo: TipoResponsavel | None = None  # vazio = deduzido (procedure ou grupo)
     procedure: str | None = None
     parametros: dict[str, str] = {}
     grupo: str | None = None
+    usuarios: list[str] = []
+    campo_loja: str | None = None  # para gerente_loja: campo do formulário com a loja
+
+    def tipo_efetivo(self) -> TipoResponsavel | None:
+        if self.tipo:
+            return self.tipo
+        if self.procedure:
+            return TipoResponsavel.PROCEDURE
+        if self.grupo:
+            return TipoResponsavel.GRUPO
+        return None
+
+
+class Raia(Modelo):
+    """Raia (lane) do desenho: um papel no processo e quem o exerce."""
+
+    id: str
+    nome: str
+    responsavel: Responsavel | None = None
 
 
 class Posicao(Modelo):
@@ -56,6 +84,9 @@ class Processo(Modelo):
     etapas: list[Etapa]
     # setas do desenho: [de, para]. Vazio = segue a ordem da lista de etapas.
     transicoes: list[tuple[str, str]] = []
+    # desenho BPMN 2.0 (XML) feito no construtor; as etapas acima são derivadas dele
+    bpmn: str | None = None
+    raias: list[Raia] = []
 
     def etapa(self, etapa_id: str) -> Etapa | None:
         return next((e for e in self.etapas if e.id == etapa_id), None)

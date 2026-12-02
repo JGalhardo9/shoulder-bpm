@@ -159,3 +159,48 @@ def test_opcoes_na_previa(c: TestClient) -> None:
     campo["lista"]["procedure"] = "XP_CMDSHELL"  # fora do catálogo: nada
     r = c.post(f"{URL}/TIC.01/rascunho/opcoes", json={"campo": campo, "valores": {}})
     assert r.json() == []
+
+
+def test_processo_antigo_ganha_desenho_bpmn_com_raias(c: TestClient) -> None:
+    import xml.etree.ElementTree as ET
+
+    r = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    assert [x["nome"] for x in r["raias"]] == ["Solicitante", "Gerência Comercial", "Sistema"]
+    assert r["raias"][0]["responsavel"]["tipo"] == "solicitante"
+    raiz = ET.fromstring(r["bpmn"])
+    ns = {"bpmn": "http://www.omg.org/spec/BPMN/20100524/MODEL"}
+    assert len(raiz.findall(".//bpmn:lane", ns)) == 3
+    assert len(raiz.findall(".//bpmn:userTask", ns)) == 1
+    assert len(raiz.findall(".//bpmn:sequenceFlow", ns)) == 3
+
+
+def test_responsavel_gerente_da_loja(c: TestClient) -> None:
+    # Ana vira gerente da Shoulder; um pedido da loja 101 cai para ela aprovar
+    lojas = {x["id"]: x for x in c.get("/api/admin/lojas").json()}
+    ana = next(u for u in c.get("/api/admin/usuarios").json() if u["login"] == "ana.ribeiro")
+    c.patch(f"/api/admin/usuarios/{ana['id']}", json={"perfil": "gerente", "marcas": ["Shoulder"]})
+    assert lojas["101"]["marca"] == "Shoulder"
+
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    aprov = next(e for e in p["etapas"] if e["tipo"] == "aprovacao")
+    aprov["responsavel"] = {
+        "descricao": "Gerente da loja",
+        "tipo": "gerente_loja",
+        "campoLoja": "filial",
+    }
+    r = c.put(f"{URL}/CML.01/rascunho", json=p)
+    assert r.json()["problemas"] == []
+    c.post(f"{URL}/CML.01/publicar")
+
+    entrar(c, "bruno.costa")
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "ana.ribeiro")
+    assert [t["protocolo"] for t in c.get("/api/tarefas/minhas").json()] == [protocolo]
+
+
+def test_responsavel_sem_configuracao_aparece_na_verificacao(c: TestClient) -> None:
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    aprov = next(e for e in p["etapas"] if e["tipo"] == "aprovacao")
+    aprov["responsavel"] = {"descricao": "Gerente da loja", "tipo": "gerente_loja"}
+    msgs = [x["mensagem"] for x in c.put(f"{URL}/CML.01/rascunho", json=p).json()["problemas"]]
+    assert any("campo está a loja" in m for m in msgs)

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
-from app.construtor.definicao import Etapa, Processo, TipoEtapa
+from app.construtor.definicao import Etapa, Processo, TipoEtapa, TipoResponsavel
 from app.formularios.condicoes import avaliar
 
 # ---------- interfaces injetadas ----------
@@ -117,8 +117,10 @@ class Motor:
         novo_id_tarefa: Callable[[], int],
         feriados: frozenset[date] = frozenset(),
         membros_do_grupo: Callable[[str], tuple[str, ...]] = lambda _g: (),
+        gerentes_da_loja: Callable[[str], tuple[str, ...]] = lambda _l: (),
     ) -> None:
         self._membros = membros_do_grupo
+        self._gerentes = gerentes_da_loja
         self._executor = executor
         self._agora = relogio
         self._novo_id = novo_id_tarefa
@@ -209,12 +211,20 @@ class Motor:
     def _criar_tarefa(self, etapa: Etapa, inst: Instancia) -> None:
         resp = etapa.responsavel
         logins: tuple[str, ...] = ()
-        if resp and resp.procedure:
+        tipo = resp.tipo_efetivo() if resp else None
+        if resp and tipo == TipoResponsavel.PROCEDURE and resp.procedure:
             params = {p: self._valor(c, inst) for p, c in resp.parametros.items()}
             linhas = self._executor.executar(resp.procedure, params)
             logins = tuple(str(linha["login"]) for linha in linhas)
-        elif resp and resp.grupo:
+        elif resp and tipo == TipoResponsavel.GRUPO and resp.grupo:
             logins = self._membros(resp.grupo)
+        elif resp and tipo == TipoResponsavel.SOLICITANTE:
+            logins = (inst.solicitante,)
+        elif resp and tipo == TipoResponsavel.USUARIOS:
+            logins = tuple(resp.usuarios)
+        elif resp and tipo == TipoResponsavel.GERENTE_LOJA and resp.campo_loja:
+            loja = inst.dados.get(resp.campo_loja)
+            logins = self._gerentes(str(loja)) if loja not in (None, "") else ()
         agora = self._agora()
         prazo = (
             somar_dias_uteis(agora.date(), etapa.prazo_dias_uteis, self._feriados)

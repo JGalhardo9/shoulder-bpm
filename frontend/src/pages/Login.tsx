@@ -29,7 +29,7 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
     <main className="login-pagina">
       <section className="cartao cartao-destaque login-cartao">
         <Marca className="login-logo" />
-        <h1>Processos</h1>
+        <h1>BPM2</h1>
         <p className="rotulo" style={{ margin: 0 }}>Entre com sua conta da empresa.</p>
         {erro && <p className="aviso-erro">{erro}</p>}
 

@@ -284,10 +284,11 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Decisão dupla (outra aba ou outra pessoa) responde 409.
   - Só o solicitante, os responsáveis e os DEVs veem um pedido.
 - **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com 4 abas: Começar, Etapas, Formulário e Publicar.
-  - **Etapas:** desenho com caixas e setas, feito com React Flow (`@xyflow/react` v13, que entrega as mudanças em `Changeset` com `toArray()`).
-    - A definição ganhou `transicoes` (as setas, uma saída por etapa) e `posicao` (só para o desenho).
-    - A regra desvia por `entao`/`senao`, que são as saídas "Sim" e "Não" da caixa.
-    - Processos antigos sem setas seguem a ordem da lista e ganham um desenho automático ao abrir.
+  - **Etapas (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
+    - **A raia define quem faz:** cada raia tem um responsável (quem abriu o pedido, gerente da loja do pedido, pessoas escolhidas, grupo do AD ou procedure). As atividades dentro dela herdam esse responsável.
+    - A definição guarda o XML (`bpmn`) e as `raias`; `bpmnParaDefinicao.ts` converte o desenho em `etapas` e `transicoes`, que é o que o motor executa.
+    - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
+    - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".
   - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.
   - **Formulário:** a pré-visualização ao vivo busca as listas do rascunho pela API, mas só de procedures de lista do catálogo.
   - **Rascunho:** só é gravado quando alguém altera algo. Publicar cria uma versão nova e imutável.
@@ -311,7 +312,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Efeitos ao passar o mouse** em cartões, linhas, botões e campos. Pedido do Juliano: usar bastante.
   - **Migração aos poucos:** as telas passam do CSS antigo (`styles.css` + `hover.css`) para os componentes novos uma por vez. **Usuários** é a primeira migrada; as outras seguem.
 - **Visual neutro do grupo (03/12/2026, substitui a identidade da Shoulder de 01/12).** O sistema é usado por Shoulder, Haight e Oriba, então **não segue o visual de nenhuma marca**:
-  - Nome: **"Processos"**, com um ícone neutro (`components/Marca.tsx`, `public/icone.svg`).
+  - Nome: **"BPM2"** (03/12/2026, antes "Processos"), com um ícone neutro (`components/Marca.tsx`, `public/icone.svg`).
   - Estilo **claro e minimalista** (referência: Linear, Notion): fundo branco e cinza (zinc), **acento índigo** `#4f46e5`, fonte **Inter**, cantos arredondados por igual (`rounded-lg` e `rounded-xl`).
   - Filtros e seletores em "pílula" branca sobre trilho cinza.
 - **Produto novo, não cópia do antigo (03/12/2026).** O que mais se usa na empresa são **usuários, funções e processos**.

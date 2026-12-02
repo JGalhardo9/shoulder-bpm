@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Processo } from "../api";
+import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Processo, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
-import FluxoEtapas from "../construtor/FluxoEtapas";
+import ModeladorBpmn from "../construtor/ModeladorBpmn";
 
 type Aba = "comecar" | "etapas" | "formulario" | "publicar";
 const ABAS: { id: Aba; titulo: string }[] = [
@@ -18,6 +18,7 @@ export default function ConstrutorEditor() {
   const [problemas, setProblemas] = useState<ProblemaVerificacao[]>([]);
   const [versaoPublicada, setVersaoPublicada] = useState<number | null>(null);
   const [catalogo, setCatalogo] = useState<ProcedureCatalogo[]>([]);
+  const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
   const [aba, setAba] = useState<Aba>("etapas");
   const [salvo, setSalvo] = useState<"salvo" | "salvando" | "erro">("salvo");
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -33,6 +34,9 @@ export default function ConstrutorEditor() {
       })
       .catch((e: Error) => setAviso({ tipo: "erro", texto: e.message }));
   }, [codigo]);
+  useEffect(() => {
+    api.usuarios().then(setUsuarios).catch(() => undefined);
+  }, []);
 
   // salvamento automático do rascunho (espera a pessoa parar de mexer)
   const mudar = (p: Processo) => {
@@ -152,7 +156,7 @@ export default function ConstrutorEditor() {
       )}
 
       {aba === "etapas" && (
-        <FluxoEtapas processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} aoMudar={mudar} />
+        <ModeladorBpmn processo={processo} catalogo={catalogo} usuarios={usuarios} idsComProblema={idsComProblema} aoMudar={mudar} />
       )}
 
       {aba === "formulario" && (

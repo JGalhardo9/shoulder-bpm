@@ -8,7 +8,7 @@ export function Marca({ compacta = false, className }: { compacta?: boolean; cla
       <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm shadow-primary/30">
         <Workflow className="size-[18px]" strokeWidth={2.25} />
       </span>
-      {!compacta && <span className="text-[17px] font-semibold tracking-tight text-foreground">Processos</span>}
+      {!compacta && <span className="text-[17px] font-semibold tracking-tight text-foreground">BPM2</span>}
     </span>
   );
 }

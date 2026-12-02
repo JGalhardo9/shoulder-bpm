@@ -87,3 +87,14 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- modelador BPMN (bpmn-js) ---------- */
+.modelador-bpmn .djs-palette { display: none; }
+.modelador-bpmn .bjs-powered-by { opacity: 0.25; transform: scale(0.7); }
+.modelador-bpmn .djs-context-pad .entry:hover { background: color-mix(in oklab, var(--primary) 12%, transparent); border-radius: 6px; }
+.modelador-bpmn .djs-element.hover .djs-outline,
+.modelador-bpmn .djs-element.selected .djs-outline { stroke: var(--primary); stroke-width: 2px; }
+.modelador-bpmn .com-problema .djs-visual > :first-child { stroke: #dc2626 !important; stroke-width: 2.5px !important; }
+.modelador-bpmn .djs-direct-editing-parent { font-family: Inter, sans-serif !important; }
+.modelador-bpmn .djs-context-pad .entry[data-action="append.intermediate-event"],
+.modelador-bpmn .djs-context-pad .entry[data-action="append.text-annotation"] { display: none; }

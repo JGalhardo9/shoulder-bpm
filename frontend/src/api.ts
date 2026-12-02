@@ -119,12 +119,7 @@ export interface Etapa {
   id: string;
   tipo: TipoEtapa;
   titulo: string;
-  responsavel: {
-    descricao: string;
-    procedure: string | null;
-    parametros: Record<string, string>;
-    grupo: string | null;
-  } | null;
+  responsavel: Responsavel | null;
   prazoDiasUteis: number | null;
   procedure: string | null;
   parametros: Record<string, string>;
@@ -134,12 +129,32 @@ export interface Etapa {
   posicao: { x: number; y: number } | null;
 }
 
+export type TipoResponsavel = "solicitante" | "gerente_loja" | "usuarios" | "procedure" | "grupo";
+
+export interface Responsavel {
+  descricao: string;
+  tipo?: TipoResponsavel | null;
+  procedure?: string | null;
+  parametros?: Record<string, string>;
+  grupo?: string | null;
+  usuarios?: string[];
+  campoLoja?: string | null;
+}
+
+export interface Raia {
+  id: string;
+  nome: string;
+  responsavel: Responsavel | null;
+}
+
 export interface Processo extends ProcessoResumo {
   versao: number;
   palavrasBusca: string[];
   formulario: { passos: Passo[] };
   etapas: Etapa[];
   transicoes: [string, string][];
+  bpmn: string | null;
+  raias: Raia[];
 }
 
 export interface ProblemaVerificacao {

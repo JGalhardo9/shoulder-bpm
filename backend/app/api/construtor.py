@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.api.deps import UsuarioLogado, usuario_dev
 from app.api.processos import CatalogoDep, RepoDep, agora_local, opcoes
 from app.catalogo.simulado import CatalogoSimulado
+from app.construtor.bpmn import gerar as gerar_bpmn
 from app.construtor.definicao import Posicao, Processo, TipoEtapa
 from app.construtor.validacao import ProcedureInfo, verificar
 from app.formularios.esquema import Campo, TipoCampo
@@ -87,6 +88,8 @@ def _com_desenho(p: Processo) -> Processo:
     for i, e in enumerate(p.etapas):
         if e.posicao is None:
             e.posicao = Posicao(x=0, y=i * 140)
+    if not p.bpmn:
+        p.bpmn, p.raias = gerar_bpmn(p)
     return p
 
 
@@ -158,6 +161,7 @@ def criar(dados: NovoProcesso, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho
             "transicoes": [["inicio", "fim"]],
         }
     )
+    p.bpmn, p.raias = gerar_bpmn(p)
     return _saida(repo, repo.salvar_rascunho(p), catalogo)
 
 

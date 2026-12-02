@@ -333,7 +333,7 @@ def decidir(
     _t, inst = achado
     p = _versao_do_pedido(repo, inst)
     try:
-        criar_motor(repo, catalogo).decidir(
+        criar_motor(repo, catalogo, usuarios).decidir(
             p, inst, tarefa_id, dados.decisao, dados.observacao, usuario.login, dados.versao
         )
     except TarefaJaConcluida as erro:

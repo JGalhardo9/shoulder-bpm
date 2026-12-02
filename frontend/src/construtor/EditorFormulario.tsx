@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
 import { visivel, type Respostas } from "../formulario/condicoes";
-import { LigacaoParametros } from "./PainelEtapa";
+import { LigacaoParametros } from "./LigacaoParametros";
 import { idUnico, ligarParametros, slug, todosCampos } from "./util";
 
 const TIPOS: { tipo: TipoCampo; rotulo: string }[] = [

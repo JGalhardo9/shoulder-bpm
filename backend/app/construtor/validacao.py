@@ -8,7 +8,7 @@ etapas que nunca são alcançadas; o formulário só usa campos e procedures que
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from app.construtor.definicao import Processo, TipoEtapa
+from app.construtor.definicao import Processo, TipoEtapa, TipoResponsavel
 from app.formularios.condicoes import CondicaoInvalida, campos_citados, validar
 from app.formularios.esquema import Campo, TipoCampo
 
@@ -151,19 +151,35 @@ def _verificar_etapas(
         nome = f"“{e.titulo}”"
         if e.tipo in (TipoEtapa.APROVACAO, TipoEtapa.TAREFA):
             r = e.responsavel
-            if r is None or not (r.procedure or r.grupo):
-                erro(e.id, f"A etapa {nome} não tem responsável.")
-            elif r.procedure:
-                _parametros(
+            tipo = r.tipo_efetivo() if r else None
+            if r is None or tipo is None:
+                erro(
                     e.id,
-                    nome,
-                    r.procedure,
-                    r.parametros,
-                    "responsavel",
-                    catalogo,
-                    origens_validas,
-                    erro,
+                    f"A etapa {nome} não tem responsável: coloque-a numa raia com responsável.",
                 )
+            elif tipo == TipoResponsavel.PROCEDURE:
+                if not r.procedure:
+                    erro(e.id, f"A etapa {nome} não diz qual procedure define o responsável.")
+                else:
+                    _parametros(
+                        e.id,
+                        nome,
+                        r.procedure,
+                        r.parametros,
+                        "responsavel",
+                        catalogo,
+                        origens_validas,
+                        erro,
+                    )
+            elif tipo == TipoResponsavel.GRUPO and not (r.grupo or "").strip():
+                erro(e.id, f"A etapa {nome} não diz qual grupo do AD é o responsável.")
+            elif tipo == TipoResponsavel.USUARIOS and not r.usuarios:
+                erro(e.id, f"A etapa {nome} não tem nenhuma pessoa escolhida como responsável.")
+            elif tipo == TipoResponsavel.GERENTE_LOJA:
+                if not r.campo_loja:
+                    erro(e.id, f"A etapa {nome} não diz em qual campo está a loja do pedido.")
+                elif r.campo_loja not in campos:
+                    erro(e.id, f"A etapa {nome} usa o campo “{r.campo_loja}”, que não existe.")
             if e.prazo_dias_uteis is None:
                 erro(e.id, f"A etapa {nome} não tem prazo.")
         if e.tipo == TipoEtapa.AUTOMACAO:
