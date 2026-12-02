@@ -222,6 +222,9 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
 
 
 class CatalogoSimulado:
+    def procedures(self) -> list[ProcedureSimulada]:
+        return sorted(PROCEDURES.values(), key=lambda p: p.nome)
+
     def executar(self, nome: str, parametros: Mapping[str, Any]) -> list[Linha]:
         proc = PROCEDURES.get(nome)
         if proc is None:

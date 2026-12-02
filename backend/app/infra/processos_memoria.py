@@ -1,6 +1,7 @@
 """Protótipo: processos publicados, pedidos e tarefas na memória da API."""
 
 import unicodedata
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -23,14 +24,30 @@ def _termos(texto: str) -> list[str]:
     return [t for t in limpo.split() if t not in _PALAVRAS_VAZIAS]
 
 
+@dataclass(frozen=True)
+class Publicacao:
+    versao: int
+    por: str
+    em: datetime
+
+
 class RepositorioProcessosMemoria:
+    """Versões publicadas são imutáveis; o rascunho é a única coisa editável."""
+
     def __init__(self, processos: list[Processo]) -> None:
-        self._processos = {p.codigo: p for p in processos}
+        self._versoes: dict[str, list[Processo]] = {p.codigo: [p] for p in processos}
+        self._publicacoes: dict[str, list[Publicacao]] = {}
+        self._rascunhos: dict[str, Processo] = {}
         self._instancias: dict[str, Instancia] = {}
         self._proximo_protocolo = 510001
         self._proxima_tarefa = 1
 
     # ----- processos -----
+
+    @property
+    def _processos(self) -> dict[str, Processo]:
+        """Última versão publicada de cada processo."""
+        return {codigo: versoes[-1] for codigo, versoes in self._versoes.items()}
 
     def listar(self, busca: str = "") -> list[Processo]:
         termos = _termos(busca)
@@ -49,7 +66,37 @@ class RepositorioProcessosMemoria:
         return [p for _, p in sorted(pontuados, key=lambda x: (-x[0], x[1].nome))]
 
     def obter(self, codigo: str) -> Processo | None:
-        return self._processos.get(codigo)
+        versoes = self._versoes.get(codigo)
+        return versoes[-1] if versoes else None
+
+    def obter_versao(self, codigo: str, versao: int) -> Processo | None:
+        return next((p for p in self._versoes.get(codigo, []) if p.versao == versao), None)
+
+    def publicacoes(self, codigo: str) -> list[Publicacao]:
+        return list(self._publicacoes.get(codigo, []))
+
+    # ----- rascunhos (construtor) -----
+
+    def rascunho(self, codigo: str) -> Processo | None:
+        return self._rascunhos.get(codigo)
+
+    def codigos(self) -> set[str]:
+        return set(self._versoes) | set(self._rascunhos)
+
+    def salvar_rascunho(self, p: Processo) -> Processo:
+        publicado = self.obter(p.codigo)
+        p = p.model_copy(update={"versao": (publicado.versao + 1) if publicado else 1})
+        self._rascunhos[p.codigo] = p
+        return p
+
+    def descartar_rascunho(self, codigo: str) -> None:
+        self._rascunhos.pop(codigo, None)
+
+    def publicar(self, codigo: str, por: str, em: datetime) -> Processo:
+        p = self._rascunhos.pop(codigo)
+        self._versoes.setdefault(codigo, []).append(p.model_copy(deep=True))
+        self._publicacoes.setdefault(codigo, []).append(Publicacao(p.versao, por, em))
+        return p
 
     # ----- pedidos -----
 

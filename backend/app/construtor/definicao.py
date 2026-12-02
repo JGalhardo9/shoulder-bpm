@@ -1,4 +1,4 @@
-"""Definição de um processo publicado: dados de catálogo, formulário e etapas."""
+"""Definição de um processo: dados de catálogo, formulário, etapas e ligações entre elas."""
 
 from enum import StrEnum
 from typing import Any
@@ -25,26 +25,53 @@ class Responsavel(Modelo):
     grupo: str | None = None
 
 
+class Posicao(Modelo):
+    x: float
+    y: float
+
+
 class Etapa(Modelo):
-    id: str
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$")
     tipo: TipoEtapa
     titulo: str
     responsavel: Responsavel | None = None
-    prazo_dias_uteis: int | None = Field(default=None, ge=0)
+    prazo_dias_uteis: int | None = Field(default=None, ge=0, le=60)
     procedure: str | None = None
     parametros: dict[str, str] = {}
     # etapa de regra: condição e para onde ir (ids de etapa)
     se: dict[str, Any] | None = None
     entao: str | None = None
     senao: str | None = None
+    posicao: Posicao | None = None  # só para o desenho no construtor
 
 
 class Processo(Modelo):
-    codigo: str
-    nome: str
-    area: str
-    descricao: str
+    codigo: str = Field(pattern=r"^[A-Z]{2,5}\.\d{2}$")  # ex.: TIC.01, CML.01
+    nome: str = Field(min_length=3, max_length=120)
+    area: str = Field(min_length=1, max_length=60)
+    descricao: str = ""
     palavras_busca: list[str] = []
     versao: int = 1
     formulario: Formulario
     etapas: list[Etapa]
+    # setas do desenho: [de, para]. Vazio = segue a ordem da lista de etapas.
+    transicoes: list[tuple[str, str]] = []
+
+    def etapa(self, etapa_id: str) -> Etapa | None:
+        return next((e for e in self.etapas if e.id == etapa_id), None)
+
+    def proxima(self, etapa_id: str) -> str | None:
+        """Etapa seguinte pela seta (ou pela ordem da lista, se não houver setas)."""
+        if self.transicoes:
+            return next((para for de, para in self.transicoes if de == etapa_id), None)
+        ids = [e.id for e in self.etapas]
+        i = ids.index(etapa_id)
+        return ids[i + 1] if i + 1 < len(ids) else None
+
+    def saidas(self, etapa_id: str) -> list[str]:
+        """Todos os destinos possíveis a partir de uma etapa (seta + desvios da regra)."""
+        e = self.etapa(etapa_id)
+        destinos = [d for d in [self.proxima(etapa_id)] if d]
+        if e and e.tipo == TipoEtapa.REGRA:
+            destinos += [d for d in (e.entao, e.senao) if d]
+        return list(dict.fromkeys(destinos))

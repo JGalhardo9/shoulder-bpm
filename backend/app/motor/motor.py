@@ -116,7 +116,9 @@ class Motor:
         relogio: Relogio,
         novo_id_tarefa: Callable[[], int],
         feriados: frozenset[date] = frozenset(),
+        membros_do_grupo: Callable[[str], tuple[str, ...]] = lambda _g: (),
     ) -> None:
+        self._membros = membros_do_grupo
         self._executor = executor
         self._agora = relogio
         self._novo_id = novo_id_tarefa
@@ -128,7 +130,9 @@ class Motor:
         inst.eventos.append(
             Evento(self._agora(), "enviado", "Solicitação enviada", usuario=inst.solicitante)
         )
-        self._avancar(processo, inst, self._indice(processo, TipoEtapa.INICIO) + 1)
+        inicio = next((e.id for e in processo.etapas if e.tipo == TipoEtapa.INICIO), None)
+        primeira = processo.proxima(inicio) if inicio else processo.etapas[0].id
+        self._avancar(processo, inst, primeira)
 
     def decidir(
         self,
@@ -147,7 +151,9 @@ class Motor:
             raise TarefaJaConcluida
         if usuario not in tarefa.responsaveis:
             raise DecisaoInvalida("Esta tarefa não está com você.")
-        etapa = self._etapa(processo, tarefa.etapa_id)
+        etapa = processo.etapa(tarefa.etapa_id)
+        if etapa is None:
+            raise DecisaoInvalida("Etapa não existe nesta versão do processo.")
         validas = {"aprovado", "reprovado"} if etapa.tipo == TipoEtapa.APROVACAO else {"concluido"}
         if decisao not in validas:
             raise DecisaoInvalida("Decisão inválida.")
@@ -171,33 +177,30 @@ class Motor:
             return
         titulo = f"{etapa.titulo}: aprovado" if decisao == "aprovado" else f"{etapa.titulo}: feito"
         inst.eventos.append(Evento(agora, "aprovado", titulo, obs, usuario, etapa.id))
-        self._avancar(processo, inst, self._indice_id(processo, etapa.id) + 1)
+        self._avancar(processo, inst, processo.proxima(etapa.id))
 
     # ----- avanço -----
 
-    def _avancar(self, processo: Processo, inst: Instancia, indice: int) -> None:
+    def _avancar(self, processo: Processo, inst: Instancia, etapa_id: str | None) -> None:
         for _ in range(LIMITE_PASSOS):
-            if indice >= len(processo.etapas):
+            etapa = processo.etapa(etapa_id) if etapa_id else None
+            if etapa is None:
                 self._encerrar(inst, Status.CONCLUIDA, "Solicitação concluída")
                 return
-            etapa = processo.etapas[indice]
             inst.etapa_atual = etapa.id
             match etapa.tipo:
                 case TipoEtapa.INICIO | TipoEtapa.AVISO:
-                    indice += 1
+                    etapa_id = processo.proxima(etapa.id)
                 case TipoEtapa.FIM:
                     self._encerrar(inst, Status.CONCLUIDA, etapa.titulo)
                     return
                 case TipoEtapa.REGRA:
                     destino = etapa.entao if avaliar(etapa.se, inst.dados) else etapa.senao
-                    if destino is None:
-                        indice += 1
-                    else:
-                        indice = self._indice_id(processo, destino)
+                    etapa_id = destino or processo.proxima(etapa.id)
                 case TipoEtapa.AUTOMACAO:
                     if not self._automacao(etapa, inst):
                         return
-                    indice += 1
+                    etapa_id = processo.proxima(etapa.id)
                 case TipoEtapa.APROVACAO | TipoEtapa.TAREFA:
                     self._criar_tarefa(etapa, inst)
                     return
@@ -210,6 +213,8 @@ class Motor:
             params = {p: self._valor(c, inst) for p, c in resp.parametros.items()}
             linhas = self._executor.executar(resp.procedure, params)
             logins = tuple(str(linha["login"]) for linha in linhas)
+        elif resp and resp.grupo:
+            logins = self._membros(resp.grupo)
         agora = self._agora()
         prazo = (
             somar_dias_uteis(agora.date(), etapa.prazo_dias_uteis, self._feriados)
@@ -267,18 +272,3 @@ class Motor:
         inst.etapa_atual = None
         inst.concluida_em = agora
         inst.eventos.append(Evento(agora, "concluido", titulo))
-
-    @staticmethod
-    def _etapa(processo: Processo, etapa_id: str) -> Etapa:
-        return processo.etapas[Motor._indice_id(processo, etapa_id)]
-
-    @staticmethod
-    def _indice_id(processo: Processo, etapa_id: str) -> int:
-        for i, e in enumerate(processo.etapas):
-            if e.id == etapa_id:
-                return i
-        raise KeyError(etapa_id)
-
-    @staticmethod
-    def _indice(processo: Processo, tipo: TipoEtapa) -> int:
-        return next((i for i, e in enumerate(processo.etapas) if e.tipo == tipo), -1)

@@ -7,14 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import RepoUsuariosDep, UsuarioDep, UsuarioLogado
-from app.api.processos import (
-    CatalogoDep,
-    RepoDep,
-    agora_local,
-    criar_motor,
-    obter_processo_ou_404,
-    opcoes,
-)
+from app.api.processos import CatalogoDep, RepoDep, agora_local, criar_motor, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo, TipoEtapa
 from app.formularios.esquema import Campo, TipoCampo
@@ -287,6 +280,14 @@ def _instancia_visivel(repo: RepoDep, protocolo: str, usuario: UsuarioLogado) ->
     return inst
 
 
+def _versao_do_pedido(repo: RepoDep, inst: Instancia) -> Processo:
+    """O pedido termina na versão em que começou, mesmo que outra tenha sido publicada."""
+    p = repo.obter_versao(inst.processo, inst.versao_processo)
+    if p is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão do processo não encontrada")
+    return p
+
+
 # ---------- rotas ----------
 
 
@@ -298,7 +299,7 @@ def minhas_tarefas(
     hoje = agora_local().date()
     saida = []
     for t, inst in repo.tarefas_abertas_de(usuario.login):
-        p = repo.obter(inst.processo)
+        p = repo.obter_versao(inst.processo, inst.versao_processo)
         saida.append(
             TarefaResumo(
                 id=t.id,
@@ -330,7 +331,7 @@ def decidir(
     if achado is None or usuario.login not in achado[0].responsaveis:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tarefa não encontrada")
     _t, inst = achado
-    p = obter_processo_ou_404(repo, inst.processo)
+    p = _versao_do_pedido(repo, inst)
     try:
         criar_motor(repo, catalogo).decidir(
             p, inst, tarefa_id, dados.decisao, dados.observacao, usuario.login, dados.versao
@@ -351,7 +352,7 @@ def meus_pedidos(
     nomes = _nomes(usuarios)
     saida = []
     for inst in repo.instancias_de(usuario.login):
-        p = obter_processo_ou_404(repo, inst.processo)
+        p = _versao_do_pedido(repo, inst)
         etapas = _etapas(p, inst, nomes)
         saida.append(
             PedidoResumo(
@@ -377,7 +378,7 @@ def obter_pedido(
     usuarios: RepoUsuariosDep,
 ) -> Pedido:
     inst = _instancia_visivel(repo, protocolo, usuario)
-    p = obter_processo_ou_404(repo, inst.processo)
+    p = _versao_do_pedido(repo, inst)
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
 
 
@@ -394,5 +395,5 @@ def comentar(
     inst.eventos.append(
         Evento(agora_local(), "comentario", "Comentário", dados.texto.strip(), usuario.login)
     )
-    p = obter_processo_ou_404(repo, inst.processo)
+    p = _versao_do_pedido(repo, inst)
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)

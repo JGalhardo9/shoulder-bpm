@@ -1,0 +1,161 @@
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.processos import get_repo_processos
+from app.catalogo.simulado import CatalogoSimulado
+from app.construtor.validacao import ProcedureInfo, verificar
+from app.infra.exemplos import processos_exemplo, usuarios_exemplo
+from app.infra.processos_memoria import RepositorioProcessosMemoria
+from app.infra.usuarios import RepositorioUsuariosMemoria
+from tests.test_processos import CML01_LOJA, entrar, enviar
+
+URL = "/api/admin/construtor/processos"
+
+
+@pytest.fixture
+def repo() -> RepositorioUsuariosMemoria:
+    return RepositorioUsuariosMemoria(usuarios_exemplo())
+
+
+@pytest.fixture
+def c(cliente: TestClient) -> Iterator[TestClient]:
+    procs = RepositorioProcessosMemoria(processos_exemplo())
+    cliente.app.dependency_overrides[get_repo_processos] = lambda: procs  # type: ignore[attr-defined]
+    entrar(cliente, "admin")
+    yield cliente
+
+
+def _catalogo() -> dict[str, ProcedureInfo]:
+    return {
+        p.nome: ProcedureInfo(p.tipo, tuple(x for x in p.parametros if x != "@chave_execucao"))
+        for p in CatalogoSimulado().procedures()
+    }
+
+
+def _mensagens(rascunho: dict[str, Any]) -> list[str]:
+    return [p["mensagem"] for p in rascunho["problemas"]]
+
+
+# ---------- verificação ----------
+
+
+def test_exemplos_passam_na_verificacao() -> None:
+    for p in processos_exemplo():
+        assert verificar(p, _catalogo()) == [], p.codigo
+
+
+def test_verificacao_aponta_os_erros_da_especificacao() -> None:
+    p = processos_exemplo()[1].model_copy(deep=True)  # CML.01
+    aprov = p.etapas[1]
+    aprov.prazo_dias_uteis = None
+    aprov.responsavel = None
+    p.etapas[2].parametros.pop("@filial")
+    p.formulario.passos[0].secoes[0].campos[0].mostrar_quando = {
+        "campo": "nao_existe",
+        "op": "=",
+        "valor": 1,
+    }
+    msgs = [x.mensagem for x in verificar(p, _catalogo())]
+    assert any("não tem responsável" in m for m in msgs)
+    assert any("não tem prazo" in m for m in msgs)
+    assert any("@filial" in m and "não está ligado" in m for m in msgs)
+    assert any("nao_existe" in m for m in msgs)
+
+
+# ---------- API ----------
+
+
+def test_construtor_so_para_dev(c: TestClient) -> None:
+    entrar(c, "ana.ribeiro")
+    assert c.get(URL).status_code == 403
+    assert c.get("/api/admin/catalogo").status_code == 403
+
+
+def test_lista_e_catalogo(c: TestClient) -> None:
+    codigos = [p["codigo"] for p in c.get(URL).json()]
+    assert codigos == ["CML.01", "TIC.01"]
+    nomes = {p["nome"]: p for p in c.get("/api/admin/catalogo").json()}
+    assert nomes["TIC01_LISTA_FUNCIONARIOS"]["parametros"] == ["@filial"]
+    assert "@chave_execucao" not in nomes["TIC01_LIBERA_ACESSOS"]["parametros"]
+
+
+def test_rascunho_de_processo_antigo_ganha_desenho(c: TestClient) -> None:
+    r = c.get(f"{URL}/CML.01/rascunho").json()
+    p = r["processo"]
+    assert p["versao"] == 2 and r["versao_publicada"] == 1
+    assert p["transicoes"][0] == ["inicio", "aprovacao_gerencia"]
+    assert all(e["posicao"] is not None for e in p["etapas"])
+    assert r["problemas"] == []
+
+
+def test_criar_editar_e_publicar(c: TestClient) -> None:
+    r = c.post(URL, json={"codigo": "RH.01", "nome": "Pedido de uniforme", "area": "RH"})
+    assert r.status_code == 201
+    assert any("nenhum campo" in m for m in _mensagens(r.json()))
+    assert c.post(URL, json={"codigo": "RH.01", "nome": "Outro", "area": "RH"}).status_code == 409
+    assert c.post(f"{URL}/RH.01/publicar").status_code == 422  # ainda com problemas
+
+    p = r.json()["processo"]
+    p["formulario"]["passos"][0]["secoes"][0]["campos"] = [
+        {"id": "quantidade", "tipo": "numero", "rotulo": "Quantidade", "obrigatorio": True}
+    ]
+    r = c.put(f"{URL}/RH.01/rascunho", json=p)
+    assert r.status_code == 200 and r.json()["problemas"] == []
+
+    r = c.post(f"{URL}/RH.01/publicar")
+    assert r.status_code == 200 and r.json()["versao_publicada"] == 1
+    entrar(c, "ana.ribeiro")
+    assert "RH.01" in [x["codigo"] for x in c.get("/api/processos").json()]
+    assert enviar(c, "RH.01", {"quantidade": 3})
+
+
+def test_rascunho_invalido_e_recusado(c: TestClient) -> None:
+    p = c.get(f"{URL}/TIC.01/rascunho").json()["processo"]
+    p["etapas"][0]["id"] = "Com Espaço"
+    r = c.put(f"{URL}/TIC.01/rascunho", json=p)
+    assert r.status_code == 422
+
+
+def test_republicar_nao_afeta_pedido_aberto(c: TestClient) -> None:
+    entrar(c, "ana.ribeiro")
+    protocolo = enviar(c, "CML.01", CML01_LOJA)  # aberto na versão 1, com aprovação
+
+    entrar(c, "admin")
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    # versão 2: tira a aprovação (início liga direto na automação)
+    p["etapas"] = [e for e in p["etapas"] if e["id"] != "aprovacao_gerencia"]
+    p["transicoes"] = [["inicio", "alterar_vendedora"], ["alterar_vendedora", "fim"]]
+    assert c.put(f"{URL}/CML.01/rascunho", json=p).json()["problemas"] == []
+    assert c.post(f"{URL}/CML.01/publicar").json()["versao_publicada"] == 2
+
+    # pedido antigo continua esperando a gerência e termina na versão 1
+    entrar(c, "bruno.costa")
+    pedido = c.get(f"/api/pedidos/{protocolo}").json()
+    assert [e["id"] for e in pedido["etapas"]][0] == "aprovacao_gerencia"
+    t = pedido["minha_tarefa"]
+    r = c.post(
+        f"/api/tarefas/{t['id']}/decisao", json={"decisao": "aprovado", "versao": t["versao"]}
+    )
+    assert r.json()["status"] == "concluida"
+
+    # pedido novo já usa a versão 2: conclui sem aprovação
+    entrar(c, "ana.ribeiro")
+    novo = enviar(c, "CML.01", CML01_LOJA)
+    assert c.get(f"/api/pedidos/{novo}").json()["status"] == "concluida"
+
+
+def test_opcoes_na_previa(c: TestClient) -> None:
+    campo: dict[str, Any] = {
+        "id": "func",
+        "tipo": "lista",
+        "rotulo": "Funcionário",
+        "lista": {"procedure": "TIC01_LISTA_FUNCIONARIOS", "parametros": {"@filial": "filial"}},
+    }
+    r = c.post(f"{URL}/TIC.01/rascunho/opcoes", json={"campo": campo, "valores": {"filial": "102"}})
+    assert {o["valor"] for o in r.json()} == {"200201", "200202"}
+    campo["lista"]["procedure"] = "XP_CMDSHELL"  # fora do catálogo: nada
+    r = c.post(f"{URL}/TIC.01/rascunho/opcoes", json={"campo": campo, "valores": {}})
+    assert r.json() == []

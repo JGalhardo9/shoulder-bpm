@@ -36,7 +36,7 @@ class ExecutorFalso:
 def _processo(etapas: list[dict[str, Any]]) -> Processo:
     return Processo.model_validate(
         {
-            "codigo": "T.01",
+            "codigo": "TT.01",
             "nome": "Teste",
             "area": "TI",
             "descricao": "",
@@ -69,7 +69,7 @@ def _motor(executor: ExecutorFalso) -> Motor:
 
 
 def _inst(dados: dict[str, Any] | None = None) -> Instancia:
-    return Instancia("500", "T.01", 1, "ana", dados or {"filial": "101", "quantidade": 3}, AGORA)
+    return Instancia("500", "TT.01", 1, "ana", dados or {"filial": "101", "quantidade": 3}, AGORA)
 
 
 def test_dias_uteis_pula_fim_de_semana_e_feriado() -> None:
