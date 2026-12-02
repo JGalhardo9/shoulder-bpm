@@ -25,3 +25,6 @@ frontend/public/marca/fontes/
 
 # Configuração pessoal do Claude Code
 .claude/settings.local.json
+
+# Passagem entre sessões (tem dados internos; repositório é público)
+SEGUIMENTO.md
