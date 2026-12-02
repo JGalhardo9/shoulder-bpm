@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useOutlet } from "react-router-dom";
 import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
+import { Marca } from "@/components/Marca";
 import { Avatar } from "@/components/ui/basicos";
 import { Atalho } from "@/components/ui/comando";
 import {
@@ -51,8 +52,8 @@ function ItemMenu({ item, recolhido }: { item: Item; recolhido: boolean }) {
       end={item.fim}
       className={({ isActive }) =>
         cn(
-          "group relative flex h-10 items-center gap-3 px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
-          isActive ? "font-semibold text-foreground" : "text-foreground/70 hover:bg-secondary/60 hover:text-foreground",
+          "group relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
+          isActive ? "font-semibold text-secondary-foreground" : "text-foreground/70 hover:bg-muted hover:text-foreground",
           recolhido && "justify-center px-0",
         )
       }
@@ -62,7 +63,7 @@ function ItemMenu({ item, recolhido }: { item: Item; recolhido: boolean }) {
           {isActive && (
             <motion.span
               layoutId="menu-ativo"
-              className="absolute inset-0 border-l-2 border-primary bg-secondary"
+              className="absolute inset-0 rounded-lg bg-secondary"
               transition={{ type: "spring", stiffness: 500, damping: 40 }}
             />
           )}
@@ -73,7 +74,7 @@ function ItemMenu({ item, recolhido }: { item: Item; recolhido: boolean }) {
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
               className={cn(
-                "relative flex min-w-5 items-center justify-center bg-destructive px-1.5 text-[11px] font-semibold text-white rounded-marca-sm",
+                "relative flex min-w-5 items-center justify-center bg-destructive px-1.5 text-[11px] font-semibold text-white rounded-md",
                 recolhido && "absolute top-1 right-2 h-4 min-w-4 px-1 text-[10px]",
               )}
             >
@@ -144,7 +145,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
         <button
           type="button"
           className={cn(
-            "flex w-full items-center gap-3 p-2 text-left transition-colors outline-none hover:bg-secondary/60 focus-visible:ring-[3px] focus-visible:ring-ring/40",
+            "flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/40",
             compacto && "justify-center p-1",
           )}
           aria-label="Menu do usuário"
@@ -183,16 +184,12 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
         >
           <div className={cn("flex h-16 items-center px-5", recolhido && "justify-center px-0")}>
             <Link to={naAdmin ? "/admin" : "/processos"} aria-label="Ir para a tela inicial">
-              {recolhido ? (
-                <img src="/marca/simbolo-taffy.png" alt="shoulder" className="h-7 w-auto" />
-              ) : (
-                <img src="/marca/logo-taffy.png" alt="shoulder" className="h-6 w-auto" />
-              )}
+              <Marca compacta={recolhido} />
             </Link>
           </div>
 
           {usuario.eh_dev && !recolhido && (
-            <div className="mx-4 mb-4 grid grid-cols-2 border border-primary p-0.5 rounded-marca">
+            <div className="mx-4 mb-4 grid grid-cols-2 bg-muted p-1 rounded-xl">
               {[
                 { rotulo: "Workspace", para: "/processos", ativo: !naAdmin },
                 { rotulo: "Administração", para: "/admin", ativo: naAdmin },
@@ -200,7 +197,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
                 <Link key={e.para} to={e.para} aria-current={e.ativo ? "page" : undefined}
                   className={cn("relative py-1.5 text-center text-[13px] font-medium transition-colors", e.ativo ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
                   {e.ativo && (
-                    <motion.span layoutId="espaco-ativo" className="absolute inset-0 bg-primary rounded-marca-sm"
+                    <motion.span layoutId="espaco-ativo" className="absolute inset-0 bg-card shadow-sm ring-1 ring-black/5 rounded-lg"
                       transition={{ type: "spring", stiffness: 500, damping: 40 }} />
                   )}
                   <span className="relative">{e.rotulo}</span>
@@ -214,7 +211,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
               type="button"
               onClick={() => setBusca(true)}
               className={cn(
-                "flex h-9 w-full items-center gap-2 border border-border bg-background px-3 text-sm text-muted-foreground transition-colors hover:border-primary",
+                "flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm text-muted-foreground transition-colors hover:border-zinc-300 hover:text-foreground",
                 recolhido && "justify-center px-0",
               )}
               aria-label="Busca rápida"
@@ -250,7 +247,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* ---------- topo (celular) ---------- */}
           <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur md:hidden">
-            <Link to="/processos"><img src="/marca/logo-taffy.png" alt="shoulder" className="h-5 w-auto" /></Link>
+            <Link to="/processos" aria-label="Ir para a tela inicial"><Marca /></Link>
             <div className="flex items-center gap-1">
               <button type="button" className="p-2" aria-label="Busca rápida" onClick={() => setBusca(true)}>
                 <Search className="size-5" />
@@ -285,7 +282,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
                     {isActive && <motion.span layoutId="nav-baixo" className="absolute inset-x-6 top-0 h-0.5 bg-primary" />}
                     <i.icone className="size-5" strokeWidth={1.75} />
                     {i.rotulo}
-                    {!!i.contagem && <span className="absolute top-1.5 right-[28%] min-w-4 bg-destructive px-1 text-[10px] text-white rounded-marca-sm">{i.contagem}</span>}
+                    {!!i.contagem && <span className="absolute top-1.5 right-[28%] min-w-4 bg-destructive px-1 text-[10px] text-white rounded-md">{i.contagem}</span>}
                   </>
                 )}
               </NavLink>

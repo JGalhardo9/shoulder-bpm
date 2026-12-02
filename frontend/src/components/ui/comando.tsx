@@ -44,7 +44,7 @@ export function CommandItem({ className, ...props }: ComponentProps<typeof Comma
   return (
     <CommandPrimitive.Item
       className={cn(
-        "relative flex cursor-default items-center gap-3 px-3 py-2.5 text-sm outline-none select-none transition-colors",
+        "relative flex cursor-default items-center gap-3 rounded-md px-3 py-2.5 text-sm outline-none select-none transition-colors",
         "data-[selected=true]:bg-secondary data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
         className,
       )}
@@ -59,7 +59,7 @@ export function CommandSeparator(props: ComponentProps<typeof CommandPrimitive.S
 
 export function Atalho({ children }: { children: string }) {
   return (
-    <kbd className="ml-auto inline-flex h-5 items-center gap-1 border border-border bg-muted px-1.5 font-sans text-[10px] font-semibold text-muted-foreground rounded-[3px]">
+    <kbd className="ml-auto inline-flex h-5 items-center gap-1 border border-border bg-muted px-1.5 font-sans text-[10px] font-semibold text-muted-foreground rounded">
       {children}
     </kbd>
   );

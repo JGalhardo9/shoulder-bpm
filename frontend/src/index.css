@@ -1,41 +1,42 @@
+/* Ordem das camadas: o CSS antigo (legado) fica acima do reset e abaixo dos utilitários,
+   para os componentes novos sempre prevalecerem enquanto as telas são migradas. */
+@layer theme, base, legado, components, utilities;
+
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./styles.css" layer(legado);
+@import "./hover.css" layer(legado);
 
 /*
- * Tema Shoulder para Tailwind + componentes (padrão shadcn/ui).
- * Cores do brandbook: White Swan #EEE6D9, Taffy #C49863, Avocado #564F19, preto.
- * Fontes: Shoulder Serif (títulos) e Shoulder Sans (textos), com Kaisei Decol e Raleway
- * como alternativas oficiais quando os arquivos da marca não estão presentes.
+ * Tema neutro do grupo (vale para Shoulder, Haight e Oriba): claro e minimalista.
+ * Base branca e cinza (zinc), acento índigo, fonte Inter, cantos arredondados suaves.
+ * Variáveis no padrão shadcn/ui.
  */
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: #f8f5f0;
-  --foreground: #1a1a1a;
+  --background: #fafafa;
+  --foreground: #18181b;
   --card: #ffffff;
-  --card-foreground: #1a1a1a;
+  --card-foreground: #18181b;
   --popover: #ffffff;
-  --popover-foreground: #1a1a1a;
-  --primary: #c49863;
-  --primary-foreground: #000000;
-  --secondary: #f3eadf;
-  --secondary-foreground: #1a1a1a;
-  --muted: #efe8dd;
-  --muted-foreground: #5f5a52;
-  --accent: #f3eadf;
-  --accent-foreground: #1a1a1a;
-  --destructive: #b42318;
+  --popover-foreground: #18181b;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2ff;
+  --secondary-foreground: #312e81;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
   --destructive-foreground: #ffffff;
-  --border: #e4dacb;
-  --input: #e4dacb;
-  --ring: #564f19;
-  --avocado: #564f19;
-  --avocado-foreground: #ffffff;
-  --taffy-escuro: #a97f4c;
-  --white-swan: #eee6d9;
-  --sucesso: #3f6b2a;
-  --aviso: #8a5a14;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #6366f1;
+  --sucesso: #16a34a;
+  --aviso: #d97706;
 }
 
 @theme inline {
@@ -58,25 +59,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-avocado: var(--avocado);
-  --color-avocado-foreground: var(--avocado-foreground);
-  --color-taffy-escuro: var(--taffy-escuro);
-  --color-white-swan: var(--white-swan);
   --color-sucesso: var(--sucesso);
   --color-aviso: var(--aviso);
 
-  --font-sans: "Shoulder Sans", Raleway, system-ui, sans-serif;
-  --font-serif: "Shoulder Serif", "Kaisei Decol", Georgia, serif;
-
-  --raio-marca: 14px;
-}
-
-/* Forma da marca: retângulo com só o canto inferior direito arredondado */
-@utility rounded-marca {
-  border-radius: 0 0 var(--raio-marca) 0;
-}
-@utility rounded-marca-sm {
-  border-radius: 0 0 8px 0;
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 @layer base {
@@ -85,9 +71,10 @@
   }
   body {
     @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss01";
   }
   h1, h2, h3 {
-    @apply font-serif font-normal tracking-tight;
+    @apply font-semibold tracking-tight;
   }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;

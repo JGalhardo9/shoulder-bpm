@@ -299,7 +299,8 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
 - **Frontend profissional (02/12/2026).** A pilha visual passa a ser:
   - **Tailwind CSS v4** e **componentes no padrão shadcn/ui sobre Radix UI**, escritos à mão em `frontend/src/components/ui/`, porque o instalador do shadcn trava pedindo respostas no terminal;
   - **Motion** para as animações, **Lucide** para os ícones, **cmdk** para a busca e **sonner** para os avisos.
-  - **Tema:** fica em `src/index.css`, com as variáveis do shadcn apontando para as cores da marca. A forma da marca é a classe `rounded-marca` (só o canto inferior direito). Não criar variável `--radius-*` no tema: o Tailwind gera uma classe `rounded-*` de mesmo nome que arredonda todos os cantos.
+  - **Tema:** fica em `src/index.css`, com as variáveis do shadcn.
+  - **Camadas do CSS:** o CSS antigo é importado na camada `legado`, que fica abaixo dos utilitários do Tailwind (`@layer theme, base, legado, components, utilities`). Não importar CSS solto em `main.tsx`: CSS fora de camada passa por cima dos componentes novos.
   - **Layout novo:**
     - menu lateral com ícones, que recolhe e guarda a escolha no navegador;
     - destaque do item ativo animado;
@@ -309,12 +310,14 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
     - barra de navegação embaixo no celular.
   - **Efeitos ao passar o mouse** em cartões, linhas, botões e campos. Pedido do Juliano: usar bastante.
   - **Migração aos poucos:** as telas passam do CSS antigo (`styles.css` + `hover.css`) para os componentes novos uma por vez. **Usuários** é a primeira migrada; as outras seguem.
-- **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
-  - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
-  - Fontes: Shoulder Serif nos títulos e Shoulder Sans nos textos.
-  - Botões retos, com a lateral direita inferior arredondada.
-  - Os arquivos das fontes são de uso interno e **não vão para o git** (`frontend/public/marca/fontes/`, ignorada). Sem eles, o sistema usa as alternativas oficiais do brandbook: Kaisei Decol e Raleway.
-  - O botão Taffy leva texto preto, porque o texto branco não tem contraste suficiente.
+- **Visual neutro do grupo (03/12/2026, substitui a identidade da Shoulder de 01/12).** O sistema é usado por Shoulder, Haight e Oriba, então **não segue o visual de nenhuma marca**:
+  - Nome: **"Processos"**, com um ícone neutro (`components/Marca.tsx`, `public/icone.svg`).
+  - Estilo **claro e minimalista** (referência: Linear, Notion): fundo branco e cinza (zinc), **acento índigo** `#4f46e5`, fonte **Inter**, cantos arredondados por igual (`rounded-lg` e `rounded-xl`).
+  - Filtros e seletores em "pílula" branca sobre trilho cinza.
+- **Produto novo, não cópia do antigo (03/12/2026).** O que mais se usa na empresa são **usuários, funções e processos**.
+  - O novo BPM não reproduz o modelo nem a complexidade da plataforma antiga. A prioridade é a **simplicidade para as funcionárias das lojas**.
+  - **SLA com lembrete e escalonamento ao gestor fica fora:** não é usado.
+  - Funcionalidades da plataforma antiga só entram se resolverem um problema real de quem usa.
 
 - [ ] Escolher o processo real que será o piloto da fase 7.
 - [ ] Definir com o jurídico por quanto tempo guardar pedidos e anexos (pode ficar para depois do MVP).

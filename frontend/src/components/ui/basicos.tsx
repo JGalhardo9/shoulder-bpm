@@ -10,8 +10,8 @@ export function Input({ className, type, ...props }: ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "h-10 w-full min-w-0 border border-input bg-card px-3 text-[15px] transition-[border-color,box-shadow] duration-150 outline-none",
-        "placeholder:text-muted-foreground/80 focus-visible:border-primary focus-visible:shadow-[inset_0_-2px_0_var(--primary)]",
+        "h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 shadow-xs text-[15px] transition-[border-color,box-shadow] duration-150 outline-none",
+        "placeholder:text-muted-foreground/80 hover:border-zinc-300 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15",
         "disabled:cursor-not-allowed disabled:opacity-50 read-only:bg-muted/50 read-only:text-muted-foreground",
         "aria-invalid:border-destructive",
         className,
@@ -26,8 +26,8 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
     <textarea
       data-slot="textarea"
       className={cn(
-        "min-h-20 w-full border border-input bg-card px-3 py-2 text-[15px] transition-[border-color,box-shadow] outline-none",
-        "placeholder:text-muted-foreground/80 focus-visible:border-primary focus-visible:shadow-[inset_0_-2px_0_var(--primary)]",
+        "min-h-20 w-full rounded-lg border border-input bg-card px-3 py-2 shadow-xs text-[15px] transition-[border-color,box-shadow] outline-none",
+        "placeholder:text-muted-foreground/80 hover:border-zinc-300 focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15",
         className,
       )}
       {...props}
@@ -50,8 +50,8 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer size-[18px] shrink-0 border border-input bg-card rounded-[3px] transition-colors outline-none",
-        "focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=checked]:bg-avocado data-[state=checked]:border-avocado data-[state=checked]:text-white",
+        "peer size-[18px] shrink-0 border border-input bg-card rounded-[5px] transition-colors outline-none",
+        "focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[state=checked]:bg-primary data-[state=checked]:border-primary data-[state=checked]:text-white",
         className,
       )}
       {...props}
@@ -64,17 +64,17 @@ export function Checkbox({ className, ...props }: ComponentProps<typeof Checkbox
 }
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold whitespace-nowrap rounded-marca-sm [&_svg]:size-3",
+  "inline-flex items-center gap-1 px-2 py-0.5 text-xs font-semibold whitespace-nowrap rounded-md [&_svg]:size-3",
   {
     variants: {
       variant: {
         default: "bg-secondary text-secondary-foreground",
-        avocado: "bg-avocado text-avocado-foreground",
+        forte: "bg-primary text-primary-foreground",
         taffy: "bg-primary text-primary-foreground",
         outline: "border border-border text-muted-foreground",
         destructive: "bg-destructive/10 text-destructive",
         aviso: "bg-primary/20 text-aviso",
-        sucesso: "bg-avocado/10 text-avocado",
+        sucesso: "bg-primary/10 text-primary",
       },
     },
     defaultVariants: { variant: "default" },
@@ -86,14 +86,14 @@ export function Badge({ className, variant, ...props }: ComponentProps<"span"> &
 }
 
 export function Skeleton({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="skeleton" className={cn("animate-pulse bg-muted rounded-marca-sm", className)} {...props} />;
+  return <div data-slot="skeleton" className={cn("animate-pulse bg-muted rounded-md", className)} {...props} />;
 }
 
 export function Card({ className, ...props }: ComponentProps<"section">) {
   return (
     <section
       data-slot="card"
-      className={cn("bg-card text-card-foreground border border-border rounded-marca p-6 flex flex-col gap-4", className)}
+      className={cn("bg-card text-card-foreground border border-border rounded-xl p-6 flex flex-col gap-4 shadow-xs", className)}
       {...props}
     />
   );
@@ -105,7 +105,7 @@ export function Avatar({ nome, className }: { nome: string; className?: string }
   return (
     <span
       aria-hidden="true"
-      className={cn("inline-flex size-9 shrink-0 items-center justify-center bg-avocado text-[13px] font-semibold text-white rounded-marca-sm", className)}
+      className={cn("inline-flex size-9 shrink-0 items-center justify-center bg-primary text-[13px] font-semibold text-white rounded-md", className)}
     >
       {ini}
     </span>

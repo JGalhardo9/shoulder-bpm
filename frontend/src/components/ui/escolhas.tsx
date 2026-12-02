@@ -15,7 +15,7 @@ export function Segmentado<T extends string>({ opcoes, valor, aoMudar, rotulo }:
 }) {
   const id = useId();
   return (
-    <div role="radiogroup" aria-label={rotulo} className="inline-flex flex-wrap gap-1 border border-border bg-card p-1 rounded-marca">
+    <div role="radiogroup" aria-label={rotulo} className="inline-flex flex-wrap gap-1 bg-muted p-1 rounded-xl">
       {opcoes.map((o) => {
         const ativo = o.valor === valor;
         return (
@@ -33,13 +33,13 @@ export function Segmentado<T extends string>({ opcoes, valor, aoMudar, rotulo }:
             {ativo && (
               <motion.span
                 layoutId={`seg-${id}`}
-                className="absolute inset-0 bg-primary rounded-marca-sm"
+                className="absolute inset-0 bg-card shadow-sm ring-1 ring-black/5 rounded-lg"
                 transition={{ type: "spring", stiffness: 500, damping: 38 }}
               />
             )}
             <span className="relative">{o.rotulo}</span>
             {o.contagem !== undefined && (
-              <span className={cn("relative text-xs tabular-nums", ativo ? "text-foreground/70" : "text-muted-foreground/70")}>
+              <span className={cn("relative text-xs tabular-nums", ativo ? "text-primary" : "text-muted-foreground/70")}>
                 {o.contagem}
               </span>
             )}
@@ -69,7 +69,7 @@ export function SelecaoMultipla({ opcoes, valores, aoMudar, placeholder, vazio =
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="flex h-10 w-full items-center justify-between gap-2 border border-input bg-card px-3 text-left text-[15px] text-muted-foreground outline-none transition-[border-color] focus-visible:border-primary"
+            className="flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 shadow-xs hover:border-zinc-300 text-left text-[15px] text-muted-foreground outline-none transition-[border-color] focus-visible:border-primary"
           >
             {valores.length ? `${valores.length} selecionada${valores.length === 1 ? "" : "s"}` : placeholder}
             <ChevronsUpDown className="size-4 opacity-50" />
@@ -86,7 +86,7 @@ export function SelecaoMultipla({ opcoes, valores, aoMudar, placeholder, vazio =
                     const marcado = valores.includes(o.valor);
                     return (
                       <CommandItem key={o.valor} value={`${o.rotulo} ${o.grupo ?? ""}`} onSelect={() => alternar(o.valor)}>
-                        <span className={cn("flex size-4 items-center justify-center border rounded-[3px] transition-colors", marcado ? "border-avocado bg-avocado text-white" : "border-input")}>
+                        <span className={cn("flex size-4 items-center justify-center border rounded-[3px] transition-colors", marcado ? "border-primary bg-primary text-white" : "border-input")}>
                           {marcado && <Check className="!size-3 !text-white" strokeWidth={3} />}
                         </span>
                         {o.rotulo}
@@ -107,7 +107,7 @@ export function SelecaoMultipla({ opcoes, valores, aoMudar, placeholder, vazio =
               layout
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="inline-flex items-center gap-1.5 bg-secondary px-2 py-1 text-xs font-medium rounded-marca-sm"
+              className="inline-flex items-center gap-1.5 bg-secondary text-secondary-foreground px-2 py-1 text-xs font-medium rounded-md"
             >
               {rotulo(v)}
               <button type="button" aria-label={`Remover ${rotulo(v)}`} onClick={() => alternar(v)} className="opacity-60 hover:opacity-100">

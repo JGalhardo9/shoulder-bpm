@@ -10,10 +10,10 @@ export function Avisos() {
       toastOptions={{
         classNames: {
           toast:
-            "!rounded-none !rounded-br-[14px] !border !border-border !bg-card !text-foreground !font-sans !shadow-[0_12px_32px_-8px_rgba(60,45,20,0.25)]",
+            "!rounded-xl !border !border-border !bg-card !text-foreground !font-sans !shadow-[0_12px_32px_-8px_rgba(15,23,42,0.25)]",
           title: "!text-sm !font-medium",
           description: "!text-muted-foreground",
-          success: "[&_[data-icon]]:!text-avocado",
+          success: "[&_[data-icon]]:!text-primary",
           error: "!border-destructive/40 [&_[data-icon]]:!text-destructive",
           closeButton: "!bg-card !border-border",
         },

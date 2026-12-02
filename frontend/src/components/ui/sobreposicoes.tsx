@@ -14,7 +14,7 @@ const animacaoAbrir =
   "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2";
 
 const painelFlutuante =
-  "z-50 bg-popover text-popover-foreground border border-border shadow-[0_12px_32px_-8px_rgba(60,45,20,0.18)] rounded-marca";
+  "z-50 bg-popover text-popover-foreground border border-border shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)] rounded-xl";
 
 // ---------------- Select ----------------
 
@@ -27,8 +27,8 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        "flex h-10 w-full items-center justify-between gap-2 border border-input bg-card px-3 text-[15px] whitespace-nowrap transition-[border-color,box-shadow] outline-none",
-        "focus-visible:border-primary focus-visible:shadow-[inset_0_-2px_0_var(--primary)] data-[placeholder]:text-muted-foreground",
+        "flex h-10 w-full items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 shadow-xs hover:border-zinc-300 text-[15px] whitespace-nowrap transition-[border-color,box-shadow] outline-none",
+        "focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-primary/15 data-[placeholder]:text-muted-foreground",
         "disabled:cursor-not-allowed disabled:opacity-50 [&>span]:truncate",
         className,
       )}
@@ -67,7 +67,7 @@ export function SelectItem({ className, children, ...props }: ComponentProps<typ
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 py-2 pr-8 pl-3 text-sm outline-none select-none transition-colors",
+        "relative flex w-full cursor-default items-center gap-2 rounded-md py-2 pr-8 pl-3 text-sm outline-none select-none transition-colors",
         "focus:bg-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[state=checked]:font-semibold",
         className,
       )}
@@ -75,7 +75,7 @@ export function SelectItem({ className, children, ...props }: ComponentProps<typ
     >
       <span className="absolute right-2 flex size-4 items-center justify-center">
         <SelectPrimitive.ItemIndicator>
-          <Check className="size-4 text-avocado" />
+          <Check className="size-4 text-primary" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -104,7 +104,7 @@ export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof 
   return (
     <MenuPrimitive.Item
       className={cn(
-        "relative flex cursor-default items-center gap-2 px-3 py-2 text-sm outline-none select-none transition-colors",
+        "relative flex cursor-default items-center gap-2 rounded-md px-3 py-2 text-sm outline-none select-none transition-colors",
         "focus:bg-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:text-muted-foreground",
         className,
       )}
@@ -142,13 +142,13 @@ export function DialogContent({ className, children, titulo, descricao, ...props
       <Fundo />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-card p-6 shadow-2xl rounded-marca",
+          "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 bg-card p-6 shadow-2xl rounded-xl",
           "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 duration-200",
           className,
         )}
         {...props}
       >
-        <DialogPrimitive.Title className="font-serif text-2xl">{titulo}</DialogPrimitive.Title>
+        <DialogPrimitive.Title className="text-xl font-semibold">{titulo}</DialogPrimitive.Title>
         {descricao ? (
           <DialogPrimitive.Description className="text-sm text-muted-foreground">{descricao}</DialogPrimitive.Description>
         ) : (
@@ -175,7 +175,7 @@ export function SheetContent({ className, children, titulo, ...props }: Componen
         )}
         {...props}
       >
-        <DialogPrimitive.Title className="font-serif text-2xl pr-8">{titulo}</DialogPrimitive.Title>
+        <DialogPrimitive.Title className="text-xl font-semibold pr-8">{titulo}</DialogPrimitive.Title>
         <DialogPrimitive.Description className="sr-only">{titulo}</DialogPrimitive.Description>
         {children}
         <DialogPrimitive.Close className="absolute top-5 right-5 p-1 opacity-60 transition-opacity hover:opacity-100" aria-label="Fechar">
@@ -198,7 +198,7 @@ export function Dica({ texto, children, lado = "right" }: { texto: ReactNode; ch
         <TooltipPrimitive.Content
           side={lado}
           sideOffset={8}
-          className={cn("z-50 bg-foreground px-2.5 py-1.5 text-xs text-background rounded-marca-sm", animacaoAbrir)}
+          className={cn("z-50 bg-foreground px-2.5 py-1.5 text-xs text-background rounded-md", animacaoAbrir)}
         >
           {texto}
         </TooltipPrimitive.Content>

@@ -58,15 +58,15 @@ function EscolhaCobertura({ lojas, valor, aoMudar }: { lojas: Loja[]; valor: Cob
                 aria-pressed={ativa}
                 onClick={() => alternarMarca(m)}
                 className={cn(
-                  "group flex items-center gap-3 border px-4 py-3 text-left transition-all duration-200 rounded-marca",
-                  "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-14px_rgba(60,45,20,0.35)]",
-                  ativa ? "border-avocado bg-avocado/5" : "border-border bg-card hover:border-primary",
+                  "group flex items-center gap-3 border px-4 py-3 text-left transition-all duration-200 rounded-xl",
+                  "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-14px_rgba(15,23,42,0.35)]",
+                  ativa ? "border-primary bg-primary/5" : "border-border bg-card hover:border-primary",
                 )}
               >
-                <span className={cn("flex size-5 items-center justify-center border transition-colors rounded-[3px]", ativa ? "border-avocado bg-avocado text-white" : "border-input group-hover:border-primary")}>
+                <span className={cn("flex size-5 items-center justify-center border transition-colors rounded-[3px]", ativa ? "border-primary bg-primary text-white" : "border-input group-hover:border-primary")}>
                   {ativa && <Check className="size-3.5" strokeWidth={3} />}
                 </span>
-                <span className="flex-1 font-serif text-lg">{m}</span>
+                <span className="flex-1 font-semibold text-lg">{m}</span>
                 <span className="text-xs text-muted-foreground">{qtd} lojas</span>
               </button>
             );
@@ -254,7 +254,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                       <td className="px-4 py-3">
                         {u.admin_pelo_grupo ? (
                           <Dica texto="Admin pelo grupo do AD: só pode ser tirado no AD" lado="top">
-                            <span><Badge variant="avocado">Admin · AD</Badge></span>
+                            <span><Badge variant="forte">Admin · AD</Badge></span>
                           </Dica>
                         ) : (
                           <Select value={u.perfil_marcado} onValueChange={(v) => mudarFuncao(u, v as Perfil)} disabled={ocupado}>
@@ -277,7 +277,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                             className="group/lojas flex flex-wrap items-center gap-1.5 text-left"
                             aria-label={`Editar lojas de ${u.nome}`}
                           >
-                            {u.marcas.map((m) => <Badge key={m} variant="avocado">{m} · todas</Badge>)}
+                            {u.marcas.map((m) => <Badge key={m} variant="forte">{m} · todas</Badge>)}
                             {u.lojas.length > 0 && (
                               <Dica texto={u.lojas.map(nomeLoja).join(", ")} lado="top">
                                 <span><Badge>+{u.lojas.length} avulsa{u.lojas.length === 1 ? "" : "s"}</Badge></span>
@@ -332,7 +332,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
           <form onSubmit={cadastrar} className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <Label htmlFor="novo-email">E-mail</Label>
-              <Input id="novo-email" type="email" required autoFocus placeholder="nome@shoulder.com.br"
+              <Input id="novo-email" type="email" required autoFocus placeholder="nome@empresa.com.br"
                 value={novo.email} onChange={(e) => setNovo({ ...novo, email: e.target.value })} />
             </div>
             <div className="flex flex-col gap-2">
@@ -370,7 +370,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
             <EscolhaCobertura lojas={lojas} valor={editando} aoMudar={(c) => setEditando({ ...editando, ...c })} />
             <div className="mt-auto flex justify-end gap-2 border-t border-border pt-4">
               <Button variant="ghost" onClick={() => setEditando(null)}>Cancelar</Button>
-              <Button variant="avocado" disabled={ocupado || (!editando.marcas.length && !editando.lojas.length)} onClick={salvarLojas}>
+              <Button variant="forte" disabled={ocupado || (!editando.marcas.length && !editando.lojas.length)} onClick={salvarLojas}>
                 Salvar como gerente
               </Button>
             </div>

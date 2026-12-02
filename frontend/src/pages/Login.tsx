@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type ConfigLogin, type Usuario } from "../api";
+import { Marca } from "../components/Marca";
 
 interface Props {
   erroInicial: string | null;
@@ -27,7 +28,7 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   return (
     <main className="login-pagina">
       <section className="cartao cartao-destaque login-cartao">
-        <img className="login-logo" src="/marca/logo-taffy.png" alt="shoulder" />
+        <Marca className="login-logo" />
         <h1>Processos</h1>
         <p className="rotulo" style={{ margin: 0 }}>Entre com sua conta da empresa.</p>
         {erro && <p className="aviso-erro">{erro}</p>}
