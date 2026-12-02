@@ -256,6 +256,12 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Controle do fluxo (novas, no schema `bpm`):** `Usuario`, `Processo`, `ProcessoVersao`, `ProcedureCatalogo`, `Instancia`, `Tarefa`, `ExecucaoAutomacao`, `Evento`, `Comentario` e `Anexo`. Cada uma é criada na fase que a usa.
   - **Separadas da plataforma atual:** nada é compartilhado com as tabelas de controle dela (incluindo usuários), porque ela segue rodando os processos que ainda não migraram.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
+- **Perfis de usuário (02/12/2026).** Há três perfis: **usuário comum**, **gerente de loja** e **admin**.
+  - Os admins definem o perfil na tela Usuários. O gerente precisa ter pelo menos uma loja.
+  - Admin pelo grupo do AD continua valendo e só é tirado pelo AD.
+  - A sessão traz `perfil` e `lojas`.
+  - A tela tem filtro por perfil, e as mensagens somem sozinhas depois de alguns segundos.
+  - **Ainda a definir com o Juliano:** o que o gerente vê ou faz a mais. Por exemplo: acompanhar os pedidos das suas lojas, ou ser o responsável de etapas como "gerente da loja de quem pediu".
 - **Workspace (01/12/2026).** O espaço do usuário se chama **Workspace**, e a tela Início foi retirada. A primeira aba é **Processos**, com a busca em linguagem natural e todos os processos que a pessoa pode abrir, agrupados por área. Depois vêm Minhas tarefas e Acompanhar.
 - **TIC.01 como processo de exemplo (01/12/2026).** Recriado a partir da tela da plataforma atual (`backend/app/infra/exemplos.py`), com pessoas e filiais fictícias e procedures simuladas `TIC01_*`. O campo **"Senha de Rede"** ficou de fora de propósito: o formulário não coleta senhas, porque elas ficariam gravadas nos dados do pedido e no histórico. **O TIC.01 não tem aprovação (confirmado em 02/12/2026):** enviou, a automação libera os acessos e o pedido termina. Aprovação só existe nos processos que precisam dela.
 - **CML.01 como segundo exemplo (02/12/2026).** Alteração de Vendedores nos Tickets, recriado a partir dos prints da plataforma atual:

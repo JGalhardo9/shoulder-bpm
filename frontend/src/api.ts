@@ -24,6 +24,8 @@ export interface Usuario {
   email: string | null;
   grupos: string[];
   eh_dev: boolean;
+  perfil: "usuario" | "gerente" | "admin";
+  lojas: string[];
 }
 
 export interface ConfigLogin {
@@ -44,19 +46,29 @@ export interface UsuarioAdmin {
   login: string;
   nome: string;
   email: string | null;
-  admin_marcado: boolean;
+  perfil: Perfil;
+  perfil_marcado: Perfil;
   admin_pelo_grupo: boolean;
-  eh_admin: boolean;
+  lojas: string[];
   cadastrado_por: string | null;
   criado_em: string;
   ultimo_login_em: string | null;
 }
 
+export type Perfil = "usuario" | "gerente" | "admin";
+
 export interface EventoUsuario {
   em: string;
   por: string;
   alvo: string;
-  acao: string;
+  acao: "cadastrou" | "mudou_perfil";
+  perfil: Perfil;
+  lojas: string[];
+}
+
+export interface Loja {
+  id: string;
+  nome: string;
 }
 
 export interface ProcessoResumo {
@@ -300,14 +312,15 @@ export const api = {
   catalogo: () => requisicao<ProcedureCatalogo[]>("/api/admin/catalogo"),
   usuarios: () => requisicao<UsuarioAdmin[]>("/api/admin/usuarios"),
   historicoUsuarios: () => requisicao<EventoUsuario[]>("/api/admin/usuarios/historico"),
-  cadastrarUsuario: (email: string, admin: boolean) =>
+  cadastrarUsuario: (email: string, perfil: Perfil, lojas: string[]) =>
     requisicao<UsuarioAdmin>("/api/admin/usuarios", {
       method: "POST",
-      body: JSON.stringify({ email, admin }),
+      body: JSON.stringify({ email, perfil, lojas }),
     }),
-  mudarAdmin: (id: number, admin: boolean) =>
+  mudarPerfil: (id: number, perfil: Perfil, lojas: string[]) =>
     requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ admin }),
+      body: JSON.stringify({ perfil, lojas }),
     }),
+  lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
 };

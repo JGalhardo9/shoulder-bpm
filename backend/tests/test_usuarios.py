@@ -15,59 +15,69 @@ def _perfil(login: str, grupos: tuple[str, ...] = ()) -> PerfilExterno:
     return PerfilExterno(login=login, nome=login.title(), email=None, grupos=grupos)
 
 
+def _admin(i: int, login: str) -> RegistroUsuario:
+    return RegistroUsuario(i, login, login.title(), None, perfil="admin")
+
+
 # ---------- Regras (repositório) ----------
 
 
-def test_cadastro_por_email_e_primeiro_login_herda_admin() -> None:
+def test_cadastro_por_email_e_primeiro_login_herda_perfil() -> None:
     repo = RepositorioUsuariosMemoria()
-    repo.cadastrar("Maria.Souza@Empresa.com", admin=True, por="admin")
+    repo.cadastrar("Maria.Souza@Empresa.com", "gerente", ("102", "101"), por="admin")
     r = repo.sincronizar(_perfil("maria.souza@empresa.com"))
-    assert r.eh_admin(DEV)
-    assert r.nome == "Maria.Souza@Empresa.Com"  # nome vem do login no 1º acesso
+    assert r.perfil == "gerente"
+    assert r.lojas == ("101", "102")
+    assert not r.eh_admin(DEV)
     assert len(repo.listar()) == 1
 
 
-def test_cadastro_duplicado_recusado() -> None:
+def test_gerente_precisa_de_loja_e_so_gerente_tem_loja() -> None:
     repo = RepositorioUsuariosMemoria()
-    repo.cadastrar("a@x.com", admin=False, por="admin")
+    with pytest.raises(RegraUsuarioViolada, match="pelo menos uma loja"):
+        repo.cadastrar("a@x.com", "gerente", (), por="admin")
+    r = repo.cadastrar("b@x.com", "usuario", ("101",), por="admin")
+    assert r.lojas == ()
+
+
+def test_cadastro_duplicado_e_perfil_invalido() -> None:
+    repo = RepositorioUsuariosMemoria()
+    repo.cadastrar("a@x.com", "usuario", (), por="admin")
     with pytest.raises(RegraUsuarioViolada, match="já está cadastrado"):
-        repo.cadastrar("A@X.com", admin=False, por="admin")
+        repo.cadastrar("A@X.com", "usuario", (), por="admin")
+    with pytest.raises(RegraUsuarioViolada, match="Perfil inválido"):
+        repo.cadastrar("c@x.com", "diretor", (), por="admin")
 
 
 def test_ninguem_tira_o_proprio_admin() -> None:
-    repo = RepositorioUsuariosMemoria(
-        [
-            RegistroUsuario(1, "ana", "Ana", None, admin=True),
-            RegistroUsuario(2, "bia", "Bia", None, admin=True),
-        ]
-    )
+    repo = RepositorioUsuariosMemoria([_admin(1, "ana"), _admin(2, "bia")])
     with pytest.raises(RegraUsuarioViolada, match="próprio"):
-        repo.definir_admin(1, False, por="ana", grupo_dev=DEV)
+        repo.definir_perfil(1, "gerente", ("101",), por="ana", grupo_dev=DEV)
 
 
 def test_ultimo_admin_nao_sai() -> None:
-    repo = RepositorioUsuariosMemoria(
-        [RegistroUsuario(1, "ana", "Ana", None, admin=True), RegistroUsuario(2, "bia", "Bia", None)]
-    )
+    repo = RepositorioUsuariosMemoria([_admin(1, "ana"), RegistroUsuario(2, "bia", "Bia", None)])
     with pytest.raises(RegraUsuarioViolada, match="pelo menos um admin"):
-        repo.definir_admin(1, False, por="bia", grupo_dev=DEV)
+        repo.definir_perfil(1, "usuario", (), por="bia", grupo_dev=DEV)
 
 
-def test_admin_pelo_grupo_conta_como_admin() -> None:
-    repo = RepositorioUsuariosMemoria(
-        [RegistroUsuario(1, "ana", "Ana", None, admin=True), RegistroUsuario(2, "bia", "Bia", None)]
-    )
+def test_admin_pelo_grupo_conta_e_nao_e_tirado_pela_tela() -> None:
+    repo = RepositorioUsuariosMemoria([_admin(1, "ana"), RegistroUsuario(2, "bia", "Bia", None)])
     repo.sincronizar(_perfil("bia", (DEV,)))
-    repo.definir_admin(1, False, por="bia", grupo_dev=DEV)  # bia segue admin pelo grupo
-    assert not repo.listar()[0].eh_admin(DEV)
+    repo.definir_perfil(1, "usuario", (), por="bia", grupo_dev=DEV)  # bia segue admin pelo AD
+    with pytest.raises(RegraUsuarioViolada, match="grupo"):
+        repo.definir_perfil(2, "gerente", ("101",), por="ana", grupo_dev=DEV)
 
 
 def test_historico_registra_quem_fez() -> None:
-    repo = RepositorioUsuariosMemoria([RegistroUsuario(1, "ana", "Ana", None, admin=True)])
-    repo.cadastrar("bia@x.com", admin=False, por="ana")
-    repo.definir_admin(2, True, por="ana", grupo_dev=DEV)
-    acoes = [(e.por, e.alvo, e.acao) for e in repo.historico()]
-    assert acoes == [("ana", "bia@x.com", "deu admin"), ("ana", "bia@x.com", "cadastrou")]
+    repo = RepositorioUsuariosMemoria([_admin(1, "ana")])
+    repo.cadastrar("bia@x.com", "usuario", (), por="ana")
+    repo.definir_perfil(2, "gerente", ("101",), por="ana", grupo_dev=DEV)
+    eventos = [(e.por, e.alvo, e.acao, e.perfil, e.lojas) for e in repo.historico()]
+    assert eventos == [
+        ("ana", "bia@x.com", "mudou_perfil", "gerente", ("101",)),
+        ("ana", "bia@x.com", "cadastrou", "usuario", ()),
+    ]
 
 
 # ---------- API ----------
@@ -77,7 +87,7 @@ def _entrar(c: TestClient, login: str) -> None:
     assert c.post("/auth/dev-login", json={"login": login}).status_code == 200
 
 
-def test_api_usuarios_so_para_dev(cliente: TestClient) -> None:
+def test_api_usuarios_so_para_admin(cliente: TestClient) -> None:
     _entrar(cliente, "loja")
     assert cliente.get("/api/admin/usuarios").status_code == 403
     assert cliente.post("/api/admin/usuarios", json={"email": "x@x.com"}).status_code == 403
@@ -85,29 +95,42 @@ def test_api_usuarios_so_para_dev(cliente: TestClient) -> None:
 
 def test_api_fluxo_completo(cliente: TestClient) -> None:
     _entrar(cliente, "admin")
-    r = cliente.post("/api/admin/usuarios", json={"email": "nova@empresa.com", "admin": True})
+    lojas = {x["id"]: x["nome"] for x in cliente.get("/api/admin/lojas").json()}
+    assert lojas["101"] == "LOJA CENTRO" and "900" not in lojas
+
+    r = cliente.post(
+        "/api/admin/usuarios",
+        json={"email": "ger@empresa.com", "perfil": "gerente", "lojas": ["101"]},
+    )
     assert r.status_code == 201
     novo = r.json()
-    assert novo["eh_admin"] and novo["cadastrado_por"] == "admin"
+    assert (novo["perfil"], novo["lojas"], novo["cadastrado_por"]) == ("gerente", ["101"], "admin")
 
-    lista = cliente.get("/api/admin/usuarios").json()
-    assert {u["login"] for u in lista} == {"admin", "nova@empresa.com"}
-    admin = next(u for u in lista if u["login"] == "admin")
-    assert admin["admin_pelo_grupo"] and not admin["admin_marcado"]
+    admin = next(u for u in cliente.get("/api/admin/usuarios").json() if u["login"] == "admin")
+    assert admin["perfil"] == "admin" and admin["admin_pelo_grupo"]
 
-    # o cadastrado entra e já é DEV
-    _entrar(cliente, "nova@empresa.com")
-    assert cliente.get("/api/me").json()["eh_dev"] is True
-    r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"admin": False})
-    assert r.status_code == 409  # não pode tirar o próprio
+    # o gerente entra com o perfil e as lojas na sessão, mas não é admin
+    _entrar(cliente, "ger@empresa.com")
+    me = cliente.get("/api/me").json()
+    assert (me["perfil"], me["lojas"], me["eh_dev"]) == ("gerente", ["101"], False)
+    assert cliente.get("/api/admin/usuarios").status_code == 403
 
     _entrar(cliente, "admin")
-    r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"admin": False})
-    assert r.status_code == 200 and r.json()["eh_admin"] is False
+    r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"perfil": "admin"})
+    assert r.json()["perfil"] == "admin" and r.json()["lojas"] == []
+    _entrar(cliente, "ger@empresa.com")
+    r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"perfil": "usuario"})
+    assert r.status_code == 409  # não pode tirar o próprio admin
     assert len(cliente.get("/api/admin/usuarios/historico").json()) == 2
 
 
-def test_api_email_invalido_e_inexistente(cliente: TestClient) -> None:
+def test_api_validacoes(cliente: TestClient) -> None:
     _entrar(cliente, "admin")
-    assert cliente.post("/api/admin/usuarios", json={"email": "nao-e-email"}).status_code == 422
-    assert cliente.patch("/api/admin/usuarios/999", json={"admin": True}).status_code == 404
+    url = "/api/admin/usuarios"
+    assert cliente.post(url, json={"email": "nao-e-email"}).status_code == 422
+    assert cliente.post(url, json={"email": "a@x.com", "perfil": "diretor"}).status_code == 422
+    r = cliente.post(url, json={"email": "a@x.com", "perfil": "gerente", "lojas": ["999"]})
+    assert r.status_code == 422  # loja inexistente
+    r = cliente.post(url, json={"email": "a@x.com", "perfil": "gerente"})
+    assert r.status_code == 409 and "loja" in r.json()["detail"]
+    assert cliente.patch(f"{url}/999", json={"perfil": "admin"}).status_code == 404

@@ -5,12 +5,14 @@ Toda rota nova de administração entra neste router e herda a proteção.
 """
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 
 from app.api.deps import RepoUsuariosDep, SettingsDep, UsuarioLogado, usuario_dev
+from app.api.processos import CatalogoDep
+from app.catalogo.simulado import CatalogoSimulado
 from app.infra.usuarios import RegistroUsuario, RegraUsuarioViolada, UsuarioNaoEncontrado
 
 router = APIRouter(prefix="/api/admin", tags=["administração"], dependencies=[Depends(usuario_dev)])
@@ -28,7 +30,7 @@ AREAS = [
     AreaAdmin(
         id="usuarios",
         titulo="Usuários",
-        descricao="Quem usa o sistema e quem tem acesso à Administração.",
+        descricao="Quem é admin, gerente de loja ou usuário comum.",
         fase=1,
         disponivel=True,
     ),
@@ -64,6 +66,7 @@ def areas() -> list[AreaAdmin]:
 # ---------- Usuários ----------
 
 DevDep = Annotated[UsuarioLogado, Depends(usuario_dev)]
+PerfilTela = Literal["usuario", "gerente", "admin"]
 
 
 class UsuarioAdmin(BaseModel):
@@ -71,9 +74,10 @@ class UsuarioAdmin(BaseModel):
     login: str
     nome: str
     email: str | None
-    admin_marcado: bool
+    perfil: str  # efetivo: admin pelo grupo do AD conta como admin
+    perfil_marcado: str  # o que foi escolhido na tela
     admin_pelo_grupo: bool
-    eh_admin: bool
+    lojas: list[str]
     cadastrado_por: str | None
     criado_em: datetime
     ultimo_login_em: datetime | None
@@ -81,11 +85,13 @@ class UsuarioAdmin(BaseModel):
 
 class NovoUsuario(BaseModel):
     email: EmailStr
-    admin: bool = False
+    perfil: PerfilTela = "usuario"
+    lojas: list[str] = []
 
 
-class MudancaAdmin(BaseModel):
-    admin: bool
+class MudancaPerfil(BaseModel):
+    perfil: PerfilTela
+    lojas: list[str] = []
 
 
 class EventoUsuarioSaida(BaseModel):
@@ -93,6 +99,25 @@ class EventoUsuarioSaida(BaseModel):
     por: str
     alvo: str
     acao: str
+    perfil: str
+    lojas: list[str]
+
+
+class Loja(BaseModel):
+    id: str
+    nome: str
+
+
+def _lojas_validas(catalogo: CatalogoSimulado) -> dict[str, str]:
+    return {str(f["id"]): str(f["rotulo"]) for f in catalogo.listar("CML01_LISTA_FILIAIS", {})}
+
+
+def _conferir_lojas(lojas: list[str], catalogo: CatalogoSimulado) -> tuple[str, ...]:
+    validas = _lojas_validas(catalogo)
+    desconhecidas = [x for x in lojas if x not in validas]
+    if desconhecidas:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Loja inexistente.")
+    return tuple(lojas)
 
 
 def _saida(r: RegistroUsuario, grupo_dev: str) -> UsuarioAdmin:
@@ -101,13 +126,19 @@ def _saida(r: RegistroUsuario, grupo_dev: str) -> UsuarioAdmin:
         login=r.login,
         nome=r.nome,
         email=r.email,
-        admin_marcado=r.admin,
+        perfil=r.perfil_efetivo(grupo_dev),
+        perfil_marcado=r.perfil,
         admin_pelo_grupo=grupo_dev in r.grupos,
-        eh_admin=r.eh_admin(grupo_dev),
+        lojas=list(r.lojas),
         cadastrado_por=r.cadastrado_por,
         criado_em=r.criado_em,
         ultimo_login_em=r.ultimo_login_em,
     )
+
+
+@router.get("/lojas")
+def lojas(catalogo: CatalogoDep) -> list[Loja]:
+    return [Loja(id=k, nome=v) for k, v in _lojas_validas(catalogo).items()]
 
 
 @router.get("/usuarios")
@@ -117,25 +148,38 @@ def listar_usuarios(repo: RepoUsuariosDep, settings: SettingsDep) -> list[Usuari
 
 @router.post("/usuarios", status_code=status.HTTP_201_CREATED)
 def cadastrar_usuario(
-    dados: NovoUsuario, eu: DevDep, repo: RepoUsuariosDep, settings: SettingsDep
+    dados: NovoUsuario,
+    eu: DevDep,
+    repo: RepoUsuariosDep,
+    settings: SettingsDep,
+    catalogo: CatalogoDep,
 ) -> UsuarioAdmin:
     try:
-        r = repo.cadastrar(str(dados.email), dados.admin, por=eu.login)
+        r = repo.cadastrar(
+            str(dados.email), dados.perfil, _conferir_lojas(dados.lojas, catalogo), por=eu.login
+        )
     except RegraUsuarioViolada as erro:
         raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
     return _saida(r, settings.grupo_dev)
 
 
 @router.patch("/usuarios/{usuario_id}")
-def mudar_admin(
+def mudar_perfil(
     usuario_id: int,
-    dados: MudancaAdmin,
+    dados: MudancaPerfil,
     eu: DevDep,
     repo: RepoUsuariosDep,
     settings: SettingsDep,
+    catalogo: CatalogoDep,
 ) -> UsuarioAdmin:
     try:
-        r = repo.definir_admin(usuario_id, dados.admin, por=eu.login, grupo_dev=settings.grupo_dev)
+        r = repo.definir_perfil(
+            usuario_id,
+            dados.perfil,
+            _conferir_lojas(dados.lojas, catalogo),
+            por=eu.login,
+            grupo_dev=settings.grupo_dev,
+        )
     except UsuarioNaoEncontrado as erro:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado") from erro
     except RegraUsuarioViolada as erro:
@@ -146,5 +190,8 @@ def mudar_admin(
 @router.get("/usuarios/historico")
 def historico_usuarios(repo: RepoUsuariosDep) -> list[EventoUsuarioSaida]:
     return [
-        EventoUsuarioSaida(em=e.em, por=e.por, alvo=e.alvo, acao=e.acao) for e in repo.historico()
+        EventoUsuarioSaida(
+            em=e.em, por=e.por, alvo=e.alvo, acao=e.acao, perfil=e.perfil, lojas=list(e.lojas)
+        )
+        for e in repo.historico()
     ]

@@ -26,7 +26,9 @@ class UsuarioLogado(BaseModel):
     nome: str
     email: str | None
     grupos: list[str]
-    eh_dev: bool
+    eh_dev: bool  # admin (grupo do AD ou marcado na tela Usuários)
+    perfil: str = "usuario"  # usuario, gerente ou admin
+    lojas: list[str] = []  # lojas do gerente
 
 
 # Protótipo: sem banco, os usuários ficam na memória da API, com pessoas de exemplo
@@ -52,6 +54,8 @@ def iniciar_sessao(
         email=registro.email,
         grupos=list(registro.grupos),
         eh_dev=registro.eh_admin(settings.grupo_dev),
+        perfil=registro.perfil_efetivo(settings.grupo_dev),
+        lojas=list(registro.lojas),
     )
     request.session.clear()
     request.session[CHAVE_SESSAO] = usuario.model_dump()

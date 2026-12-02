@@ -1,7 +1,8 @@
-"""Usuários: perfil vindo do login, registro no sistema e gestão de admins."""
+"""Usuários: dados do login, registro no sistema e perfis (usuário, gerente, admin)."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Protocol
 
 from sqlalchemy import select
@@ -24,20 +25,30 @@ class PerfilExterno:
     grupos: tuple[str, ...]
 
 
+class Perfil(StrEnum):
+    USUARIO = "usuario"
+    GERENTE = "gerente"  # gerente de uma ou mais lojas
+    ADMIN = "admin"
+
+
 @dataclass
 class RegistroUsuario:
     id: int
     login: str
     nome: str
     email: str | None
-    admin: bool = False  # marcado na tela Usuários (além do grupo do AD)
+    perfil: str = Perfil.USUARIO  # definido na tela Usuários (admin também vem do AD)
+    lojas: tuple[str, ...] = ()  # só para gerente: códigos das filiais
     grupos: tuple[str, ...] = ()
     criado_em: datetime = field(default_factory=agora)
     cadastrado_por: str | None = None  # None = entrou sozinho pelo login
     ultimo_login_em: datetime | None = None
 
     def eh_admin(self, grupo_dev: str) -> bool:
-        return self.admin or grupo_dev in self.grupos
+        return self.perfil == Perfil.ADMIN or grupo_dev in self.grupos
+
+    def perfil_efetivo(self, grupo_dev: str) -> str:
+        return Perfil.ADMIN if self.eh_admin(grupo_dev) else self.perfil
 
 
 @dataclass(frozen=True)
@@ -45,7 +56,9 @@ class EventoUsuario:
     em: datetime
     por: str
     alvo: str
-    acao: str  # "cadastrou", "deu admin", "tirou admin"
+    acao: str  # "cadastrou" ou "mudou_perfil"
+    perfil: str
+    lojas: tuple[str, ...] = ()
 
 
 class RegraUsuarioViolada(Exception):
@@ -63,13 +76,25 @@ class RepositorioUsuarios(Protocol):
 
     def listar(self) -> list[RegistroUsuario]: ...
 
-    def cadastrar(self, email: str, admin: bool, por: str) -> RegistroUsuario: ...
+    def cadastrar(
+        self, email: str, perfil: str, lojas: tuple[str, ...], por: str
+    ) -> RegistroUsuario: ...
 
-    def definir_admin(
-        self, usuario_id: int, admin: bool, por: str, grupo_dev: str
+    def definir_perfil(
+        self, usuario_id: int, perfil: str, lojas: tuple[str, ...], por: str, grupo_dev: str
     ) -> RegistroUsuario: ...
 
     def historico(self) -> list[EventoUsuario]: ...
+
+
+def _conferir_perfil(perfil: str, lojas: tuple[str, ...]) -> tuple[str, ...]:
+    if perfil not in set(Perfil):
+        raise RegraUsuarioViolada("Perfil inválido.")
+    if perfil == Perfil.GERENTE:
+        if not lojas:
+            raise RegraUsuarioViolada("Escolha pelo menos uma loja para o gerente.")
+        return tuple(sorted(set(lojas)))
+    return ()  # só gerente tem lojas
 
 
 class RepositorioUsuariosMemoria:
@@ -108,31 +133,37 @@ class RepositorioUsuariosMemoria:
     def listar(self) -> list[RegistroUsuario]:
         return sorted(self._usuarios.values(), key=lambda r: r.nome.lower())
 
-    def cadastrar(self, email: str, admin: bool, por: str) -> RegistroUsuario:
+    def cadastrar(
+        self, email: str, perfil: str, lojas: tuple[str, ...], por: str
+    ) -> RegistroUsuario:
         email = email.strip().lower()
         if self._buscar(email, email):
             raise RegraUsuarioViolada(f"{email} já está cadastrado.")
+        lojas = _conferir_perfil(perfil, lojas)
         r = RegistroUsuario(
             id=self._proximo_id(),
             login=email,
             nome=email,
             email=email,
-            admin=admin,
+            perfil=perfil,
+            lojas=lojas,
             cadastrado_por=por,
         )
         self._usuarios[r.id] = r
-        self._registrar(por, email, "cadastrou como admin" if admin else "cadastrou")
+        self._registrar(por, email, "cadastrou", perfil, lojas)
         return r
 
-    def definir_admin(
-        self, usuario_id: int, admin: bool, por: str, grupo_dev: str
+    def definir_perfil(
+        self, usuario_id: int, perfil: str, lojas: tuple[str, ...], por: str, grupo_dev: str
     ) -> RegistroUsuario:
         r = self._usuarios.get(usuario_id)
         if r is None:
             raise UsuarioNaoEncontrado
-        if r.admin == admin:
+        lojas = _conferir_perfil(perfil, lojas)
+        if (r.perfil, r.lojas) == (perfil, lojas):
             return r
-        if not admin:
+        deixa_de_ser_admin = r.eh_admin(grupo_dev) and perfil != Perfil.ADMIN
+        if deixa_de_ser_admin:
             if r.login == por:
                 raise RegraUsuarioViolada("Você não pode tirar o seu próprio acesso de admin.")
             if grupo_dev in r.grupos:
@@ -142,15 +173,20 @@ class RepositorioUsuariosMemoria:
             outros = [u for u in self._usuarios.values() if u.id != r.id and u.eh_admin(grupo_dev)]
             if not outros:
                 raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
-        r.admin = admin
-        self._registrar(por, r.login, "deu admin" if admin else "tirou admin")
+        r.perfil = perfil
+        r.lojas = lojas
+        self._registrar(por, r.login, "mudou_perfil", perfil, lojas)
         return r
 
     def historico(self) -> list[EventoUsuario]:
         return list(reversed(self._eventos))
 
-    def _registrar(self, por: str, alvo: str, acao: str) -> None:
-        self._eventos.append(EventoUsuario(em=agora(), por=por, alvo=alvo, acao=acao))
+    def _registrar(
+        self, por: str, alvo: str, acao: str, perfil: str, lojas: tuple[str, ...]
+    ) -> None:
+        self._eventos.append(
+            EventoUsuario(em=agora(), por=por, alvo=alvo, acao=acao, perfil=perfil, lojas=lojas)
+        )
 
 
 class RepositorioUsuariosSql:
@@ -197,11 +233,13 @@ class RepositorioUsuariosSql:
     def listar(self) -> list[RegistroUsuario]:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
-    def cadastrar(self, email: str, admin: bool, por: str) -> RegistroUsuario:
+    def cadastrar(
+        self, email: str, perfil: str, lojas: tuple[str, ...], por: str
+    ) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
-    def definir_admin(
-        self, usuario_id: int, admin: bool, por: str, grupo_dev: str
+    def definir_perfil(
+        self, usuario_id: int, perfil: str, lojas: tuple[str, ...], por: str, grupo_dev: str
     ) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
