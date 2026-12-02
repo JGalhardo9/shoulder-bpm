@@ -15,9 +15,6 @@ export default function MinhasTarefas() {
     <>
       <section className="cartao cartao-destaque">
         <h1>Minhas tarefas</h1>
-        <p className="rotulo" style={{ margin: 0 }}>
-          Pedidos esperando uma decisão sua, ordenados por prazo. Atrasadas aparecem primeiro.
-        </p>
       </section>
 
       {erro && <p className="aviso-erro">{erro}</p>}

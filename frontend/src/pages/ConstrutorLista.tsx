@@ -28,10 +28,6 @@ export default function ConstrutorLista() {
     <>
       <section className="cartao cartao-destaque">
         <h1>Construtor de processos</h1>
-        <p className="rotulo" style={{ margin: 0 }}>
-          Processos são desenhados aqui, sem programar: formulário, etapas, responsáveis, prazos e
-          automações. Publicar cria uma versão nova; pedidos em andamento terminam na versão em que começaram.
-        </p>
       </section>
 
       <section className="cartao">

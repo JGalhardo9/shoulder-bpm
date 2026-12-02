@@ -136,9 +136,6 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
 
       <section className="cartao">
         <h2>Adicionar por e-mail</h2>
-        <p className="legenda" style={{ margin: 0 }}>
-          Cadastre antes do primeiro acesso. Quando a pessoa entrar com esse e-mail, já terá o perfil definido.
-        </p>
         <form className="linha-form" onSubmit={cadastrar}>
           <label className="campo" style={{ flex: "1 1 280px" }}>
             E-mail
@@ -146,7 +143,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
               onChange={(e) => setNovo({ ...novo, email: e.target.value })} />
           </label>
           <label className="campo" style={{ flex: "0 1 200px" }}>
-            Perfil
+            Função
             <select value={novo.perfil} onChange={(e) => setNovo({ ...novo, perfil: e.target.value as Perfil })}>
               <option value="usuario">Usuário comum</option>
               <option value="gerente">Gerente de loja</option>
@@ -165,7 +162,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
           <h2>Usuários</h2>
           <span className="legenda">{usuarios.length} no total</span>
         </div>
-        <div className="filtros" role="group" aria-label="Filtrar por perfil">
+        <div className="filtros" role="group" aria-label="Filtrar por função">
           {FILTROS.map((f) => (
             <button key={f.id} type="button" aria-pressed={filtro === f.id}
               className={filtro === f.id ? "filtro ativo" : "filtro"} onClick={() => setFiltro(f.id)}>
@@ -185,7 +182,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
               <tr>
                 <th scope="col">Usuário</th>
                 <th scope="col">Último acesso</th>
-                <th scope="col">Perfil</th>
+                <th scope="col">Função</th>
                 <th scope="col">Lojas</th>
               </tr>
             </thead>
@@ -207,7 +204,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                           <div className="legenda">pelo grupo do AD</div>
                         </>
                       ) : (
-                        <select aria-label={`Perfil de ${u.nome}`} className="seletor-perfil"
+                        <select aria-label={`Função de ${u.nome}`} className="seletor-perfil"
                           value={emEdicao ? "gerente" : u.perfil_marcado} disabled={ocupado === u.id}
                           onChange={(e) => escolherPerfil(u, e.target.value as Perfil)}>
                           <option value="usuario">Usuário comum</option>

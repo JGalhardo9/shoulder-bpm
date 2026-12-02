@@ -15,10 +15,6 @@ export default function Admin() {
     <>
       <section className="cartao cartao-destaque">
         <h1>Administração</h1>
-        <p className="rotulo" style={{ margin: 0 }}>
-          Área restrita aos desenvolvedores. Aqui se criam processos, liberam procedures e
-          tratam automações com erro.
-        </p>
       </section>
 
       {erro && <p className="aviso-erro">{erro}</p>}
@@ -27,7 +23,6 @@ export default function Admin() {
         {areas?.map((a) => (
           <section key={a.id} className="cartao area">
             <h2>{a.titulo}</h2>
-            <p>{a.descricao}</p>
             {a.disponivel ? (
               <Link to={`/admin/${a.id}`} className="botao botao-secundario">Abrir</Link>
             ) : (

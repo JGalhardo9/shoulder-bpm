@@ -256,7 +256,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Controle do fluxo (novas, no schema `bpm`):** `Usuario`, `Processo`, `ProcessoVersao`, `ProcedureCatalogo`, `Instancia`, `Tarefa`, `ExecucaoAutomacao`, `Evento`, `Comentario` e `Anexo`. Cada uma é criada na fase que a usa.
   - **Separadas da plataforma atual:** nada é compartilhado com as tabelas de controle dela (incluindo usuários), porque ela segue rodando os processos que ainda não migraram.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
-- **Perfis de usuário (02/12/2026).** Há três perfis: **usuário comum**, **gerente de loja** e **admin**.
+- **Funções de usuário (02/12/2026).** Na tela aparecem como **Função** (no código, `perfil`). Há três funções: **usuário comum**, **gerente de loja** e **admin**.
   - Os admins definem o perfil na tela Usuários. O gerente precisa ter pelo menos uma loja.
   - Admin pelo grupo do AD continua valendo e só é tirado pelo AD.
   - A sessão traz `perfil` e `lojas`.

@@ -89,7 +89,7 @@ class RepositorioUsuarios(Protocol):
 
 def _conferir_perfil(perfil: str, lojas: tuple[str, ...]) -> tuple[str, ...]:
     if perfil not in set(Perfil):
-        raise RegraUsuarioViolada("Perfil inválido.")
+        raise RegraUsuarioViolada("Função inválida.")
     if perfil == Perfil.GERENTE:
         if not lojas:
             raise RegraUsuarioViolada("Escolha pelo menos uma loja para o gerente.")

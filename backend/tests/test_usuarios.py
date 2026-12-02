@@ -45,7 +45,7 @@ def test_cadastro_duplicado_e_perfil_invalido() -> None:
     repo.cadastrar("a@x.com", "usuario", (), por="admin")
     with pytest.raises(RegraUsuarioViolada, match="já está cadastrado"):
         repo.cadastrar("A@X.com", "usuario", (), por="admin")
-    with pytest.raises(RegraUsuarioViolada, match="Perfil inválido"):
+    with pytest.raises(RegraUsuarioViolada, match="Função inválida"):
         repo.cadastrar("c@x.com", "diretor", (), por="admin")
 
 

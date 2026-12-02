@@ -22,9 +22,6 @@ export default function Acompanhar() {
     <>
       <section className="cartao cartao-destaque">
         <h1>Acompanhar</h1>
-        <p className="rotulo" style={{ margin: 0 }}>
-          Seus pedidos: em que etapa estão, com quem e até quando.
-        </p>
       </section>
 
       {erro && <p className="aviso-erro">{erro}</p>}

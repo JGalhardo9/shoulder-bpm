@@ -40,7 +40,6 @@ function Decisao({ pedido, aoDecidir }: { pedido: Pedido; aoDecidir: (p: Pedido)
   return (
     <section className="cartao painel-decisao" aria-labelledby="titulo-decisao">
       <h2 id="titulo-decisao">{tarefa.titulo}</h2>
-      <p className="legenda" style={{ margin: 0 }}>Esta etapa está com você. Confira os dados abaixo e decida.</p>
       <label className="campo">
         Observação {aprovacao && <span className="legenda">(obrigatória para reprovar)</span>}
         <textarea id="observacao" rows={3} value={observacao} onChange={(e) => setObservacao(e.target.value)} />
