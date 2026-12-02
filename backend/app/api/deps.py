@@ -8,8 +8,10 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Ambiente, Settings, get_settings
 from app.infra.db import get_session
-from app.infra.exemplos import usuarios_exemplo
+from app.infra.exemplos import funcoes_exemplo, usuarios_exemplo
+from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.usuarios import (
+    AcessoRemovido,
     PerfilExterno,
     RepositorioUsuarios,
     RepositorioUsuariosMemoria,
@@ -34,6 +36,11 @@ class UsuarioLogado(BaseModel):
 
 # Protótipo: sem banco, os usuários ficam na memória da API, com pessoas de exemplo
 _repo_memoria = RepositorioUsuariosMemoria(usuarios_exemplo())
+_repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())
+
+
+def get_repositorio_funcoes() -> RepositorioFuncoesMemoria:
+    return _repo_funcoes
 
 
 def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuarios]:
@@ -47,7 +54,12 @@ def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuar
 def iniciar_sessao(
     request: Request, perfil: PerfilExterno, repo: RepositorioUsuarios, settings: Settings
 ) -> UsuarioLogado:
-    registro = repo.sincronizar(perfil)
+    try:
+        registro = repo.sincronizar(perfil)
+    except AcessoRemovido as erro:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Seu acesso foi removido. Fale com um admin do sistema."
+        ) from erro
     usuario = UsuarioLogado(
         id=registro.id,
         login=registro.login,
@@ -84,3 +96,4 @@ def usuario_dev(usuario: Annotated[UsuarioLogado, Depends(usuario_atual)]) -> Us
 
 UsuarioDep = Annotated[UsuarioLogado, Depends(usuario_atual)]
 RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
+RepoFuncoesDep = Annotated[RepositorioFuncoesMemoria, Depends(get_repositorio_funcoes)]

@@ -19,6 +19,7 @@ class TipoEtapa(StrEnum):
 
 
 class TipoResponsavel(StrEnum):
+    FUNCAO = "funcao"  # membros de uma função cadastrada na tela Usuários
     SOLICITANTE = "solicitante"  # quem abriu o pedido
     GERENTE_LOJA = "gerente_loja"  # gerente(s) da loja informada num campo do pedido
     USUARIOS = "usuarios"  # pessoas escolhidas
@@ -34,10 +35,13 @@ class Responsavel(Modelo):
     grupo: str | None = None
     usuarios: list[str] = []
     campo_loja: str | None = None  # para gerente_loja: campo do formulário com a loja
+    funcao: str | None = None  # para funcao: id da função
 
     def tipo_efetivo(self) -> TipoResponsavel | None:
         if self.tipo:
             return self.tipo
+        if self.funcao:
+            return TipoResponsavel.FUNCAO
         if self.procedure:
             return TipoResponsavel.PROCEDURE
         if self.grupo:

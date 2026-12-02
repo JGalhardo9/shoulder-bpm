@@ -44,9 +44,10 @@ class RegistroUsuario:
     criado_em: datetime = field(default_factory=agora)
     cadastrado_por: str | None = None  # None = entrou sozinho pelo login
     ultimo_login_em: datetime | None = None
+    ativo: bool = True  # False = acesso removido na tela Usuários
 
     def eh_admin(self, grupo_dev: str) -> bool:
-        return self.perfil == Perfil.ADMIN or grupo_dev in self.grupos
+        return self.ativo and (self.perfil == Perfil.ADMIN or grupo_dev in self.grupos)
 
     def perfil_efetivo(self, grupo_dev: str) -> str:
         return Perfil.ADMIN if self.eh_admin(grupo_dev) else self.perfil
@@ -57,7 +58,7 @@ class EventoUsuario:
     em: datetime
     por: str
     alvo: str
-    acao: str  # "cadastrou" ou "mudou_perfil"
+    acao: str  # "cadastrou", "mudou_perfil" ou "removeu"
     perfil: str
     marcas: tuple[str, ...] = ()
     lojas: tuple[str, ...] = ()
@@ -69,6 +70,10 @@ class RegraUsuarioViolada(Exception):
 
 class UsuarioNaoEncontrado(Exception):
     pass
+
+
+class AcessoRemovido(Exception):
+    """A pessoa teve o acesso removido por um admin e não entra mais."""
 
 
 class RepositorioUsuarios(Protocol):
@@ -91,6 +96,10 @@ class RepositorioUsuarios(Protocol):
         por: str,
         grupo_dev: str,
     ) -> RegistroUsuario: ...
+
+    def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
+        """Tira o acesso (o registro fica, para o histórico dos pedidos)."""
+        ...
 
     def historico(self) -> list[EventoUsuario]: ...
 
@@ -128,6 +137,8 @@ class RepositorioUsuariosMemoria:
 
     def sincronizar(self, perfil: PerfilExterno) -> RegistroUsuario:
         r = self._buscar(perfil.login, perfil.email)
+        if r is not None and not r.ativo:
+            raise AcessoRemovido
         if r is None:
             r = RegistroUsuario(
                 id=self._proximo_id(), login=perfil.login, nome=perfil.nome, email=perfil.email
@@ -141,15 +152,24 @@ class RepositorioUsuariosMemoria:
         return r
 
     def listar(self) -> list[RegistroUsuario]:
-        return sorted(self._usuarios.values(), key=lambda r: r.nome.lower())
+        """Só quem tem acesso (os removidos ficam guardados, fora da lista)."""
+        ativos = (r for r in self._usuarios.values() if r.ativo)
+        return sorted(ativos, key=lambda r: r.nome.lower())
 
     def cadastrar(
         self, email: str, perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario:
         email = email.strip().lower()
-        if self._buscar(email, email):
+        existente = self._buscar(email, email)
+        if existente and existente.ativo:
             raise RegraUsuarioViolada(f"{email} já está cadastrado.")
         marcas, lojas = _conferir_perfil(perfil, marcas, lojas)
+        if existente:  # tinha sido removido: volta com a função escolhida agora
+            existente.ativo = True
+            existente.perfil, existente.marcas, existente.lojas = perfil, marcas, lojas
+            existente.cadastrado_por = por
+            self._registrar(por, existente.login, "cadastrou", perfil, marcas, lojas)
+            return existente
         r = RegistroUsuario(
             id=self._proximo_id(),
             login=email,
@@ -174,7 +194,7 @@ class RepositorioUsuariosMemoria:
         grupo_dev: str,
     ) -> RegistroUsuario:
         r = self._usuarios.get(usuario_id)
-        if r is None:
+        if r is None or not r.ativo:
             raise UsuarioNaoEncontrado
         marcas, lojas = _conferir_perfil(perfil, marcas, lojas)
         if (r.perfil, r.marcas, r.lojas) == (perfil, marcas, lojas):
@@ -194,6 +214,24 @@ class RepositorioUsuariosMemoria:
         r.marcas = marcas
         r.lojas = lojas
         self._registrar(por, r.login, "mudou_perfil", perfil, marcas, lojas)
+        return r
+
+    def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
+        r = self._usuarios.get(usuario_id)
+        if r is None or not r.ativo:
+            raise UsuarioNaoEncontrado
+        if r.login == por:
+            raise RegraUsuarioViolada("Você não pode remover o seu próprio acesso.")
+        if grupo_dev in r.grupos:
+            raise RegraUsuarioViolada(
+                f"{r.nome} é admin pelo grupo {grupo_dev} do AD; tire pelo AD."
+            )
+        if r.eh_admin(grupo_dev) and not any(
+            u.id != r.id and u.eh_admin(grupo_dev) for u in self._usuarios.values()
+        ):
+            raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
+        r.ativo = False
+        self._registrar(por, r.login, "removeu", r.perfil, (), ())
         return r
 
     def historico(self) -> list[EventoUsuario]:
@@ -271,6 +309,9 @@ class RepositorioUsuariosSql:
         por: str,
         grupo_dev: str,
     ) -> RegistroUsuario:
+        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+
+    def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
     def historico(self) -> list[EventoUsuario]:

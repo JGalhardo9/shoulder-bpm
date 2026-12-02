@@ -38,6 +38,7 @@ class RepositorioProcessosMemoria:
         self._versoes: dict[str, list[Processo]] = {p.codigo: [p] for p in processos}
         self._publicacoes: dict[str, list[Publicacao]] = {}
         self._rascunhos: dict[str, Processo] = {}
+        self._excluidos: dict[str, Publicacao] = {}  # apagados: somem das telas, pedidos ficam
         self._instancias: dict[str, Instancia] = {}
         self._proximo_protocolo = 510001
         self._proxima_tarefa = 1
@@ -47,7 +48,11 @@ class RepositorioProcessosMemoria:
     @property
     def _processos(self) -> dict[str, Processo]:
         """Última versão publicada de cada processo."""
-        return {codigo: versoes[-1] for codigo, versoes in self._versoes.items()}
+        return {
+            codigo: versoes[-1]
+            for codigo, versoes in self._versoes.items()
+            if codigo not in self._excluidos
+        }
 
     def listar(self, busca: str = "") -> list[Processo]:
         termos = _termos(busca)
@@ -66,8 +71,14 @@ class RepositorioProcessosMemoria:
         return [p for _, p in sorted(pontuados, key=lambda x: (-x[0], x[1].nome))]
 
     def obter(self, codigo: str) -> Processo | None:
+        if codigo in self._excluidos:
+            return None
         versoes = self._versoes.get(codigo)
         return versoes[-1] if versoes else None
+
+    def versoes(self, codigo: str) -> list[Processo]:
+        """Todas as versões publicadas, da mais antiga para a mais nova."""
+        return [] if codigo in self._excluidos else list(self._versoes.get(codigo, []))
 
     def obter_versao(self, codigo: str, versao: int) -> Processo | None:
         return next((p for p in self._versoes.get(codigo, []) if p.versao == versao), None)
@@ -81,7 +92,15 @@ class RepositorioProcessosMemoria:
         return self._rascunhos.get(codigo)
 
     def codigos(self) -> set[str]:
-        return set(self._versoes) | set(self._rascunhos)
+        return (set(self._versoes) | set(self._rascunhos)) - set(self._excluidos)
+
+    def codigo_usado(self, codigo: str) -> bool:
+        """Inclui os apagados: o código não pode ser reaproveitado (os pedidos antigos o usam)."""
+        return codigo in self._versoes or codigo in self._rascunhos or codigo in self._excluidos
+
+    def excluir(self, codigo: str, por: str, em: datetime) -> None:
+        self._rascunhos.pop(codigo, None)
+        self._excluidos[codigo] = Publicacao(0, por, em)
 
     def salvar_rascunho(self, p: Processo) -> Processo:
         publicado = self.obter(p.codigo)
@@ -129,6 +148,9 @@ class RepositorioProcessosMemoria:
             key=lambda i: i.criada_em,
             reverse=True,
         )
+
+    def instancias_do_processo(self, codigo: str) -> list[Instancia]:
+        return [i for i in self._instancias.values() if i.processo == codigo]
 
     def tarefas_abertas_de(self, login: str) -> list[tuple[Tarefa, Instancia]]:
         return [

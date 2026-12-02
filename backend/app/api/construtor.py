@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, ValidationError
 
-from app.api.deps import UsuarioLogado, usuario_dev
+from app.api.deps import UsuarioLogado, get_repositorio_funcoes, usuario_dev
 from app.api.processos import CatalogoDep, RepoDep, agora_local, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.bpmn import gerar as gerar_bpmn
@@ -71,8 +71,13 @@ def _info_catalogo(catalogo: CatalogoSimulado) -> dict[str, ProcedureInfo]:
 def _problemas(p: Processo, catalogo: CatalogoSimulado) -> list[ProblemaSaida]:
     return [
         ProblemaSaida(onde=x.onde, item=x.item, mensagem=x.mensagem)
-        for x in verificar(p, _info_catalogo(catalogo))
+        for x in verificar(p, _info_catalogo(catalogo), _funcoes())
     ]
+
+
+def _funcoes() -> dict[str, int]:
+    """Funções cadastradas e quantas pessoas cada uma tem (para a verificação)."""
+    return {f.id: len(f.membros) for f in get_repositorio_funcoes().listar()}
 
 
 def _com_desenho(p: Processo) -> Processo:
@@ -141,8 +146,11 @@ def listar(repo: RepoDep) -> list[ProcessoNoConstrutor]:
 
 @router.post("/construtor/processos", status_code=status.HTTP_201_CREATED)
 def criar(dados: NovoProcesso, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho:
-    if dados.codigo in repo.codigos():
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Já existe um processo {dados.codigo}.")
+    if repo.codigo_usado(dados.codigo):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"O código {dados.codigo} já é (ou já foi) usado por outro processo.",
+        )
     p = Processo.model_validate(
         {
             "codigo": dados.codigo,
@@ -214,6 +222,74 @@ def publicar(codigo: str, eu: DevDep, repo: RepoDep, catalogo: CatalogoDep) -> R
         problemas=[],
         versao_publicada=publicado.versao,
     )
+
+
+class VersaoResumo(BaseModel):
+    versao: int
+    publicada_em: datetime | None
+    publicada_por: str | None
+    atual: bool
+    pedidos: int
+    pedidos_em_andamento: int
+
+
+ABERTOS = {"em_andamento", "erro_automacao"}
+
+
+@router.get("/construtor/processos/{codigo}/versoes")
+def versoes(codigo: str, repo: RepoDep) -> list[VersaoResumo]:
+    todas = repo.versoes(codigo)
+    if not todas and repo.rascunho(codigo) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
+    publicacoes = {x.versao: x for x in repo.publicacoes(codigo)}
+    pedidos = repo.instancias_do_processo(codigo)
+    saida = []
+    for p in reversed(todas):
+        dela = [i for i in pedidos if i.versao_processo == p.versao]
+        pub = publicacoes.get(p.versao)
+        saida.append(
+            VersaoResumo(
+                versao=p.versao,
+                publicada_em=pub.em if pub else None,
+                publicada_por=pub.por if pub else None,
+                atual=p is todas[-1],
+                pedidos=len(dela),
+                pedidos_em_andamento=sum(1 for i in dela if i.status in ABERTOS),
+            )
+        )
+    return saida
+
+
+@router.get("/construtor/processos/{codigo}/versoes/{versao}")
+def ver_versao(codigo: str, versao: int, repo: RepoDep) -> dict[str, Any]:
+    p = repo.obter_versao(codigo, versao) if repo.versoes(codigo) else None
+    if p is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão não encontrada")
+    return _com_desenho(p).model_dump(by_alias=True)
+
+
+@router.post("/construtor/processos/{codigo}/versoes/{versao}/restaurar")
+def restaurar_versao(codigo: str, versao: int, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho:
+    """A versão antiga vira o rascunho (a publicada continua no ar até publicar)."""
+    p = repo.obter_versao(codigo, versao) if repo.versoes(codigo) else None
+    if p is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão não encontrada")
+    return _saida(repo, repo.salvar_rascunho(_com_desenho(p)), catalogo)
+
+
+@router.delete("/construtor/processos/{codigo}", status_code=status.HTTP_204_NO_CONTENT)
+def apagar(codigo: str, eu: DevDep, repo: RepoDep) -> None:
+    """Some do Workspace e do Construtor; os pedidos já feitos continuam consultáveis."""
+    if codigo not in repo.codigos():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
+    abertos = [i for i in repo.instancias_do_processo(codigo) if i.status in ABERTOS]
+    if abertos:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Há {len(abertos)} pedido(s) em andamento deste processo. "
+            "Espere terminarem para apagar.",
+        )
+    repo.excluir(codigo, por=eu.login, em=agora_local())
 
 
 @router.post("/construtor/processos/{codigo}/rascunho/opcoes")

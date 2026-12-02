@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.infra.usuarios import (
+    AcessoRemovido,
     PerfilExterno,
     RegistroUsuario,
     RegraUsuarioViolada,
@@ -158,3 +159,59 @@ def test_gerente_por_marca_cobre_todas_as_lojas_dela(cliente: TestClient) -> Non
         json={"email": "x@empresa.com", "perfil": "gerente", "marcas": ["Zara"]},
     )
     assert r.status_code == 422
+
+
+# ---------- Remover acesso ----------
+
+
+def test_remover_acesso_bloqueia_login_e_volta_ao_cadastrar() -> None:
+    repo = RepositorioUsuariosMemoria([_admin(1, "admin")])
+    ana = repo.sincronizar(_perfil("ana"))
+    with pytest.raises(RegraUsuarioViolada, match="próprio"):
+        repo.remover(1, por="admin", grupo_dev=DEV)
+    repo.remover(ana.id, por="admin", grupo_dev=DEV)
+    assert [u.login for u in repo.listar()] == ["admin"]
+    with pytest.raises(AcessoRemovido):
+        repo.sincronizar(_perfil("ana"))
+    repo.cadastrar("ana", "usuario", (), (), por="admin")  # cadastrar de novo devolve o acesso
+    assert repo.sincronizar(_perfil("ana")).ativo
+    assert [e.acao for e in repo.historico()][:2] == ["cadastrou", "removeu"]
+
+
+def test_ultimo_admin_nao_e_removido() -> None:
+    repo = RepositorioUsuariosMemoria([_admin(1, "admin"), _admin(2, "bia")])
+    repo.remover(2, por="admin", grupo_dev=DEV)
+    outro = RepositorioUsuariosMemoria([_admin(1, "admin")])
+    outro.sincronizar(_perfil("dev", (DEV,)))  # admin pelo AD: não sai pela tela
+    with pytest.raises(RegraUsuarioViolada, match="AD"):
+        outro.remover(2, por="admin", grupo_dev=DEV)
+
+
+def test_api_remover_usuario_e_funcoes(cliente: TestClient) -> None:
+    _entrar(cliente, "admin")
+    _entrar(cliente, "ana.ribeiro")
+    _entrar(cliente, "admin")
+    ana = next(u for u in cliente.get("/api/admin/usuarios").json() if u["login"] == "ana.ribeiro")
+
+    r = cliente.post(
+        "/api/admin/funcoes", json={"nome": "Gerência de Loja", "membros": ["ana.ribeiro"]}
+    )
+    assert r.status_code == 201 and r.json()["id"] == "gerencia_de_loja"
+    assert cliente.post("/api/admin/funcoes", json={"nome": "gerência de loja"}).status_code == 409
+    assert cliente.post(
+        "/api/admin/funcoes", json={"nome": "X", "membros": ["ninguem"]}
+    ).status_code in (409, 422)
+    usuarios = {u["login"]: u for u in cliente.get("/api/admin/usuarios").json()}
+    assert usuarios["ana.ribeiro"]["funcoes"] == ["gerencia_de_loja"]
+
+    assert cliente.delete(f"/api/admin/usuarios/{ana['id']}").status_code == 204
+    assert "ana.ribeiro" not in {u["login"] for u in cliente.get("/api/admin/usuarios").json()}
+    funcao = next(
+        f for f in cliente.get("/api/admin/funcoes").json() if f["id"] == "gerencia_de_loja"
+    )
+    assert funcao["membros"] == []  # saiu das funções
+    assert cliente.post("/auth/dev-login", json={"login": "ana.ribeiro"}).status_code == 403
+
+    # função em uso num processo não é apagada; a que não está em uso, sim
+    assert cliente.delete("/api/admin/funcoes/gerencia_comercial").status_code == 409
+    assert cliente.delete("/api/admin/funcoes/gerencia_de_loja").status_code == 204

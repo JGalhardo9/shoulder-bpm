@@ -11,12 +11,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from app.api.deps import RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo
 from app.formularios.esquema import Campo, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
+from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuarios
 from app.motor.motor import Motor
@@ -47,6 +48,7 @@ def criar_motor(
     repo: RepositorioProcessosMemoria,
     catalogo: CatalogoSimulado,
     usuarios: RepositorioUsuarios | None = None,
+    funcoes: RepositorioFuncoesMemoria | None = None,
 ) -> Motor:
     def gerentes_da_loja(loja: str) -> tuple[str, ...]:
         if usuarios is None:
@@ -57,7 +59,9 @@ def criar_motor(
         return tuple(
             u.login
             for u in usuarios.listar()
-            if u.perfil == "gerente" and (loja in u.lojas or (marca and marca in u.marcas))
+            if u.ativo
+            and u.perfil == "gerente"
+            and (loja in u.lojas or (marca and marca in u.marcas))
         )
 
     return Motor(
@@ -65,6 +69,7 @@ def criar_motor(
         relogio=agora_local,
         novo_id_tarefa=repo.novo_id_tarefa,
         gerentes_da_loja=gerentes_da_loja,
+        membros_da_funcao=funcoes.membros if funcoes else lambda _f: (),
     )
 
 
@@ -205,6 +210,7 @@ def enviar_solicitacao(
     repo: RepoDep,
     catalogo: CatalogoDep,
     usuarios: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
 ) -> SolicitacaoCriada:
     p = obter_processo_ou_404(repo, codigo)
     form = p.formulario
@@ -220,5 +226,5 @@ def enviar_solicitacao(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"campos": erros})
 
     inst = repo.nova_instancia(p, usuario.login, limpar_respostas(form, respostas), agora_local())
-    criar_motor(repo, catalogo, usuarios).iniciar(p, inst)
+    criar_motor(repo, catalogo, usuarios, funcoes).iniciar(p, inst)
     return SolicitacaoCriada(protocolo=inst.protocolo)

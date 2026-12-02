@@ -22,13 +22,17 @@ import {
   Redo2,
   ZoomIn,
   ZoomOut,
+  Pencil,
+  Plus,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import type { Campo, ProcedureCatalogo, Processo, Responsavel, TipoEtapa, TipoResponsavel, UsuarioAdmin } from "@/api";
-import { Input, Label } from "@/components/ui/basicos";
-import { Segmentado, SelecaoMultipla } from "@/components/ui/escolhas";
-import { Dica, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/sobreposicoes";
+import type { Campo, Funcao, ProcedureCatalogo, Processo, Responsavel, TipoEtapa, TipoResponsavel, UsuarioAdmin } from "@/api";
+import { DialogoFuncao } from "@/components/DialogoFuncao";
+import { Avatar, Input, Label } from "@/components/ui/basicos";
+import { Segmentado } from "@/components/ui/escolhas";
+import { Dica, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/sobreposicoes";
 import { cn } from "@/lib/utils";
 import { converter, ehHumano, ehNo, idEtapa, raiaDoElemento, type Elemento } from "./bpmnParaDefinicao";
 import { LigacaoParametros } from "./LigacaoParametros";
@@ -39,10 +43,10 @@ import { ligarParametros, todosCampos } from "./util";
 type ItemPaleta = { id: string; rotulo: string; icone: LucideIcon; tipo?: string; etapa?: TipoEtapa; acao?: "pool" | "raia" | "seta" | "mao" };
 const GRUPOS: { titulo: string; itens: ItemPaleta[] }[] = [
   {
-    titulo: "Raias",
+    titulo: "Quem faz",
     itens: [
-      { id: "pool", rotulo: "Pool", icone: Rows3, acao: "pool" },
-      { id: "raia", rotulo: "Raia", icone: Rows3, acao: "raia" },
+      { id: "pool", rotulo: "Pool (processo)", icone: Rows3, acao: "pool" },
+      { id: "raia", rotulo: "Função", icone: Users, acao: "raia" },
     ],
   },
   {
@@ -82,23 +86,29 @@ const OPERADORES = [
   { op: "vazio", rotulo: "está vazio" },
 ];
 
-const QUEM_FAZ: { valor: TipoResponsavel; rotulo: string }[] = [
+/** Quem faz, além das funções cadastradas: papéis que dependem do pedido e opções técnicas. */
+const DO_PEDIDO: { valor: TipoResponsavel; rotulo: string }[] = [
   { valor: "solicitante", rotulo: "Quem abriu o pedido" },
   { valor: "gerente_loja", rotulo: "Gerente da loja do pedido" },
-  { valor: "usuarios", rotulo: "Pessoas escolhidas" },
+];
+const AVANCADO: { valor: TipoResponsavel; rotulo: string }[] = [
   { valor: "grupo", rotulo: "Grupo do AD" },
   { valor: "procedure", rotulo: "Procedure define" },
 ];
+const NOVA_FUNCAO = "__nova__";
 
 interface Props {
   processo: Processo;
   catalogo: ProcedureCatalogo[];
   usuarios: UsuarioAdmin[];
+  funcoes: Funcao[];
+  aoMudarFuncoes: () => void;
   idsComProblema: Set<string>;
   aoMudar: (p: Processo) => void;
 }
 
-export default function ModeladorBpmn({ processo, catalogo, usuarios, idsComProblema, aoMudar }: Props) {
+export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, aoMudarFuncoes, idsComProblema, aoMudar }: Props) {
+  const [dialogoFuncao, setDialogoFuncao] = useState<{ funcao: Funcao | null; raia: string | null } | null>(null);
   const quadro = useRef<HTMLDivElement>(null);
   const modeler = useRef<BpmnModeler | null>(null);
   const processoRef = useRef(processo);
@@ -192,6 +202,19 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, idsComProb
     servico("create").start(ev, forma);
   };
 
+  /** A raia passa a ser a função: ganha o nome dela e as atividades vão para os membros. */
+  const aplicarFuncao = (raiaId: string, f: Funcao) => {
+    const lane = servico("elementRegistry").get(raiaId);
+    if (!lane) return;
+    if ((lane.businessObject.name ?? "") !== f.nome) servico("modeling").updateLabel(lane, f.nome);
+    const resp: Responsavel = { descricao: f.nome, tipo: "funcao", funcao: f.id };
+    const atuais = processoRef.current.raias;
+    const raias = atuais.some((r) => r.id === raiaId)
+      ? atuais.map((r) => (r.id === raiaId ? { ...r, nome: f.nome, responsavel: resp } : r))
+      : [...atuais, { id: raiaId, nome: f.nome, responsavel: resp }];
+    void sincronizar({ raias });
+  };
+
   const acaoQuadro = (acao: "mais" | "menos" | "ajustar" | "desfazer" | "refazer") => {
     const canvas = servico("canvas");
     if (acao === "ajustar") canvas.zoom("fit-viewport", "auto");
@@ -261,15 +284,30 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, idsComProb
               processo={processo}
               catalogo={catalogo}
               usuarios={usuarios}
+              funcoes={funcoes}
               servico={servico}
               tiposNovos={tiposNovos.current}
               sincronizar={sincronizar}
+              aoEscolherFuncao={aplicarFuncao}
+              aoAbrirFuncao={(funcao, raia) => setDialogoFuncao({ funcao, raia })}
             />
           ) : (
             <p className="text-sm text-muted-foreground">Clique num elemento do desenho para ver e editar as propriedades.</p>
           )}
         </div>
       </aside>
+
+      <DialogoFuncao
+        aberto={dialogoFuncao !== null}
+        funcao={dialogoFuncao?.funcao}
+        usuarios={usuarios}
+        aoFechar={() => setDialogoFuncao(null)}
+        aoSalvar={(f) => {
+          if (dialogoFuncao?.raia) aplicarFuncao(dialogoFuncao.raia, f);
+          setDialogoFuncao(null);
+          aoMudarFuncoes();
+        }}
+      />
     </div>
   );
 }
@@ -285,15 +323,18 @@ function Campo_({ rotulo, children }: { rotulo: string; children: React.ReactNod
   );
 }
 
-function PainelPropriedades({ elemento, processo, catalogo, usuarios, servico, tiposNovos, sincronizar }: {
+function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, servico, tiposNovos, sincronizar, aoEscolherFuncao, aoAbrirFuncao }: {
   elemento: Elemento;
   processo: Processo;
   catalogo: ProcedureCatalogo[];
   usuarios: UsuarioAdmin[];
+  funcoes: Funcao[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   servico: (nome: string) => any;
   tiposNovos: Record<string, TipoEtapa>;
   sincronizar: (m?: Partial<Processo>) => Promise<void>;
+  aoEscolherFuncao: (raia: string, f: Funcao) => void;
+  aoAbrirFuncao: (f: Funcao | null, raia: string | null) => void;
 }) {
   const bo = elemento.businessObject;
   const [nome, setNome] = useState<string>(bo.name ?? "");
@@ -314,7 +355,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, servico, t
   );
 
   const tipoTexto: Record<string, string> = {
-    "bpmn:Participant": "Pool", "bpmn:Lane": "Raia", "bpmn:StartEvent": "Início", "bpmn:EndEvent": "Fim",
+    "bpmn:Participant": "Pool", "bpmn:Lane": "Função", "bpmn:StartEvent": "Início", "bpmn:EndEvent": "Fim",
     "bpmn:UserTask": "Atividade humana", "bpmn:Task": "Atividade humana", "bpmn:ServiceTask": "Automação",
     "bpmn:ExclusiveGateway": "Decisão", "bpmn:SequenceFlow": "Seta",
   };
@@ -328,33 +369,81 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, servico, t
     </div>
   );
 
-  // ---- raia: quem faz ----
+  // ---- função (raia do BPMN): quem faz ----
   if (elemento.type === "bpmn:Lane") {
     const raia = processo.raias.find((r) => r.id === elemento.id);
-    const resp: Responsavel = raia?.responsavel ?? { descricao: bo.name ?? "Raia" };
-    const tipo = resp.tipo ?? (resp.procedure ? "procedure" : resp.grupo ? "grupo" : undefined);
+    const resp: Responsavel = raia?.responsavel ?? { descricao: bo.name ?? "Função" };
+    const tipo = resp.tipo ?? (resp.funcao ? "funcao" : resp.procedure ? "procedure" : resp.grupo ? "grupo" : undefined);
     const mudarResp = (m: Partial<Responsavel>) => {
-      const novoResp: Responsavel = { ...resp, descricao: bo.name ?? "Raia", ...m };
+      const novoResp: Responsavel = { ...resp, descricao: bo.name ?? "Função", ...m };
       const raias = processo.raias.some((r) => r.id === elemento.id)
         ? processo.raias.map((r) => (r.id === elemento.id ? { ...r, responsavel: novoResp } : r))
-        : [...processo.raias, { id: elemento.id, nome: bo.name ?? "Raia", responsavel: novoResp }];
+        : [...processo.raias, { id: elemento.id, nome: bo.name ?? "Função", responsavel: novoResp }];
       void sincronizar({ raias });
     };
     const camposLoja = campos.filter((c) => c.tipo === "lista");
     const procsResp = catalogo.filter((p) => p.tipo === "responsavel");
     const proc = catalogo.find((p) => p.nome === resp.procedure);
+    const funcao = tipo === "funcao" ? funcoes.find((f) => f.id === resp.funcao) : undefined;
+    const valor = tipo === "funcao" ? `f:${resp.funcao}` : (tipo ?? "");
+    const nomePessoa = (login: string) => usuarios.find((u) => u.login === login)?.nome ?? login;
+    const escolher = (v: string) => {
+      if (v === NOVA_FUNCAO) return aoAbrirFuncao(null, elemento.id);
+      if (v.startsWith("f:")) {
+        const f = funcoes.find((x) => x.id === v.slice(2));
+        if (f) aoEscolherFuncao(elemento.id, f);
+        return;
+      }
+      mudarResp({ tipo: v as TipoResponsavel, funcao: null });
+    };
+    const rotuloGrupo = "px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase";
     return (
       <div className="flex flex-col gap-4">
         {cabecalho}
-        {campoNome("Nome da raia")}
-        <Campo_ rotulo="Quem faz as atividades desta raia">
-          <Select value={tipo ?? ""} onValueChange={(v) => mudarResp({ tipo: v as TipoResponsavel })}>
-            <SelectTrigger><SelectValue placeholder="Escolha…" /></SelectTrigger>
+        <Campo_ rotulo="Quem faz as atividades">
+          <Select value={valor} onValueChange={escolher}>
+            <SelectTrigger><SelectValue placeholder="Escolha a função…" /></SelectTrigger>
             <SelectContent>
-              {QUEM_FAZ.map((q) => <SelectItem key={q.valor} value={q.valor}>{q.rotulo}</SelectItem>)}
+              <SelectGroup>
+                <div className={rotuloGrupo}>Funções</div>
+                {funcoes.map((f) => <SelectItem key={f.id} value={`f:${f.id}`}>{f.nome}</SelectItem>)}
+                <SelectItem value={NOVA_FUNCAO} className="text-primary">
+                  <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" /> Criar nova função…</span>
+                </SelectItem>
+              </SelectGroup>
+              <SelectGroup>
+                <div className={rotuloGrupo}>Do pedido</div>
+                {DO_PEDIDO.map((q) => <SelectItem key={q.valor} value={q.valor}>{q.rotulo}</SelectItem>)}
+              </SelectGroup>
+              <SelectGroup>
+                <div className={rotuloGrupo}>Avançado</div>
+                {AVANCADO.map((q) => <SelectItem key={q.valor} value={q.valor}>{q.rotulo}</SelectItem>)}
+              </SelectGroup>
             </SelectContent>
           </Select>
         </Campo_>
+        {tipo === "funcao" && !funcao && (
+          <p className="text-xs text-destructive">A função escolhida foi apagada. Escolha outra.</p>
+        )}
+        {funcao && (
+          <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">
+                {funcao.membros.length} pessoa{funcao.membros.length === 1 ? "" : "s"}
+              </span>
+              <button type="button" onClick={() => aoAbrirFuncao(funcao, null)}
+                className="flex items-center gap-1 text-xs text-primary transition-opacity hover:opacity-80">
+                <Pencil className="size-3" /> Editar pessoas
+              </button>
+            </div>
+            {funcao.membros.length ? funcao.membros.map((m) => (
+              <div key={m} className="flex items-center gap-2 text-sm">
+                <Avatar nome={nomePessoa(m)} className="size-6 text-[10px]" /> {nomePessoa(m)}
+              </div>
+            )) : <p className="text-xs text-destructive">Ninguém nesta função ainda.</p>}
+          </div>
+        )}
+        {tipo && tipo !== "funcao" && campoNome("Nome que aparece no desenho")}
         {tipo === "gerente_loja" && (
           <Campo_ rotulo="Campo do formulário com a loja">
             <Select value={resp.campoLoja ?? ""} onValueChange={(v) => mudarResp({ campoLoja: v })}>
@@ -363,13 +452,6 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, servico, t
                 {camposLoja.map((c) => <SelectItem key={c.id} value={c.id}>{c.rotulo}</SelectItem>)}
               </SelectContent>
             </Select>
-          </Campo_>
-        )}
-        {tipo === "usuarios" && (
-          <Campo_ rotulo="Pessoas">
-            <SelecaoMultipla placeholder="Escolher pessoas…" valores={resp.usuarios ?? []}
-              opcoes={usuarios.map((u) => ({ valor: u.login, rotulo: u.nome }))}
-              aoMudar={(v) => mudarResp({ usuarios: v })} />
           </Campo_>
         )}
         {tipo === "grupo" && (
@@ -421,8 +503,8 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, servico, t
             onBlur={(e) => mudarEtapa({ prazoDiasUteis: e.target.value === "" ? null : Number(e.target.value) })} />
         </Campo_>
         <div className="rounded-lg border border-border bg-muted/50 p-3 text-xs">
-          <span className="text-muted-foreground">Responsável: </span>
-          {lane ? <strong>{lane.businessObject.name || "Raia"}</strong> : <span className="text-destructive">coloque a atividade dentro de uma raia</span>}
+          <span className="text-muted-foreground">Quem faz: </span>
+          {lane ? <strong>{lane.businessObject.name || "Função"}</strong> : <span className="text-destructive">coloque a atividade dentro de uma função</span>}
         </div>
       </div>
     );

@@ -260,14 +260,20 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Controle do fluxo (novas, no schema `bpm`):** `Usuario`, `Processo`, `ProcessoVersao`, `ProcedureCatalogo`, `Instancia`, `Tarefa`, `ExecucaoAutomacao`, `Evento`, `Comentario` e `Anexo`. Cada uma é criada na fase que a usa.
   - **Separadas da plataforma atual:** nada é compartilhado com as tabelas de controle dela (incluindo usuários), porque ela segue rodando os processos que ainda não migraram.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
-- **Funções de usuário (02/12/2026).** Na tela aparecem como **Função** (no código, `perfil`). Há três funções: **usuário comum**, **gerente de loja** e **admin**.
-  - Os admins definem a função na tela Usuários.
+- **Acesso de usuário (02/12/2026; chamado de "Acesso" desde 03/12, antes "Função").** No código, `perfil`. Há três acessos: **usuário comum**, **gerente de loja** e **admin**.
+  - Os admins definem o acesso na tela Usuários.
   - **Lojas do gerente por marca (02/12/2026):** o gerente recebe **marcas inteiras** (Shoulder, Haight, Oriba), e todas as lojas da marca entram, inclusive as que abrirem depois. Também recebe **lojas avulsas**, escolhidas por busca. Precisa ter pelo menos uma marca ou loja.
   - A lista de lojas com a marca vem da procedure `GER_LISTA_LOJAS`, simulada no protótipo.
   - Admin pelo grupo do AD continua valendo e só é tirado pelo AD.
   - A sessão traz `perfil` e `lojas`.
   - A tela tem filtro por perfil, e as mensagens somem sozinhas depois de alguns segundos.
+  - **Remover usuário (03/12/2026):** tira o acesso (o registro fica, `ativo = False`, para o histórico dos pedidos). A pessoa não entra mais (403 no login) e sai de todas as funções. Ninguém remove a si mesmo, o último admin não sai e admin pelo AD só sai pelo AD. Adicionar de novo devolve o acesso.
   - **Ainda a definir com o Juliano:** o que o gerente vê ou faz a mais. Por exemplo: acompanhar os pedidos das suas lojas, ou ser o responsável de etapas como "gerente da loja de quem pediu".
+- **Funções (03/12/2026).** Papéis que as pessoas exercem nos processos ("Gerência Comercial", "RH"), com nome e membros (`backend/app/infra/funcoes.py`).
+  - Criadas e editadas em Usuários › **Funções**; o construtor também cria uma na hora ("Criar nova função…"), que vai para o mesmo cadastro.
+  - No desenho, cada raia do BPMN é uma **função**: as atividades dela vão para os membros (`Responsavel.tipo = "funcao"`).
+  - Função em uso num processo (publicado ou rascunho) não pode ser apagada; a verificação ao publicar acusa função apagada ou sem ninguém.
+  - No MVP vira a tabela `bpm.Funcao` (+ membros).
 - **Workspace (01/12/2026).** O espaço do usuário se chama **Workspace**, e a tela Início foi retirada. A primeira aba é **Processos**, com a busca em linguagem natural e todos os processos que a pessoa pode abrir, agrupados por área. Depois vêm Minhas tarefas e Acompanhar.
 - **TIC.01 como processo de exemplo (01/12/2026).** Recriado a partir da tela da plataforma atual (`backend/app/infra/exemplos.py`), com pessoas e filiais fictícias e procedures simuladas `TIC01_*`. O campo **"Senha de Rede"** ficou de fora de propósito: o formulário não coleta senhas, porque elas ficariam gravadas nos dados do pedido e no histórico. **O TIC.01 não tem aprovação (confirmado em 02/12/2026):** enviou, a automação libera os acessos e o pedido termina. Aprovação só existe nos processos que precisam dela.
 - **CML.01 como segundo exemplo (02/12/2026).** Alteração de Vendedores nos Tickets, recriado a partir dos prints da plataforma atual:
@@ -283,9 +289,11 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Automações rodam **na hora**, sem fila nem worker no protótipo; a fila com retentativa entra no MVP.
   - Decisão dupla (outra aba ou outra pessoa) responde 409.
   - Só o solicitante, os responsáveis e os DEVs veem um pedido.
-- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com 4 abas: Começar, Etapas, Formulário e Publicar.
+- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, Etapas, Formulário, Publicar e **Versões**.
+  - **Versões (03/12/2026):** lista as versões publicadas, com quem publicou e quantos pedidos cada uma tem; mostra o desenho de qualquer uma e permite **restaurar** uma antiga como rascunho (só entra no ar ao publicar).
+  - **Apagar processo (03/12/2026):** só sem pedidos em andamento. Some do Workspace e do Construtor, mas os pedidos já feitos continuam consultáveis, e o código não pode ser reaproveitado.
   - **Etapas (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
-    - **A raia define quem faz:** cada raia tem um responsável (quem abriu o pedido, gerente da loja do pedido, pessoas escolhidas, grupo do AD ou procedure). As atividades dentro dela herdam esse responsável.
+    - **A raia é a função (na tela, "Função"):** define quem faz as atividades dentro dela. Opções: uma **função** cadastrada (ou criar nova), quem abriu o pedido, gerente da loja do pedido e, em "Avançado", grupo do AD ou procedure.
     - A definição guarda o XML (`bpmn`) e as `raias`; `bpmnParaDefinicao.ts` converte o desenho em `etapas` e `transicoes`, que é o que o motor executa.
     - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".

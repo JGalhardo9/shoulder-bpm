@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Processo, type UsuarioAdmin } from "../api";
+import { Trash2 } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
 import ModeladorBpmn from "../construtor/ModeladorBpmn";
+import Versoes from "../construtor/Versoes";
+import { Confirmacao } from "@/components/Confirmacao";
+import { toast } from "@/components/ui/avisos";
 
-type Aba = "comecar" | "etapas" | "formulario" | "publicar";
+type Aba = "comecar" | "etapas" | "formulario" | "publicar" | "versoes";
 const ABAS: { id: Aba; titulo: string }[] = [
   { id: "comecar", titulo: "1. Começar" },
   { id: "etapas", titulo: "2. Etapas" },
   { id: "formulario", titulo: "3. Formulário" },
   { id: "publicar", titulo: "4. Publicar" },
+  { id: "versoes", titulo: "Versões" },
 ];
 
 export default function ConstrutorEditor() {
@@ -19,6 +24,10 @@ export default function ConstrutorEditor() {
   const [versaoPublicada, setVersaoPublicada] = useState<number | null>(null);
   const [catalogo, setCatalogo] = useState<ProcedureCatalogo[]>([]);
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
+  const [funcoes, setFuncoes] = useState<Funcao[]>([]);
+  const [recarga, setRecarga] = useState(0); // muda quando o rascunho é trocado por inteiro
+  const [apagando, setApagando] = useState(false);
+  const navegar = useNavigate();
   const [aba, setAba] = useState<Aba>("etapas");
   const [salvo, setSalvo] = useState<"salvo" | "salvando" | "erro">("salvo");
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -36,7 +45,11 @@ export default function ConstrutorEditor() {
   }, [codigo]);
   useEffect(() => {
     api.usuarios().then(setUsuarios).catch(() => undefined);
+    api.funcoes().then(setFuncoes).catch(() => undefined);
   }, []);
+  const recarregarFuncoes = () => {
+    api.funcoes().then(setFuncoes).catch(() => undefined);
+  };
 
   // salvamento automático do rascunho (espera a pessoa parar de mexer)
   const mudar = (p: Processo) => {
@@ -89,6 +102,25 @@ export default function ConstrutorEditor() {
     }
   };
 
+  const recarregarRascunho = async () => {
+    const r = await api.rascunho(processo.codigo);
+    setProcesso(r.processo);
+    setProblemas(r.problemas);
+    setRecarga((n) => n + 1);
+    setAba("etapas");
+  };
+
+  const apagar = async () => {
+    try {
+      await api.apagarProcesso(processo.codigo);
+      toast.success(`Processo ${processo.codigo} apagado.`);
+      navegar("/admin/construtor");
+    } catch (e) {
+      toast.error((e as Error).message);
+      setApagando(false);
+    }
+  };
+
   const porAba = (onde: string) => problemas.filter((p) => p.onde === onde).length;
 
   return (
@@ -108,6 +140,10 @@ export default function ConstrutorEditor() {
             <span className={`legenda salvo-${salvo}`} role="status">
               {salvo === "salvando" ? "Salvando…" : salvo === "erro" ? "Erro ao salvar" : "Rascunho salvo"}
             </span>
+            <button type="button" onClick={() => setApagando(true)}
+              className="mt-1 inline-flex items-center gap-1.5 self-end rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
+              <Trash2 className="size-3.5" /> Apagar processo
+            </button>
           </div>
         </div>
         <div className="abas" role="tablist">
@@ -156,8 +192,21 @@ export default function ConstrutorEditor() {
       )}
 
       {aba === "etapas" && (
-        <ModeladorBpmn processo={processo} catalogo={catalogo} usuarios={usuarios} idsComProblema={idsComProblema} aoMudar={mudar} />
+        <ModeladorBpmn key={recarga} processo={processo} catalogo={catalogo} usuarios={usuarios} funcoes={funcoes} aoMudarFuncoes={recarregarFuncoes} idsComProblema={idsComProblema} aoMudar={mudar} />
       )}
+
+      {aba === "versoes" && (
+        <Versoes codigo={processo.codigo} temAlteracoes aoRestaurar={() => void recarregarRascunho()} />
+      )}
+
+      <Confirmacao
+        aberto={apagando}
+        titulo={`Apagar o processo ${processo.codigo}?`}
+        texto="Ele some do Workspace e do Construtor, e ninguém consegue abrir pedidos novos. Os pedidos já feitos continuam no histórico de quem participou. Só dá para apagar quando não há pedidos em andamento."
+        botao="Apagar processo"
+        aoConfirmar={() => void apagar()}
+        aoFechar={() => setApagando(false)}
+      />
 
       {aba === "formulario" && (
         <EditorFormulario processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} aoMudar={mudar} />

@@ -117,9 +117,11 @@ class Motor:
         novo_id_tarefa: Callable[[], int],
         feriados: frozenset[date] = frozenset(),
         membros_do_grupo: Callable[[str], tuple[str, ...]] = lambda _g: (),
+        membros_da_funcao: Callable[[str], tuple[str, ...]] = lambda _f: (),
         gerentes_da_loja: Callable[[str], tuple[str, ...]] = lambda _l: (),
     ) -> None:
         self._membros = membros_do_grupo
+        self._membros_funcao = membros_da_funcao
         self._gerentes = gerentes_da_loja
         self._executor = executor
         self._agora = relogio
@@ -216,6 +218,8 @@ class Motor:
             params = {p: self._valor(c, inst) for p, c in resp.parametros.items()}
             linhas = self._executor.executar(resp.procedure, params)
             logins = tuple(str(linha["login"]) for linha in linhas)
+        elif resp and tipo == TipoResponsavel.FUNCAO and resp.funcao:
+            logins = self._membros_funcao(resp.funcao)
         elif resp and tipo == TipoResponsavel.GRUPO and resp.grupo:
             logins = self._membros(resp.grupo)
         elif resp and tipo == TipoResponsavel.SOLICITANTE:

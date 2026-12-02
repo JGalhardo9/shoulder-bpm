@@ -32,10 +32,15 @@ class Problema:
     mensagem: str
 
 
-def verificar(p: Processo, catalogo: Mapping[str, ProcedureInfo]) -> list[Problema]:
+def verificar(
+    p: Processo,
+    catalogo: Mapping[str, ProcedureInfo],
+    funcoes: Mapping[str, int] | None = None,
+) -> list[Problema]:
+    """`funcoes`: id -> quantidade de membros (None = não conferir as funções)."""
     problemas: list[Problema] = []
     campos = _verificar_formulario(p, catalogo, problemas)
-    _verificar_etapas(p, catalogo, campos, problemas)
+    _verificar_etapas(p, catalogo, campos, problemas, funcoes)
     return problemas
 
 
@@ -129,6 +134,7 @@ def _verificar_etapas(
     catalogo: Mapping[str, ProcedureInfo],
     campos: set[str],
     problemas: list[Problema],
+    funcoes: Mapping[str, int] | None = None,
 ) -> None:
     def erro(etapa: str | None, msg: str) -> None:
         problemas.append(Problema("etapas", etapa, msg))
@@ -155,7 +161,7 @@ def _verificar_etapas(
             if r is None or tipo is None:
                 erro(
                     e.id,
-                    f"A etapa {nome} não tem responsável: coloque-a numa raia com responsável.",
+                    f"A etapa {nome} não tem responsável: coloque-a numa função.",
                 )
             elif tipo == TipoResponsavel.PROCEDURE:
                 if not r.procedure:
@@ -171,6 +177,13 @@ def _verificar_etapas(
                         origens_validas,
                         erro,
                     )
+            elif tipo == TipoResponsavel.FUNCAO:
+                if not r.funcao:
+                    erro(e.id, f"A etapa {nome} está numa função sem nada escolhido.")
+                elif funcoes is not None and r.funcao not in funcoes:
+                    erro(e.id, f"A etapa {nome} usa uma função que foi apagada.")
+                elif funcoes is not None and not funcoes[r.funcao]:
+                    erro(e.id, f"A função “{r.descricao}” não tem ninguém: adicione pessoas.")
             elif tipo == TipoResponsavel.GRUPO and not (r.grupo or "").strip():
                 erro(e.id, f"A etapa {nome} não diz qual grupo do AD é o responsável.")
             elif tipo == TipoResponsavel.USUARIOS and not r.usuarios:

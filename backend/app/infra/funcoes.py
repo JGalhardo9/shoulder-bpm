@@ -1,0 +1,97 @@
+"""Funções: papéis que as pessoas exercem nos processos ("Gerência Comercial", "RH").
+
+Uma função é criada na tela Usuários (ou direto no construtor) e tem membros. No desenho do
+processo, cada raia é uma função; as atividades da raia vão para os membros dela.
+"""
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+
+def agora() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass
+class Funcao:
+    id: str
+    nome: str
+    membros: tuple[str, ...] = ()  # logins
+    criada_por: str | None = None
+    criada_em: datetime = field(default_factory=agora)
+
+
+class RegraFuncaoViolada(Exception):
+    """Operação recusada (mensagem pronta para a tela)."""
+
+
+class FuncaoNaoEncontrada(Exception):
+    pass
+
+
+def _slug(nome: str) -> str:
+    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "_", sem_acento).strip("_")[:50]
+    return s if s and s[0].isalpha() else f"f_{s}"
+
+
+def _nome_limpo(nome: str) -> str:
+    nome = " ".join(nome.split())
+    if not 2 <= len(nome) <= 60:
+        raise RegraFuncaoViolada("O nome da função precisa ter de 2 a 60 letras.")
+    return nome
+
+
+class RepositorioFuncoesMemoria:
+    """Protótipo: funções na memória da API."""
+
+    def __init__(self, iniciais: list[Funcao] | None = None) -> None:
+        self._funcoes: dict[str, Funcao] = {f.id: f for f in iniciais or []}
+
+    def listar(self) -> list[Funcao]:
+        return sorted(self._funcoes.values(), key=lambda f: f.nome.lower())
+
+    def obter(self, funcao_id: str) -> Funcao | None:
+        return self._funcoes.get(funcao_id)
+
+    def membros(self, funcao_id: str) -> tuple[str, ...]:
+        f = self._funcoes.get(funcao_id)
+        return f.membros if f else ()
+
+    def _nome_livre(self, nome: str, exceto: str | None = None) -> None:
+        if any(f.nome.lower() == nome.lower() and f.id != exceto for f in self._funcoes.values()):
+            raise RegraFuncaoViolada(f"Já existe a função “{nome}”.")
+
+    def criar(self, nome: str, membros: tuple[str, ...], por: str) -> Funcao:
+        nome = _nome_limpo(nome)
+        self._nome_livre(nome)
+        base = _slug(nome)
+        fid = base
+        for n in range(2, 1000):
+            if fid not in self._funcoes:
+                break
+            fid = f"{base}_{n}"
+        f = Funcao(id=fid, nome=nome, membros=tuple(sorted(set(membros))), criada_por=por)
+        self._funcoes[fid] = f
+        return f
+
+    def atualizar(self, funcao_id: str, nome: str, membros: tuple[str, ...]) -> Funcao:
+        f = self._funcoes.get(funcao_id)
+        if f is None:
+            raise FuncaoNaoEncontrada
+        nome = _nome_limpo(nome)
+        self._nome_livre(nome, exceto=funcao_id)
+        f.nome = nome
+        f.membros = tuple(sorted(set(membros)))
+        return f
+
+    def remover(self, funcao_id: str) -> None:
+        if self._funcoes.pop(funcao_id, None) is None:
+            raise FuncaoNaoEncontrada
+
+    def tirar_pessoa(self, login: str) -> None:
+        """Quem perde o acesso sai de todas as funções."""
+        for f in self._funcoes.values():
+            f.membros = tuple(m for m in f.membros if m != login)

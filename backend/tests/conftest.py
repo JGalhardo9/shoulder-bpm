@@ -3,8 +3,11 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api import deps
 from app.api.deps import get_repositorio_usuarios
 from app.config import Ambiente, Settings, get_settings
+from app.infra.exemplos import funcoes_exemplo
+from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
 from app.main import create_app
 
@@ -15,6 +18,7 @@ def repo() -> RepositorioUsuariosMemoria:
 
 
 def _cliente(settings: Settings, repo: RepositorioUsuariosMemoria) -> Iterator[TestClient]:
+    deps._repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())  # cada teste do zero
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_repositorio_usuarios] = lambda: repo

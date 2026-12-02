@@ -17,6 +17,16 @@ async function requisicao<T>(caminho: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+/** Requisição sem resposta (204), com a mesma tradução de erros. */
+async function semCorpo(caminho: string, method: string): Promise<void> {
+  const r = await fetch(caminho, { method, credentials: "same-origin" });
+  if (r.status === 401) throw new NaoAutenticado();
+  if (!r.ok) {
+    const corpo = await r.json().catch(() => ({}));
+    throw new Error(typeof corpo.detail === "string" ? corpo.detail : `Erro ${r.status}`);
+  }
+}
+
 export interface Usuario {
   id: number;
   login: string;
@@ -52,6 +62,7 @@ export interface UsuarioAdmin {
   marcas: string[];
   lojas: string[];
   total_lojas: number;
+  funcoes: string[];
   cadastrado_por: string | null;
   criado_em: string;
   ultimo_login_em: string | null;
@@ -63,10 +74,27 @@ export interface EventoUsuario {
   em: string;
   por: string;
   alvo: string;
-  acao: "cadastrou" | "mudou_perfil";
+  acao: "cadastrou" | "mudou_perfil" | "removeu";
   perfil: Perfil;
   marcas: string[];
   lojas: string[];
+}
+
+export interface Funcao {
+  id: string;
+  nome: string;
+  membros: string[];
+  criada_por: string | null;
+  criada_em: string;
+}
+
+export interface VersaoProcesso {
+  versao: number;
+  publicada_em: string | null;
+  publicada_por: string | null;
+  atual: boolean;
+  pedidos: number;
+  pedidos_em_andamento: number;
 }
 
 export interface Loja {
@@ -129,7 +157,7 @@ export interface Etapa {
   posicao: { x: number; y: number } | null;
 }
 
-export type TipoResponsavel = "solicitante" | "gerente_loja" | "usuarios" | "procedure" | "grupo";
+export type TipoResponsavel = "funcao" | "solicitante" | "gerente_loja" | "usuarios" | "procedure" | "grupo";
 
 export interface Responsavel {
   descricao: string;
@@ -139,6 +167,7 @@ export interface Responsavel {
   grupo?: string | null;
   usuarios?: string[];
   campoLoja?: string | null;
+  funcao?: string | null;
 }
 
 export interface Raia {
@@ -342,4 +371,25 @@ export const api = {
       body: JSON.stringify({ perfil, marcas, lojas }),
     }),
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
+  removerUsuario: (id: number) => semCorpo(`/api/admin/usuarios/${id}`, "DELETE"),
+  funcoes: () => requisicao<Funcao[]>("/api/admin/funcoes"),
+  criarFuncao: (nome: string, membros: string[]) =>
+    requisicao<Funcao>("/api/admin/funcoes", { method: "POST", body: JSON.stringify({ nome, membros }) }),
+  alterarFuncao: (id: string, nome: string, membros: string[]) =>
+    requisicao<Funcao>(`/api/admin/funcoes/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ nome, membros }),
+    }),
+  apagarFuncao: (id: string) => semCorpo(`/api/admin/funcoes/${encodeURIComponent(id)}`, "DELETE"),
+  versoes: (codigo: string) =>
+    requisicao<VersaoProcesso[]>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes`),
+  versao: (codigo: string, versao: number) =>
+    requisicao<Processo>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes/${versao}`),
+  restaurarVersao: (codigo: string, versao: number) =>
+    requisicao<RascunhoConstrutor>(
+      `/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes/${versao}/restaurar`,
+      { method: "POST" },
+    ),
+  apagarProcesso: (codigo: string) =>
+    semCorpo(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}`, "DELETE"),
 };

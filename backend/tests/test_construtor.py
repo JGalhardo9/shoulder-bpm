@@ -204,3 +204,77 @@ def test_responsavel_sem_configuracao_aparece_na_verificacao(c: TestClient) -> N
     aprov["responsavel"] = {"descricao": "Gerente da loja", "tipo": "gerente_loja"}
     msgs = [x["mensagem"] for x in c.put(f"{URL}/CML.01/rascunho", json=p).json()["problemas"]]
     assert any("campo está a loja" in m for m in msgs)
+
+
+# ---------- versões antigas e apagar processo ----------
+
+
+def test_versoes_antigas_e_restaurar(c: TestClient) -> None:
+    entrar(c, "ana.ribeiro")
+    enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "admin")
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    p["nome"] = "Troca de vendedora"
+    c.put(f"{URL}/CML.01/rascunho", json=p)
+    c.post(f"{URL}/CML.01/publicar")
+
+    versoes = c.get(f"{URL}/CML.01/versoes").json()
+    assert [(v["versao"], v["atual"]) for v in versoes] == [(2, True), (1, False)]
+    assert versoes[0]["publicada_por"] == "admin"
+    assert (versoes[1]["pedidos"], versoes[1]["pedidos_em_andamento"]) == (1, 1)
+
+    antiga = c.get(f"{URL}/CML.01/versoes/1").json()
+    assert antiga["nome"] == "Alteração de Vendedores nos Tickets" and antiga["bpmn"]
+    assert c.get(f"{URL}/CML.01/versoes/9").status_code == 404
+
+    r = c.post(f"{URL}/CML.01/versoes/1/restaurar").json()
+    assert (r["processo"]["nome"], r["processo"]["versao"]) == (
+        "Alteração de Vendedores nos Tickets",
+        3,
+    )
+    assert r["versao_publicada"] == 2  # a v2 segue no ar até publicar
+
+
+def test_apagar_processo(c: TestClient) -> None:
+    entrar(c, "ana.ribeiro")
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "admin")
+    r = c.delete(f"{URL}/CML.01")
+    assert r.status_code == 409 and "andamento" in r.json()["detail"]
+
+    entrar(c, "bruno.costa")
+    t = c.get(f"/api/pedidos/{protocolo}").json()["minha_tarefa"]
+    c.post(f"/api/tarefas/{t['id']}/decisao", json={"decisao": "aprovado", "versao": t["versao"]})
+
+    entrar(c, "admin")
+    assert c.delete(f"{URL}/CML.01").status_code == 204
+    assert "CML.01" not in {x["codigo"] for x in c.get(URL).json()}
+    assert "CML.01" not in {x["codigo"] for x in c.get("/api/processos").json()}
+    assert c.get("/api/processos/CML.01").status_code == 404
+    # o pedido já feito continua consultável, e o código não é reaproveitado
+    entrar(c, "ana.ribeiro")
+    assert c.get(f"/api/pedidos/{protocolo}").json()["status"] == "concluida"
+    entrar(c, "admin")
+    novo = {"codigo": "CML.01", "nome": "Outro processo", "area": "Comercial"}
+    assert c.post(URL, json=novo).status_code == 409
+
+
+def test_responsavel_por_funcao(c: TestClient) -> None:
+    entrar(c, "admin")
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    aprov = next(e for e in p["etapas"] if e["id"] == "aprovacao_gerencia")
+    aprov["responsavel"] = {"descricao": "Sumiu", "tipo": "funcao", "funcao": "nao_existe"}
+    assert any("apagada" in m for m in _mensagens(c.put(f"{URL}/CML.01/rascunho", json=p).json()))
+
+    c.post("/api/admin/funcoes", json={"nome": "Sem gente"})
+    aprov["responsavel"] = {"descricao": "Sem gente", "tipo": "funcao", "funcao": "sem_gente"}
+    assert any("ninguém" in m for m in _mensagens(c.put(f"{URL}/CML.01/rascunho", json=p).json()))
+
+    # a função RH (Carla) passa a aprovar
+    aprov["responsavel"] = {"descricao": "RH", "tipo": "funcao", "funcao": "rh"}
+    assert c.put(f"{URL}/CML.01/rascunho", json=p).json()["problemas"] == []
+    c.post(f"{URL}/CML.01/publicar")
+    entrar(c, "ana.ribeiro")
+    enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "carla.souza")
+    assert len(c.get("/api/tarefas/minhas").json()) == 1

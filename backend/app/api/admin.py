@@ -10,9 +10,11 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 
-from app.api.deps import RepoUsuariosDep, SettingsDep, UsuarioLogado, usuario_dev
-from app.api.processos import CatalogoDep
+from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, SettingsDep, UsuarioLogado, usuario_dev
+from app.api.processos import CatalogoDep, RepoDep
 from app.catalogo.simulado import CatalogoSimulado
+from app.construtor.definicao import Processo
+from app.infra.funcoes import Funcao, FuncaoNaoEncontrada, RegraFuncaoViolada
 from app.infra.usuarios import RegistroUsuario, RegraUsuarioViolada, UsuarioNaoEncontrado
 
 router = APIRouter(prefix="/api/admin", tags=["administração"], dependencies=[Depends(usuario_dev)])
@@ -30,7 +32,7 @@ AREAS = [
     AreaAdmin(
         id="usuarios",
         titulo="Usuários",
-        descricao="Quem é admin, gerente de loja ou usuário comum.",
+        descricao="Quem usa o sistema, o acesso de cada um e as funções.",
         fase=1,
         disponivel=True,
     ),
@@ -80,6 +82,7 @@ class UsuarioAdmin(BaseModel):
     marcas: list[str]  # marcas inteiras
     lojas: list[str]  # lojas avulsas
     total_lojas: int  # lojas que o gerente cobre (marcas + avulsas)
+    funcoes: list[str] = []  # ids das funções de que a pessoa faz parte
     cadastrado_por: str | None
     criado_em: datetime
     ultimo_login_em: datetime | None
@@ -166,9 +169,15 @@ def lojas(catalogo: CatalogoDep) -> list[Loja]:
 
 @router.get("/usuarios")
 def listar_usuarios(
-    repo: RepoUsuariosDep, settings: SettingsDep, catalogo: CatalogoDep
+    repo: RepoUsuariosDep, settings: SettingsDep, catalogo: CatalogoDep, funcoes: RepoFuncoesDep
 ) -> list[UsuarioAdmin]:
-    return [_saida(r, settings.grupo_dev, catalogo) for r in repo.listar()]
+    todas = funcoes.listar()
+    return [
+        _saida(r, settings.grupo_dev, catalogo).model_copy(
+            update={"funcoes": [f.id for f in todas if r.login in f.membros]}
+        )
+        for r in repo.listar()
+    ]
 
 
 @router.post("/usuarios", status_code=status.HTTP_201_CREATED)
@@ -208,6 +217,23 @@ def mudar_perfil(
     return _saida(r, settings.grupo_dev, catalogo)
 
 
+@router.delete("/usuarios/{usuario_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remover_usuario(
+    usuario_id: int,
+    eu: DevDep,
+    repo: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
+    settings: SettingsDep,
+) -> None:
+    try:
+        r = repo.remover(usuario_id, por=eu.login, grupo_dev=settings.grupo_dev)
+    except UsuarioNaoEncontrado as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado") from erro
+    except RegraUsuarioViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    funcoes.tirar_pessoa(r.login)
+
+
 @router.get("/usuarios/historico")
 def historico_usuarios(repo: RepoUsuariosDep) -> list[EventoUsuarioSaida]:
     return [
@@ -222,3 +248,91 @@ def historico_usuarios(repo: RepoUsuariosDep) -> list[EventoUsuarioSaida]:
         )
         for e in repo.historico()
     ]
+
+
+# ---------- Funções ----------
+
+
+class FuncaoSaida(BaseModel):
+    id: str
+    nome: str
+    membros: list[str]
+    criada_por: str | None
+    criada_em: datetime
+
+
+class FuncaoEntrada(BaseModel):
+    nome: str
+    membros: list[str] = []
+
+
+def _funcao(f: Funcao) -> FuncaoSaida:
+    return FuncaoSaida(
+        id=f.id,
+        nome=f.nome,
+        membros=list(f.membros),
+        criada_por=f.criada_por,
+        criada_em=f.criada_em,
+    )
+
+
+def _membros_validos(membros: list[str], usuarios: RepoUsuariosDep) -> tuple[str, ...]:
+    logins = {u.login for u in usuarios.listar()}
+    if set(membros) - logins:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Pessoa não cadastrada.")
+    return tuple(membros)
+
+
+@router.get("/funcoes")
+def listar_funcoes(funcoes: RepoFuncoesDep) -> list[FuncaoSaida]:
+    return [_funcao(f) for f in funcoes.listar()]
+
+
+@router.post("/funcoes", status_code=status.HTTP_201_CREATED)
+def criar_funcao(
+    dados: FuncaoEntrada, eu: DevDep, funcoes: RepoFuncoesDep, usuarios: RepoUsuariosDep
+) -> FuncaoSaida:
+    try:
+        f = funcoes.criar(dados.nome, _membros_validos(dados.membros, usuarios), por=eu.login)
+    except RegraFuncaoViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    return _funcao(f)
+
+
+@router.put("/funcoes/{funcao_id}")
+def alterar_funcao(
+    funcao_id: str, dados: FuncaoEntrada, funcoes: RepoFuncoesDep, usuarios: RepoUsuariosDep
+) -> FuncaoSaida:
+    try:
+        f = funcoes.atualizar(funcao_id, dados.nome, _membros_validos(dados.membros, usuarios))
+    except FuncaoNaoEncontrada as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Função não encontrada") from erro
+    except RegraFuncaoViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    return _funcao(f)
+
+
+def _usa_funcao(p: Processo, funcao_id: str) -> bool:
+    resps = [e.responsavel for e in p.etapas] + [r.responsavel for r in p.raias]
+    return any(r is not None and r.funcao == funcao_id for r in resps)
+
+
+@router.delete("/funcoes/{funcao_id}", status_code=status.HTTP_204_NO_CONTENT)
+def apagar_funcao(funcao_id: str, funcoes: RepoFuncoesDep, processos: RepoDep) -> None:
+    usada_em = sorted(
+        codigo
+        for codigo in processos.codigos()
+        if any(
+            p is not None and _usa_funcao(p, funcao_id)
+            for p in (processos.obter(codigo), processos.rascunho(codigo))
+        )
+    )
+    if usada_em:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Esta função está em uso no(s) processo(s) " + ", ".join(usada_em) + ".",
+        )
+    try:
+        funcoes.remover(funcao_id)
+    except FuncaoNaoEncontrada as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Função não encontrada") from erro

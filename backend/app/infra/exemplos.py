@@ -3,6 +3,7 @@
 from typing import Any
 
 from app.construtor.definicao import Processo
+from app.infra.funcoes import Funcao
 from app.infra.usuarios import RegistroUsuario
 
 
@@ -17,6 +18,14 @@ def usuarios_exemplo() -> list[RegistroUsuario]:
     return [
         RegistroUsuario(id=i, login=login, nome=nome, email=f"{login}@{dominio}")
         for i, (login, nome) in enumerate(pessoas, start=1)
+    ]
+
+
+def funcoes_exemplo() -> list[Funcao]:
+    return [
+        Funcao(id="gerencia_comercial", nome="Gerência Comercial", membros=("bruno.costa",)),
+        Funcao(id="rh", nome="RH", membros=("carla.souza",)),
+        Funcao(id="compras", nome="Compras", membros=("diego.lima",)),
     ]
 
 
@@ -444,11 +453,7 @@ CML01: dict[str, Any] = {
             "id": "aprovacao_gerencia",
             "tipo": "aprovacao",
             "titulo": "Aprovação Gerência Comercial",
-            "responsavel": {
-                "descricao": "Gerência Comercial",
-                "procedure": "CML01_GERENCIA_COMERCIAL",
-                "parametros": {"@filial": "filial"},
-            },
+            "responsavel": {"descricao": "Gerência Comercial", "funcao": "gerencia_comercial"},
             "prazoDiasUteis": 2,
         },
         {

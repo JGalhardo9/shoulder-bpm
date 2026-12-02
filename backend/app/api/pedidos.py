@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
 from app.api.processos import CatalogoDep, RepoDep, agora_local, criar_motor, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo, TipoEtapa
@@ -326,6 +326,7 @@ def decidir(
     repo: RepoDep,
     catalogo: CatalogoDep,
     usuarios: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
 ) -> Pedido:
     achado = repo.tarefa(tarefa_id)
     if achado is None or usuario.login not in achado[0].responsaveis:
@@ -333,7 +334,7 @@ def decidir(
     _t, inst = achado
     p = _versao_do_pedido(repo, inst)
     try:
-        criar_motor(repo, catalogo, usuarios).decidir(
+        criar_motor(repo, catalogo, usuarios, funcoes).decidir(
             p, inst, tarefa_id, dados.decisao, dados.observacao, usuario.login, dados.versao
         )
     except TarefaJaConcluida as erro:
