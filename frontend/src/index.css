@@ -1,0 +1,102 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Tema Shoulder para Tailwind + componentes (padrão shadcn/ui).
+ * Cores do brandbook: White Swan #EEE6D9, Taffy #C49863, Avocado #564F19, preto.
+ * Fontes: Shoulder Serif (títulos) e Shoulder Sans (textos), com Kaisei Decol e Raleway
+ * como alternativas oficiais quando os arquivos da marca não estão presentes.
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: #f8f5f0;
+  --foreground: #1a1a1a;
+  --card: #ffffff;
+  --card-foreground: #1a1a1a;
+  --popover: #ffffff;
+  --popover-foreground: #1a1a1a;
+  --primary: #c49863;
+  --primary-foreground: #000000;
+  --secondary: #f3eadf;
+  --secondary-foreground: #1a1a1a;
+  --muted: #efe8dd;
+  --muted-foreground: #5f5a52;
+  --accent: #f3eadf;
+  --accent-foreground: #1a1a1a;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #e4dacb;
+  --input: #e4dacb;
+  --ring: #564f19;
+  --avocado: #564f19;
+  --avocado-foreground: #ffffff;
+  --taffy-escuro: #a97f4c;
+  --white-swan: #eee6d9;
+  --sucesso: #3f6b2a;
+  --aviso: #8a5a14;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-avocado: var(--avocado);
+  --color-avocado-foreground: var(--avocado-foreground);
+  --color-taffy-escuro: var(--taffy-escuro);
+  --color-white-swan: var(--white-swan);
+  --color-sucesso: var(--sucesso);
+  --color-aviso: var(--aviso);
+
+  --font-sans: "Shoulder Sans", Raleway, system-ui, sans-serif;
+  --font-serif: "Shoulder Serif", "Kaisei Decol", Georgia, serif;
+
+  --raio-marca: 14px;
+}
+
+/* Forma da marca: retângulo com só o canto inferior direito arredondado */
+@utility rounded-marca {
+  border-radius: 0 0 var(--raio-marca) 0;
+}
+@utility rounded-marca-sm {
+  border-radius: 0 0 8px 0;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1, h2, h3 {
+    @apply font-serif font-normal tracking-tight;
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

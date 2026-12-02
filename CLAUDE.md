@@ -292,6 +292,19 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Minhas tarefas:** atrasadas primeiro, com o contador no menu.
   - **Página do pedido:** etapas, histórico com comentários, dados lidos e o painel de decisão quando a etapa está com a pessoa.
   - **Acompanhar:** os pedidos da pessoa com barra de progresso.
+- **Frontend profissional (02/12/2026).** A pilha visual passa a ser:
+  - **Tailwind CSS v4** e **componentes no padrão shadcn/ui sobre Radix UI**, escritos à mão em `frontend/src/components/ui/`, porque o instalador do shadcn trava pedindo respostas no terminal;
+  - **Motion** para as animações, **Lucide** para os ícones, **cmdk** para a busca e **sonner** para os avisos.
+  - **Tema:** fica em `src/index.css`, com as variáveis do shadcn apontando para as cores da marca. A forma da marca é a classe `rounded-marca` (só o canto inferior direito). Não criar variável `--radius-*` no tema: o Tailwind gera uma classe `rounded-*` de mesmo nome que arredonda todos os cantos.
+  - **Layout novo:**
+    - menu lateral com ícones, que recolhe e guarda a escolha no navegador;
+    - destaque do item ativo animado;
+    - menu do usuário com as iniciais;
+    - busca rápida com **Ctrl+K**;
+    - transição entre telas;
+    - barra de navegação embaixo no celular.
+  - **Efeitos ao passar o mouse** em cartões, linhas, botões e campos. Pedido do Juliano: usar bastante.
+  - **Migração aos poucos:** as telas passam do CSS antigo (`styles.css` + `hover.css`) para os componentes novos uma por vez. **Usuários** é a primeira migrada; as outras seguem.
 - **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
   - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
   - Fontes: Shoulder Serif nos títulos e Shoulder Sans nos textos.

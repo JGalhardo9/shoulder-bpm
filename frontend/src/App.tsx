@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { api, NaoAutenticado, type Usuario } from "./api";
 import Layout from "./components/Layout";
+import { Avisos } from "./components/ui/avisos";
 import EmConstrucao from "./pages/EmConstrucao";
 import Acompanhar from "./pages/Acompanhar";
 import Admin from "./pages/Admin";
@@ -45,6 +46,8 @@ export default function App() {
   if (!usuario) return <Login erroInicial={erro} aoEntrar={setUsuario} />;
 
   return (
+    <>
+    <Avisos />
     <Routes>
       <Route element={<Layout usuario={usuario} aoSair={sair} />}>
         <Route index element={<Navigate to="/processos" replace />} />
@@ -72,5 +75,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   );
 }
