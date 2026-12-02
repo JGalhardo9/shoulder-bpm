@@ -106,7 +106,7 @@ def test_tic01_conclui_sozinho(c: TestClient) -> None:
     dados = {cp["rotulo"]: cp["valor"] for passo in pedido["dados"] for cp in passo["campos"]}
     assert dados["Requisição - Nome"] == "ana.ribeiro"  # não aceitou o valor enviado
     assert dados["Funcionário Cargo"] == "GERENTE LOJA"  # veio da lista
-    assert dados["Filial Origem"] == "LOJA CENTRO"  # rótulo, não o código
+    assert dados["Filial Origem"] == "SHOULDER CENTRO"  # rótulo, não o código
     assert c.get("/api/tarefas/minhas").json() == []
 
 

@@ -486,6 +486,18 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .editar-lojas { display: flex; flex-direction: column; gap: 8px; }
 .lojas-usuario { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .chip { font-size: 12px; background: var(--taffy-20); padding: 3px 8px; border-bottom-right-radius: 8px; }
+.chip { display: inline-flex; gap: 6px; align-items: center; }
+.chip button { background: none; border: none; cursor: pointer; font-size: 11px; padding: 0; color: var(--texto-3); }
+.chip-marca { background: var(--avocado); color: #fff; font-weight: 600; }
+.cobertura { display: flex; flex-direction: column; gap: 10px; }
+.lojas-avulsas { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+.resultado-busca { list-style: none; margin: 0; padding: 0; border: 1px solid var(--borda); background: #fff; }
+.resultado-busca button {
+  width: 100%; text-align: left; background: none; border: none; padding: 8px 12px; font: inherit;
+  font-size: 14px; cursor: pointer;
+}
+.resultado-busca button:hover, .resultado-busca button:focus { background: var(--taffy-20); }
+.celula-lojas { min-width: 260px; }
 .aviso-flutuante {
   position: fixed; right: 24px; bottom: 24px; z-index: 20; max-width: 420px; display: flex; gap: 12px;
   align-items: flex-start; box-shadow: 0 6px 24px rgba(0,0,0,.12);

@@ -38,7 +38,8 @@ class RegistroUsuario:
     nome: str
     email: str | None
     perfil: str = Perfil.USUARIO  # definido na tela Usuários (admin também vem do AD)
-    lojas: tuple[str, ...] = ()  # só para gerente: códigos das filiais
+    marcas: tuple[str, ...] = ()  # só para gerente: marcas inteiras (todas as lojas delas)
+    lojas: tuple[str, ...] = ()  # só para gerente: lojas avulsas, além das marcas
     grupos: tuple[str, ...] = ()
     criado_em: datetime = field(default_factory=agora)
     cadastrado_por: str | None = None  # None = entrou sozinho pelo login
@@ -58,6 +59,7 @@ class EventoUsuario:
     alvo: str
     acao: str  # "cadastrou" ou "mudou_perfil"
     perfil: str
+    marcas: tuple[str, ...] = ()
     lojas: tuple[str, ...] = ()
 
 
@@ -77,24 +79,32 @@ class RepositorioUsuarios(Protocol):
     def listar(self) -> list[RegistroUsuario]: ...
 
     def cadastrar(
-        self, email: str, perfil: str, lojas: tuple[str, ...], por: str
+        self, email: str, perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario: ...
 
     def definir_perfil(
-        self, usuario_id: int, perfil: str, lojas: tuple[str, ...], por: str, grupo_dev: str
+        self,
+        usuario_id: int,
+        perfil: str,
+        marcas: tuple[str, ...],
+        lojas: tuple[str, ...],
+        por: str,
+        grupo_dev: str,
     ) -> RegistroUsuario: ...
 
     def historico(self) -> list[EventoUsuario]: ...
 
 
-def _conferir_perfil(perfil: str, lojas: tuple[str, ...]) -> tuple[str, ...]:
+def _conferir_perfil(
+    perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     if perfil not in set(Perfil):
         raise RegraUsuarioViolada("Função inválida.")
     if perfil == Perfil.GERENTE:
-        if not lojas:
-            raise RegraUsuarioViolada("Escolha pelo menos uma loja para o gerente.")
-        return tuple(sorted(set(lojas)))
-    return ()  # só gerente tem lojas
+        if not marcas and not lojas:
+            raise RegraUsuarioViolada("Escolha pelo menos uma marca ou loja para o gerente.")
+        return tuple(sorted(set(marcas))), tuple(sorted(set(lojas)))
+    return (), ()  # só gerente tem marcas e lojas
 
 
 class RepositorioUsuariosMemoria:
@@ -134,33 +144,40 @@ class RepositorioUsuariosMemoria:
         return sorted(self._usuarios.values(), key=lambda r: r.nome.lower())
 
     def cadastrar(
-        self, email: str, perfil: str, lojas: tuple[str, ...], por: str
+        self, email: str, perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario:
         email = email.strip().lower()
         if self._buscar(email, email):
             raise RegraUsuarioViolada(f"{email} já está cadastrado.")
-        lojas = _conferir_perfil(perfil, lojas)
+        marcas, lojas = _conferir_perfil(perfil, marcas, lojas)
         r = RegistroUsuario(
             id=self._proximo_id(),
             login=email,
             nome=email,
             email=email,
             perfil=perfil,
+            marcas=marcas,
             lojas=lojas,
             cadastrado_por=por,
         )
         self._usuarios[r.id] = r
-        self._registrar(por, email, "cadastrou", perfil, lojas)
+        self._registrar(por, email, "cadastrou", perfil, marcas, lojas)
         return r
 
     def definir_perfil(
-        self, usuario_id: int, perfil: str, lojas: tuple[str, ...], por: str, grupo_dev: str
+        self,
+        usuario_id: int,
+        perfil: str,
+        marcas: tuple[str, ...],
+        lojas: tuple[str, ...],
+        por: str,
+        grupo_dev: str,
     ) -> RegistroUsuario:
         r = self._usuarios.get(usuario_id)
         if r is None:
             raise UsuarioNaoEncontrado
-        lojas = _conferir_perfil(perfil, lojas)
-        if (r.perfil, r.lojas) == (perfil, lojas):
+        marcas, lojas = _conferir_perfil(perfil, marcas, lojas)
+        if (r.perfil, r.marcas, r.lojas) == (perfil, marcas, lojas):
             return r
         deixa_de_ser_admin = r.eh_admin(grupo_dev) and perfil != Perfil.ADMIN
         if deixa_de_ser_admin:
@@ -174,18 +191,25 @@ class RepositorioUsuariosMemoria:
             if not outros:
                 raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
         r.perfil = perfil
+        r.marcas = marcas
         r.lojas = lojas
-        self._registrar(por, r.login, "mudou_perfil", perfil, lojas)
+        self._registrar(por, r.login, "mudou_perfil", perfil, marcas, lojas)
         return r
 
     def historico(self) -> list[EventoUsuario]:
         return list(reversed(self._eventos))
 
     def _registrar(
-        self, por: str, alvo: str, acao: str, perfil: str, lojas: tuple[str, ...]
+        self,
+        por: str,
+        alvo: str,
+        acao: str,
+        perfil: str,
+        marcas: tuple[str, ...],
+        lojas: tuple[str, ...],
     ) -> None:
         self._eventos.append(
-            EventoUsuario(em=agora(), por=por, alvo=alvo, acao=acao, perfil=perfil, lojas=lojas)
+            EventoUsuario(agora(), por, alvo, acao, perfil, marcas=marcas, lojas=lojas)
         )
 
 
@@ -234,12 +258,18 @@ class RepositorioUsuariosSql:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
     def cadastrar(
-        self, email: str, perfil: str, lojas: tuple[str, ...], por: str
+        self, email: str, perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
     def definir_perfil(
-        self, usuario_id: int, perfil: str, lojas: tuple[str, ...], por: str, grupo_dev: str
+        self,
+        usuario_id: int,
+        perfil: str,
+        marcas: tuple[str, ...],
+        lojas: tuple[str, ...],
+        por: str,
+        grupo_dev: str,
     ) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 

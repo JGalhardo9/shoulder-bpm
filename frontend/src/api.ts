@@ -49,7 +49,9 @@ export interface UsuarioAdmin {
   perfil: Perfil;
   perfil_marcado: Perfil;
   admin_pelo_grupo: boolean;
+  marcas: string[];
   lojas: string[];
+  total_lojas: number;
   cadastrado_por: string | null;
   criado_em: string;
   ultimo_login_em: string | null;
@@ -63,12 +65,14 @@ export interface EventoUsuario {
   alvo: string;
   acao: "cadastrou" | "mudou_perfil";
   perfil: Perfil;
+  marcas: string[];
   lojas: string[];
 }
 
 export interface Loja {
   id: string;
   nome: string;
+  marca: string;
 }
 
 export interface ProcessoResumo {
@@ -312,15 +316,15 @@ export const api = {
   catalogo: () => requisicao<ProcedureCatalogo[]>("/api/admin/catalogo"),
   usuarios: () => requisicao<UsuarioAdmin[]>("/api/admin/usuarios"),
   historicoUsuarios: () => requisicao<EventoUsuario[]>("/api/admin/usuarios/historico"),
-  cadastrarUsuario: (email: string, perfil: Perfil, lojas: string[]) =>
+  cadastrarUsuario: (email: string, perfil: Perfil, marcas: string[], lojas: string[]) =>
     requisicao<UsuarioAdmin>("/api/admin/usuarios", {
       method: "POST",
-      body: JSON.stringify({ email, perfil, lojas }),
+      body: JSON.stringify({ email, perfil, marcas, lojas }),
     }),
-  mudarPerfil: (id: number, perfil: Perfil, lojas: string[]) =>
+  mudarPerfil: (id: number, perfil: Perfil, marcas: string[], lojas: string[]) =>
     requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ perfil, lojas }),
+      body: JSON.stringify({ perfil, marcas, lojas }),
     }),
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
 };

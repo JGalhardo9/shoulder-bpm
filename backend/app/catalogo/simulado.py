@@ -27,12 +27,40 @@ class ProcedureSimulada:
     executar: Callable[[Mapping[str, Any]], list[Linha]]
 
 
+# lojas fictícias por marca (códigos 1xx Shoulder, 2xx Haight, 3xx Oriba)
+_LOJAS_POR_MARCA = {
+    "Shoulder": [
+        "CENTRO",
+        "SHOPPING PÁTIO",
+        "AVENIDA",
+        "SAVASSI",
+        "BARRA",
+        "MOEMA",
+        "IGUATEMI",
+        "PARK SHOPPING",
+        "BOA VIAGEM",
+        "MORUMBI",
+        "LEBLON",
+        "BATEL",
+    ],
+    "Haight": [
+        "DIAS FERREIRA",
+        "OSCAR FREIRE",
+        "IPANEMA",
+        "JARDINS",
+        "PINHEIROS",
+        "LOURDES",
+        "MOINHOS",
+        "ASA SUL",
+    ],
+    "Oriba": ["GARCIA", "VILA MADALENA", "BOTAFOGO", "FUNCIONÁRIOS", "PITUBA", "ALDEOTA"],
+}
+_PREFIXO_MARCA = {"Shoulder": 100, "Haight": 200, "Oriba": 300}
 _FILIAIS = [
-    {"id": "101", "rotulo": "LOJA CENTRO"},
-    {"id": "102", "rotulo": "LOJA SHOPPING PÁTIO"},
-    {"id": "103", "rotulo": "LOJA AVENIDA"},
-    {"id": "900", "rotulo": "MATRIZ - ESCRITÓRIO"},
-]
+    {"id": str(_PREFIXO_MARCA[marca] + i), "rotulo": f"{marca.upper()} {nome}", "marca": marca}
+    for marca, nomes in _LOJAS_POR_MARCA.items()
+    for i, nome in enumerate(nomes, start=1)
+] + [{"id": "900", "rotulo": "MATRIZ - ESCRITÓRIO", "marca": ""}]
 
 # (filial, chapa, nome, cpf, cargo, e-mail) — pessoas fictícias
 _FUNCIONARIOS = [
@@ -108,6 +136,11 @@ def _lojas(_p: Mapping[str, Any]) -> list[Linha]:
     return [f for f in _FILIAIS if f["id"] != "900"]
 
 
+def _lojas_por_marca(p: Mapping[str, Any]) -> list[Linha]:
+    marca = p.get("@marca")
+    return [f for f in _lojas(p) if not marca or f["marca"] == marca]
+
+
 def _tickets(p: Mapping[str, Any]) -> list[Linha]:
     filial = str(p.get("@filial") or "")
     return [
@@ -180,6 +213,13 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             _libera_acessos,
         ),
         ProcedureSimulada("CML01_LISTA_FILIAIS", "lista", "Lojas", (), _lojas),
+        ProcedureSimulada(
+            "GER_LISTA_LOJAS",
+            "lista",
+            "Lojas ativas com a marca (Shoulder, Haight, Oriba)",
+            ("@marca",),
+            _lojas_por_marca,
+        ),
         ProcedureSimulada(
             "CML01_LISTA_TICKETS", "lista", "Tickets da filial no período", ("@filial",), _tickets
         ),
