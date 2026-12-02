@@ -1,0 +1,284 @@
+"""Motor de execução: avança um pedido etapa por etapa a partir da definição da versão.
+
+Python puro: não conhece FastAPI nem banco. Recebe por injeção o executor de procedures
+e o relógio. Etapas humanas viram Tarefa com prazo; regras são avaliadas na hora;
+automações chamam o executor e o resultado fica no histórico.
+
+No protótipo as automações rodam na hora (sem fila/worker). No MVP vão para a fila
+com retentativa, como descrito no CLAUDE.md.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any, Protocol
+
+from app.construtor.definicao import Etapa, Processo, TipoEtapa
+from app.formularios.condicoes import avaliar
+
+# ---------- interfaces injetadas ----------
+
+
+class ExecutorProcedure(Protocol):
+    def executar(self, nome: str, parametros: Mapping[str, Any]) -> list[dict[str, Any]]: ...
+
+
+Relogio = Callable[[], datetime]
+
+
+# ---------- estado de um pedido ----------
+
+
+class Status:
+    EM_ANDAMENTO = "em_andamento"
+    CONCLUIDA = "concluida"
+    REPROVADA = "reprovada"
+    ERRO_AUTOMACAO = "erro_automacao"
+
+
+@dataclass
+class Evento:
+    em: datetime
+    tipo: str  # enviado, tarefa, aprovado, reprovado, automacao, erro, concluido, comentario
+    titulo: str
+    detalhe: str | None = None
+    usuario: str | None = None
+    etapa_id: str | None = None
+
+
+@dataclass
+class Tarefa:
+    id: int
+    protocolo: str
+    etapa_id: str
+    titulo: str
+    responsaveis: tuple[str, ...]
+    responsavel_descricao: str
+    criada_em: datetime
+    prazo: date | None
+    status: str = "aberta"  # aberta, concluida
+    decisao: str | None = None  # aprovado, reprovado, concluido
+    observacao: str | None = None
+    concluida_por: str | None = None
+    concluida_em: datetime | None = None
+    versao: int = 1  # sobe a cada mudança (equivale ao rowversion do MVP)
+
+
+@dataclass
+class Instancia:
+    protocolo: str
+    processo: str
+    versao_processo: int
+    solicitante: str
+    dados: dict[str, Any]
+    criada_em: datetime
+    status: str = Status.EM_ANDAMENTO
+    etapa_atual: str | None = None
+    concluida_em: datetime | None = None
+    eventos: list[Evento] = field(default_factory=list)
+    tarefas: list[Tarefa] = field(default_factory=list)
+
+    def tarefa_aberta(self) -> Tarefa | None:
+        return next((t for t in self.tarefas if t.status == "aberta"), None)
+
+
+class DecisaoInvalida(Exception):
+    """Mensagem pronta para a tela."""
+
+
+class TarefaJaConcluida(Exception):
+    pass
+
+
+# ---------- prazos ----------
+
+
+def somar_dias_uteis(inicio: date, dias: int, feriados: frozenset[date] = frozenset()) -> date:
+    atual = inicio
+    restantes = dias
+    while restantes > 0:
+        atual += timedelta(days=1)
+        if atual.weekday() < 5 and atual not in feriados:
+            restantes -= 1
+    return atual
+
+
+# ---------- motor ----------
+
+ETAPAS_HUMANAS = (TipoEtapa.APROVACAO, TipoEtapa.TAREFA)
+LIMITE_PASSOS = 200  # proteção contra laço infinito em regras mal desenhadas
+
+
+class Motor:
+    def __init__(
+        self,
+        executor: ExecutorProcedure,
+        relogio: Relogio,
+        novo_id_tarefa: Callable[[], int],
+        feriados: frozenset[date] = frozenset(),
+    ) -> None:
+        self._executor = executor
+        self._agora = relogio
+        self._novo_id = novo_id_tarefa
+        self._feriados = feriados
+
+    # ----- entrada -----
+
+    def iniciar(self, processo: Processo, inst: Instancia) -> None:
+        inst.eventos.append(
+            Evento(self._agora(), "enviado", "Solicitação enviada", usuario=inst.solicitante)
+        )
+        self._avancar(processo, inst, self._indice(processo, TipoEtapa.INICIO) + 1)
+
+    def decidir(
+        self,
+        processo: Processo,
+        inst: Instancia,
+        tarefa_id: int,
+        decisao: str,
+        observacao: str | None,
+        usuario: str,
+        versao_lida: int,
+    ) -> None:
+        tarefa = next((t for t in inst.tarefas if t.id == tarefa_id), None)
+        if tarefa is None:
+            raise DecisaoInvalida("Tarefa não encontrada.")
+        if tarefa.status != "aberta" or tarefa.versao != versao_lida:
+            raise TarefaJaConcluida
+        if usuario not in tarefa.responsaveis:
+            raise DecisaoInvalida("Esta tarefa não está com você.")
+        etapa = self._etapa(processo, tarefa.etapa_id)
+        validas = {"aprovado", "reprovado"} if etapa.tipo == TipoEtapa.APROVACAO else {"concluido"}
+        if decisao not in validas:
+            raise DecisaoInvalida("Decisão inválida.")
+        obs = (observacao or "").strip() or None
+        if decisao == "reprovado" and not obs:
+            raise DecisaoInvalida("Para reprovar, informe o motivo.")
+
+        agora = self._agora()
+        tarefa.status = "concluida"
+        tarefa.decisao = decisao
+        tarefa.observacao = obs
+        tarefa.concluida_por = usuario
+        tarefa.concluida_em = agora
+        tarefa.versao += 1
+
+        if decisao == "reprovado":
+            inst.eventos.append(
+                Evento(agora, "reprovado", f"{etapa.titulo}: reprovado", obs, usuario, etapa.id)
+            )
+            self._encerrar(inst, Status.REPROVADA, "Solicitação reprovada")
+            return
+        titulo = f"{etapa.titulo}: aprovado" if decisao == "aprovado" else f"{etapa.titulo}: feito"
+        inst.eventos.append(Evento(agora, "aprovado", titulo, obs, usuario, etapa.id))
+        self._avancar(processo, inst, self._indice_id(processo, etapa.id) + 1)
+
+    # ----- avanço -----
+
+    def _avancar(self, processo: Processo, inst: Instancia, indice: int) -> None:
+        for _ in range(LIMITE_PASSOS):
+            if indice >= len(processo.etapas):
+                self._encerrar(inst, Status.CONCLUIDA, "Solicitação concluída")
+                return
+            etapa = processo.etapas[indice]
+            inst.etapa_atual = etapa.id
+            match etapa.tipo:
+                case TipoEtapa.INICIO | TipoEtapa.AVISO:
+                    indice += 1
+                case TipoEtapa.FIM:
+                    self._encerrar(inst, Status.CONCLUIDA, etapa.titulo)
+                    return
+                case TipoEtapa.REGRA:
+                    destino = etapa.entao if avaliar(etapa.se, inst.dados) else etapa.senao
+                    if destino is None:
+                        indice += 1
+                    else:
+                        indice = self._indice_id(processo, destino)
+                case TipoEtapa.AUTOMACAO:
+                    if not self._automacao(etapa, inst):
+                        return
+                    indice += 1
+                case TipoEtapa.APROVACAO | TipoEtapa.TAREFA:
+                    self._criar_tarefa(etapa, inst)
+                    return
+        raise RuntimeError(f"{inst.protocolo}: fluxo sem fim (regras em laço?)")
+
+    def _criar_tarefa(self, etapa: Etapa, inst: Instancia) -> None:
+        resp = etapa.responsavel
+        logins: tuple[str, ...] = ()
+        if resp and resp.procedure:
+            params = {p: self._valor(c, inst) for p, c in resp.parametros.items()}
+            linhas = self._executor.executar(resp.procedure, params)
+            logins = tuple(str(linha["login"]) for linha in linhas)
+        agora = self._agora()
+        prazo = (
+            somar_dias_uteis(agora.date(), etapa.prazo_dias_uteis, self._feriados)
+            if etapa.prazo_dias_uteis is not None
+            else None
+        )
+        tarefa = Tarefa(
+            id=self._novo_id(),
+            protocolo=inst.protocolo,
+            etapa_id=etapa.id,
+            titulo=etapa.titulo,
+            responsaveis=logins,
+            responsavel_descricao=resp.descricao if resp else "Responsável",
+            criada_em=agora,
+            prazo=prazo,
+        )
+        inst.tarefas.append(tarefa)
+        inst.eventos.append(
+            Evento(agora, "tarefa", f"Aguardando {etapa.titulo.lower()}", etapa_id=etapa.id)
+        )
+
+    def _automacao(self, etapa: Etapa, inst: Instancia) -> bool:
+        assert etapa.procedure
+        params = {p: self._valor(c, inst) for p, c in etapa.parametros.items()}
+        params["@chave_execucao"] = f"{inst.protocolo}:{etapa.id}:{inst.versao_processo}"
+        try:
+            linhas = self._executor.executar(etapa.procedure, params)
+        except Exception as erro:  # qualquer falha da procedure vai para a fila de atenção
+            inst.status = Status.ERRO_AUTOMACAO
+            inst.eventos.append(
+                Evento(
+                    self._agora(),
+                    "erro",
+                    f"{etapa.titulo}: erro na automação",
+                    str(erro),
+                    etapa_id=etapa.id,
+                )
+            )
+            return False
+        resultado = str(linhas[0].get("resultado")) if linhas and "resultado" in linhas[0] else None
+        inst.eventos.append(
+            Evento(self._agora(), "automacao", etapa.titulo, resultado, etapa_id=etapa.id)
+        )
+        return True
+
+    # ----- apoio -----
+
+    def _valor(self, origem: str, inst: Instancia) -> Any:
+        sistema = {"$protocolo": inst.protocolo, "$solicitante": inst.solicitante}
+        return sistema[origem] if origem in sistema else inst.dados.get(origem)
+
+    def _encerrar(self, inst: Instancia, status: str, titulo: str) -> None:
+        agora = self._agora()
+        inst.status = status
+        inst.etapa_atual = None
+        inst.concluida_em = agora
+        inst.eventos.append(Evento(agora, "concluido", titulo))
+
+    @staticmethod
+    def _etapa(processo: Processo, etapa_id: str) -> Etapa:
+        return processo.etapas[Motor._indice_id(processo, etapa_id)]
+
+    @staticmethod
+    def _indice_id(processo: Processo, etapa_id: str) -> int:
+        for i, e in enumerate(processo.etapas):
+            if e.id == etapa_id:
+                return i
+        raise KeyError(etapa_id)
+
+    @staticmethod
+    def _indice(processo: Processo, tipo: TipoEtapa) -> int:
+        return next((i for i, e in enumerate(processo.etapas) if e.tipo == tipo), -1)

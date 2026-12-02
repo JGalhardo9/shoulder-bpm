@@ -47,7 +47,18 @@ export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, stri
   const erros: Record<string, string> = {};
   for (const c of campos) {
     if (c.tipo === "informativo" || !visivel(c, r)) continue;
-    if (c.obrigatorio && vazio(r[c.id])) erros[c.id] = "Campo obrigatório.";
+    const valor = r[c.id];
+    if (c.obrigatorio && vazio(valor)) {
+      erros[c.id] = c.tipo === "tabela" ? "Adicione pelo menos uma linha." : "Campo obrigatório.";
+      continue;
+    }
+    if (c.tipo === "tabela" && Array.isArray(valor)) {
+      valor.some((linha: Record<string, unknown>, n: number) => {
+        const faltando = c.colunas.find((col) => col.obrigatorio && vazio(linha[col.id]));
+        if (faltando) erros[c.id] = `Linha ${n + 1}: preencha “${faltando.rotulo}”.`;
+        return Boolean(faltando);
+      });
+    }
   }
   return erros;
 }

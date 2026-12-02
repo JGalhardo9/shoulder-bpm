@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Campo, type OpcaoLista } from "../api";
 import type { Respostas } from "./condicoes";
+import { Anexos, Tabela } from "./Tabela";
 
 interface Props {
   codigo: string;
@@ -167,8 +168,15 @@ export default function CampoFormulario(props: Props) {
       <textarea id={idInput} rows={3} value={String(valor ?? "")} aria-describedby={descricao}
         onChange={(e) => aoMudar(campo.id, e.target.value)} />
     );
-  } else if (campo.tipo === "anexo" || campo.tipo === "tabela") {
-    controle = <p className="legenda">Este tipo de campo ainda não está no protótipo.</p>;
+  } else if (campo.tipo === "tabela") {
+    controle = (
+      <Tabela codigo={props.codigo} campo={campo} respostas={respostas} descricao={descricao}
+        aoMudar={(v) => aoMudar(campo.id, v)} />
+    );
+  } else if (campo.tipo === "anexo") {
+    controle = (
+      <Anexos id={idInput} valor={valor} descricao={descricao} aoMudar={(v) => aoMudar(campo.id, v)} />
+    );
   } else {
     controle = (
       <input

@@ -1,6 +1,7 @@
 """Definição de um processo publicado: dados de catálogo, formulário e etapas."""
 
 from enum import StrEnum
+from typing import Any
 
 from pydantic import Field
 
@@ -32,6 +33,10 @@ class Etapa(Modelo):
     prazo_dias_uteis: int | None = Field(default=None, ge=0)
     procedure: str | None = None
     parametros: dict[str, str] = {}
+    # etapa de regra: condição e para onde ir (ids de etapa)
+    se: dict[str, Any] | None = None
+    entao: str | None = None
+    senao: str | None = None
 
 
 class Processo(Modelo):

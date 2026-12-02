@@ -88,6 +88,7 @@ export interface Campo {
   mostrarQuando: Condicao | null;
   largura: number;
   texto: string | null;
+  colunas: Campo[];
 }
 
 export interface Passo {
@@ -117,17 +118,66 @@ export interface OpcaoLista {
 
 export interface SolicitacaoCriada {
   protocolo: string;
-  situacao: string;
-  responsavel: string | null;
-  prazo_dias_uteis: number | null;
 }
 
-export interface SolicitacaoResumo {
+export type StatusPedido = "em_andamento" | "concluida" | "reprovada" | "erro_automacao";
+
+export interface TarefaResumo {
+  id: number;
+  titulo: string;
   protocolo: string;
   processo: string;
   nome_processo: string;
+  solicitante: string;
+  criada_em: string;
+  prazo: string | null;
+  atrasada: boolean;
+  vence_hoje: boolean;
+}
+
+export interface PedidoResumo {
+  protocolo: string;
+  processo: string;
+  nome_processo: string;
+  status: StatusPedido;
   situacao: string;
   criada_em: string;
+  etapas_total: number;
+  etapas_feitas: number;
+}
+
+export interface EtapaLinha {
+  id: string;
+  titulo: string;
+  tipo: string;
+  estado: "feito" | "atual" | "pendente" | "cancelado" | "erro";
+  responsavel: string | null;
+  prazo: string | null;
+  concluida_por: string | null;
+  concluida_em: string | null;
+}
+
+export interface EventoPedido {
+  em: string;
+  tipo: string;
+  titulo: string;
+  detalhe: string | null;
+  usuario: string | null;
+}
+
+export interface Pedido {
+  protocolo: string;
+  processo: string;
+  nome_processo: string;
+  status: StatusPedido;
+  situacao: string;
+  solicitante: string;
+  criada_em: string;
+  concluida_em: string | null;
+  etapas: EtapaLinha[];
+  eventos: EventoPedido[];
+  dados: { titulo: string; campos: { rotulo: string; valor: string; linhas: Record<string, string>[] | null }[] }[];
+  minha_tarefa: { id: number; titulo: string; tipo: string; versao: number } | null;
 }
 
 /** Erro 422 da API com mensagens por campo. */
@@ -149,17 +199,29 @@ export const api = {
   processos: (q = "") =>
     requisicao<ProcessoResumo[]>(`/api/processos?q=${encodeURIComponent(q)}`),
   processo: (codigo: string) => requisicao<Processo>(`/api/processos/${encodeURIComponent(codigo)}`),
-  opcoes: (codigo: string, campo: string, valores: Record<string, string>) =>
+  opcoes: (codigo: string, campo: string, valores: Record<string, string>, coluna?: string) =>
     requisicao<OpcaoLista[]>(
       `/api/processos/${encodeURIComponent(codigo)}/campos/${campo}/opcoes?` +
-        new URLSearchParams(valores).toString(),
+        new URLSearchParams(coluna ? { ...valores, coluna } : valores).toString(),
     ),
   enviar: (codigo: string, respostas: Record<string, unknown>) =>
     requisicao<SolicitacaoCriada>(`/api/processos/${encodeURIComponent(codigo)}/solicitacoes`, {
       method: "POST",
       body: JSON.stringify({ respostas }),
     }),
-  minhasSolicitacoes: () => requisicao<SolicitacaoResumo[]>("/api/solicitacoes/minhas"),
+  minhasTarefas: () => requisicao<TarefaResumo[]>("/api/tarefas/minhas"),
+  decidir: (tarefa: number, decisao: string, observacao: string, versao: number) =>
+    requisicao<Pedido>(`/api/tarefas/${tarefa}/decisao`, {
+      method: "POST",
+      body: JSON.stringify({ decisao, observacao, versao }),
+    }),
+  meusPedidos: () => requisicao<PedidoResumo[]>("/api/pedidos/meus"),
+  pedido: (protocolo: string) => requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}`),
+  comentar: (protocolo: string, texto: string) =>
+    requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}/comentarios`, {
+      method: "POST",
+      body: JSON.stringify({ texto }),
+    }),
   adminAreas: () => requisicao<AreaAdmin[]>("/api/admin/areas"),
   usuarios: () => requisicao<UsuarioAdmin[]>("/api/admin/usuarios"),
   historicoUsuarios: () => requisicao<EventoUsuario[]>("/api/admin/usuarios/historico"),

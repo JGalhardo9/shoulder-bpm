@@ -10,7 +10,7 @@ def usuarios_exemplo() -> list[RegistroUsuario]:
     dominio = "exemplo.com.br"
     pessoas = [
         ("ana.ribeiro", "Ana Ribeiro"),  # gerente de loja
-        ("bruno.costa", "Bruno Costa"),  # supervisor de filiais
+        ("bruno.costa", "Bruno Costa"),  # Gerência Comercial
         ("carla.souza", "Carla Souza"),  # RH
         ("diego.lima", "Diego Lima"),  # compras
     ]
@@ -213,19 +213,9 @@ TIC01: dict[str, Any] = {
             },
         ]
     },
+    # TIC.01 não tem aprovação: enviou, a automação libera os acessos
     "etapas": [
         {"id": "inicio", "tipo": "inicio", "titulo": "Solicitação enviada"},
-        {
-            "id": "aprovacao_supervisor",
-            "tipo": "aprovacao",
-            "titulo": "Aprovação do supervisor",
-            "responsavel": {
-                "descricao": "Supervisor da filial",
-                "procedure": "TIC01_SUPERVISOR_DA_FILIAL",
-                "parametros": {"@filial": "filial"},
-            },
-            "prazoDiasUteis": 1,
-        },
         {
             "id": "liberar_acessos",
             "tipo": "automacao",
@@ -248,5 +238,239 @@ TIC01: dict[str, Any] = {
 }  # fmt: skip
 
 
+_SO_LOJA = {"campo": "tipo_alteracao", "op": "=", "valor": "loja"}
+_SO_CROSS = {"campo": "tipo_alteracao", "op": "=", "valor": "cross_vitrine"}
+_UMA = {"campo": "altera_ticket", "op": "=", "valor": "uma"}
+_VARIAS = {"campo": "altera_ticket", "op": "=", "valor": "varias"}
+_ENTRE_LOJAS = {"campo": "vendedor_entre_lojas", "op": "=", "valor": "sim"}
+_MESMA_LOJA = {"campo": "vendedor_entre_lojas", "op": "=", "valor": "nao"}
+
+_COLUNA_VENDEDORA = {
+    "id": "nova_vendedora",
+    "tipo": "lista",
+    "rotulo": "Nova vendedora",
+    "obrigatorio": True,
+    "lista": {"procedure": "CML01_LISTA_VENDEDORAS_REDE"},
+}
+
+# CML.01 — Alteração de Vendedores nos Tickets (recriado a partir da plataforma atual).
+# Fora do protótipo por ora: o lote de pedidos Omni e os botões "Validar pedido" /
+# "Carrega itens do ticket" (viram listas e validações por procedure no MVP).
+CML01: dict[str, Any] = {
+    "codigo": "CML.01",
+    "nome": "Alteração de Vendedores nos Tickets",
+    "area": "Comercial",
+    "descricao": "Troca a vendedora de um ticket da loja ou de um pedido Cross/Vitrine.",
+    "palavrasBusca": [
+        "vendedor", "vendedora", "vendedores", "trocar", "alterar", "alteracao", "ticket",
+        "tickets", "venda", "comissao", "cross", "vitrine", "pedido", "omni",
+    ],
+    "versao": 1,
+    "formulario": {
+        "passos": [
+            {
+                "titulo": "Solicitação",
+                "secoes": [
+                    {
+                        "campos": [
+                            {
+                                "id": "requisicao_nome", "tipo": "texto",
+                                "rotulo": "Requisição - Nome", "somenteLeitura": True,
+                                "padrao": "$solicitante.login",
+                                "ajuda": "Preenchido pelo sistema com quem está pedindo.",
+                            },
+                            {
+                                "id": "requisicao_data", "tipo": "data",
+                                "rotulo": "Requisição - Data", "somenteLeitura": True,
+                                "padrao": "$hoje",
+                            },
+                            {
+                                "id": "filial", "tipo": "lista", "rotulo": "Filial Origem",
+                                "obrigatorio": True,
+                                "lista": {"procedure": "CML01_LISTA_FILIAIS"},
+                            },
+                            {
+                                "id": "tipo_alteracao", "tipo": "escolha_unica",
+                                "rotulo": "Tipo alteração", "obrigatorio": True, "padrao": "loja",
+                                "opcoes": [
+                                    {"valor": "loja", "rotulo": "Loja"},
+                                    {"valor": "cross_vitrine", "rotulo": "Pedido Cross ou Vitrine"},
+                                ],
+                            },
+                            {
+                                "id": "vendedor_entre_lojas", "tipo": "escolha_unica",
+                                "rotulo": "Vendedor Entre Lojas", "obrigatorio": True,
+                                "padrao": "nao",
+                                "opcoes": [
+                                    {"valor": "sim", "rotulo": "Sim"},
+                                    {"valor": "nao", "rotulo": "Não"},
+                                ],
+                            },
+                            {
+                                "id": "observacao_entre_lojas", "tipo": "informativo",
+                                "rotulo": "Observação Entre Lojas",
+                                "texto": (
+                                    "Caso o vendedor seja de outra filial e apenas esteja "
+                                    "fazendo um suporte nessa filial, sinalize no campo com "
+                                    "“Sim”; caso o vendedor seja da própria loja, selecione “Não”."
+                                ),
+                            },
+                        ]
+                    }
+                ],
+            },
+            {
+                "titulo": "Pedidos",
+                "secoes": [
+                    {
+                        "titulo": "Ticket da loja",
+                        "campos": [
+                            {
+                                "id": "ticket", "tipo": "lista", "rotulo": "Data Ticket e Valor",
+                                "obrigatorio": True, "largura": 3, "mostrarQuando": _SO_LOJA,
+                                "ajuda": "Tickets do período de comissionamento do mês.",
+                                "lista": {
+                                    "procedure": "CML01_LISTA_TICKETS",
+                                    "parametros": {"@filial": "filial"},
+                                    "preenche": {"vendedora_atual": "vendedora_atual"},
+                                },
+                            },
+                            {
+                                "id": "vendedora_atual", "tipo": "texto",
+                                "rotulo": "Vendedora atual", "somenteLeitura": True,
+                                "mostrarQuando": _SO_LOJA,
+                            },
+                            {
+                                "id": "altera_ticket", "tipo": "escolha_unica",
+                                "rotulo": "Altera Ticket", "obrigatorio": True, "padrao": "uma",
+                                "largura": 2, "mostrarQuando": _SO_LOJA,
+                                "opcoes": [
+                                    {"valor": "uma", "rotulo": "Somente UMA vendedora por ticket"},
+                                    {"valor": "varias",
+                                     "rotulo": "Mais de uma vendedora por ticket"},
+                                ],
+                            },
+                            {
+                                "id": "nova_vendedora", "tipo": "lista", "rotulo": "Nova vendedora",
+                                "obrigatorio": True,
+                                "mostrarQuando": {"e": [_SO_LOJA, _UMA, _MESMA_LOJA]},
+                                "lista": {
+                                    "procedure": "CML01_LISTA_VENDEDORAS",
+                                    "parametros": {"@filial": "filial"},
+                                },
+                            },
+                            {
+                                "id": "nova_vendedora_entre_lojas", "tipo": "lista",
+                                "rotulo": "Nova vendedora Entre lojas", "obrigatorio": True,
+                                "ajuda": "Vendedoras de todas as lojas.",
+                                "mostrarQuando": {"e": [_SO_LOJA, _UMA, _ENTRE_LOJAS]},
+                                "lista": {"procedure": "CML01_LISTA_VENDEDORAS_REDE"},
+                            },
+                            {
+                                "id": "itens", "tipo": "tabela", "rotulo": "Produto x Vendedora",
+                                "obrigatorio": True, "largura": 3,
+                                "ajuda": "Uma linha por item do ticket que muda de vendedora.",
+                                "mostrarQuando": {"e": [_SO_LOJA, _VARIAS]},
+                                "colunas": [
+                                    {"id": "codigo_barras", "tipo": "texto",
+                                     "rotulo": "Código de Barras", "obrigatorio": True},
+                                    {"id": "item", "tipo": "texto", "rotulo": "Item da Venda"},
+                                    _COLUNA_VENDEDORA,
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        "titulo": "Pedido Cross/Vitrine",
+                        "campos": [
+                            {
+                                "id": "orientacao_pedido", "tipo": "informativo",
+                                "rotulo": "Orientação para digitar o pedido", "largura": 3,
+                                "mostrarQuando": _SO_CROSS,
+                                "texto": (
+                                    "Pedidos do site podem sofrer “split”, quando um pedido é "
+                                    "dividido em outros por questões logísticas. Digite o número "
+                                    "do pedido principal."
+                                ),
+                            },
+                            {
+                                "id": "pedidos_cross", "tipo": "tabela",
+                                "rotulo": "Pedido Cross/Vitrine x Vendedora", "obrigatorio": True,
+                                "largura": 3, "mostrarQuando": _SO_CROSS,
+                                "colunas": [
+                                    {"id": "pedido", "tipo": "texto",
+                                     "rotulo": "Pedido Cross/Vitrine", "obrigatorio": True},
+                                    _COLUNA_VENDEDORA,
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            {
+                "titulo": "Evidências",
+                "secoes": [
+                    {
+                        "titulo": "Evidências para Alteração de Vendedores",
+                        "campos": [
+                            {
+                                "id": "evidencias", "tipo": "anexo",
+                                "rotulo": "Fotos de evidência", "largura": 3,
+                                "ajuda": "Até 10 fotos (cupom, tela do sistema, conversa).",
+                            },
+                            {
+                                "id": "dica", "tipo": "informativo", "rotulo": "Dica",
+                                "largura": 3,
+                                "texto": (
+                                    "Descreva o motivo da alteração de vendedor(a) de CADA um "
+                                    "dos pedidos. Exemplo:\n123456789-01 - Vendedora 001 não "
+                                    "estava com o nome no sistema no dia da venda;"
+                                ),
+                            },
+                            {
+                                "id": "motivo", "tipo": "texto_longo",
+                                "rotulo": "Motivo da Alteração dos Pedidos", "obrigatorio": True,
+                                "largura": 3,
+                            },
+                        ],
+                    }
+                ],
+            },
+        ]
+    },
+    "etapas": [
+        {"id": "inicio", "tipo": "inicio", "titulo": "Solicitação enviada"},
+        {
+            "id": "aprovacao_gerencia",
+            "tipo": "aprovacao",
+            "titulo": "Aprovação Gerência Comercial",
+            "responsavel": {
+                "descricao": "Gerência Comercial",
+                "procedure": "CML01_GERENCIA_COMERCIAL",
+                "parametros": {"@filial": "filial"},
+            },
+            "prazoDiasUteis": 2,
+        },
+        {
+            "id": "alterar_vendedora",
+            "tipo": "automacao",
+            "titulo": "Alteração da vendedora",
+            "procedure": "CML01_ALTERAR_VENDEDOR_VENDA_NEW",
+            "parametros": {
+                "@protocolo": "$protocolo",
+                "@tipo_alteracao": "tipo_alteracao",
+                "@filial": "filial",
+                "@registro": "ticket",
+                "@nova_vendedora": "nova_vendedora",
+                "@nova_vendedora_entre_lojas": "nova_vendedora_entre_lojas",
+                "@itens": "itens",
+                "@pedidos": "pedidos_cross",
+            },
+        },
+        {"id": "fim", "tipo": "fim", "titulo": "Vendedora alterada"},
+    ],
+}  # fmt: skip
+
+
 def processos_exemplo() -> list[Processo]:
-    return [Processo.model_validate(TIC01)]
+    return [Processo.model_validate(TIC01), Processo.model_validate(CML01)]

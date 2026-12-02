@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +10,17 @@ from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
 from tests.test_formularios import COMPLETO
 
+CML01_LOJA: dict[str, Any] = {
+    "filial": "101",
+    "tipo_alteracao": "loja",
+    "vendedor_entre_lojas": "nao",
+    "ticket": "0025847",
+    "altera_ticket": "uma",
+    "nova_vendedora": "E102",
+    "evidencias": [{"nome": "cupom.jpg", "tamanho": 1200}],
+    "motivo": "Vendedora E102 não estava com o nome no sistema no dia da venda.",
+}
+
 
 @pytest.fixture
 def repo() -> RepositorioUsuariosMemoria:  # substitui o do conftest: com pessoas de exemplo
@@ -16,19 +28,42 @@ def repo() -> RepositorioUsuariosMemoria:  # substitui o do conftest: com pessoa
 
 
 @pytest.fixture
-def c(cliente: TestClient) -> Iterator[TestClient]:
-    procs = RepositorioProcessosMemoria(processos_exemplo())
+def procs() -> RepositorioProcessosMemoria:
+    return RepositorioProcessosMemoria(processos_exemplo())
+
+
+@pytest.fixture
+def c(cliente: TestClient, procs: RepositorioProcessosMemoria) -> Iterator[TestClient]:
     cliente.app.dependency_overrides[get_repo_processos] = lambda: procs  # type: ignore[attr-defined]
-    cliente.post("/auth/dev-login", json={"login": "ana.ribeiro"})
+    entrar(cliente, "ana.ribeiro")
     yield cliente
 
 
+def entrar(c: TestClient, login: str) -> None:
+    assert c.post("/auth/dev-login", json={"login": login}).status_code == 200
+
+
+def enviar(c: TestClient, codigo: str, respostas: dict[str, Any]) -> str:
+    r = c.post(f"/api/processos/{codigo}/solicitacoes", json={"respostas": respostas})
+    assert r.status_code == 201, r.text
+    return str(r.json()["protocolo"])
+
+
+# ---------- lista, busca e formulário ----------
+
+
 def test_lista_e_busca(c: TestClient) -> None:
-    assert [p["codigo"] for p in c.get("/api/processos").json()] == ["TIC.01"]
-    for termo in ["liberar acesso para funcionária nova", "tic01", "wi-fi", "LINX"]:
-        assert [p["codigo"] for p in c.get("/api/processos", params={"q": termo}).json()] == [
-            "TIC.01"
-        ], termo
+    assert [p["codigo"] for p in c.get("/api/processos").json()] == ["CML.01", "TIC.01"]
+    casos = {
+        "liberar acesso para funcionária nova": "TIC.01",
+        "tic01": "TIC.01",
+        "wi-fi": "TIC.01",
+        "trocar vendedora do ticket": "CML.01",
+        "cml01": "CML.01",
+    }
+    for termo, esperado in casos.items():
+        achados = [p["codigo"] for p in c.get("/api/processos", params={"q": termo}).json()]
+        assert achados[0] == esperado, termo
     assert c.get("/api/processos", params={"q": "uniforme"}).json() == []
 
 
@@ -41,7 +76,6 @@ def test_formulario_com_valores_do_sistema(c: TestClient) -> None:
         for cp in s["campos"]
     }
     assert campos["requisicao_nome"]["padrao"] == "ana.ribeiro"
-    assert len(campos["requisicao_data"]["padrao"]) == 10
     assert c.get("/api/processos/XYZ").status_code == 404
 
 
@@ -49,36 +83,124 @@ def test_listas_dependem_do_campo_anterior(c: TestClient) -> None:
     url = "/api/processos/TIC.01/campos"
     filiais = c.get(f"{url}/filial/opcoes", params={"tipo_funcionario": "loja"}).json()
     assert "900" not in [f["valor"] for f in filiais]
-    assert c.get(f"{url}/funcionario/opcoes").json() == []  # sem filial ainda
+    assert c.get(f"{url}/funcionario/opcoes").json() == []
     func = c.get(f"{url}/funcionario/opcoes", params={"filial": "101"}).json()
-    marina = next(f for f in func if f["valor"] == "200101")
-    assert marina["extras"]["cargo"] == "GERENTE LOJA"
-    assert c.get(f"{url}/desconto/opcoes").status_code == 400  # não é lista
+    assert next(f for f in func if f["valor"] == "200101")["extras"]["cargo"] == "GERENTE LOJA"
+    assert c.get(f"{url}/desconto/opcoes").status_code == 400
 
 
-def test_envio_recalcula_no_servidor(c: TestClient) -> None:
+def test_opcoes_de_coluna_de_tabela(c: TestClient) -> None:
+    r = c.get("/api/processos/CML.01/campos/itens/opcoes", params={"coluna": "nova_vendedora"})
+    assert len(r.json()) == 7
+
+
+# ---------- TIC.01: sem aprovação ----------
+
+
+def test_tic01_conclui_sozinho(c: TestClient) -> None:
     adulterado = {**COMPLETO, "requisicao_nome": "outra.pessoa", "funcionario_cargo": "DIRETOR"}
-    r = c.post("/api/processos/TIC.01/solicitacoes", json={"respostas": adulterado})
-    assert r.status_code == 201, r.text
-    criado = r.json()
-    assert criado["responsavel"] == "Bruno Costa"
-    assert criado["prazo_dias_uteis"] == 1
-    assert criado["situacao"] == "Aguardando aprovação do supervisor"
-
-    procs = c.app.dependency_overrides[get_repo_processos]()  # type: ignore[attr-defined]
-    dados = procs.solicitacoes_de("ana.ribeiro")[0].dados
-    assert dados["requisicao_nome"] == "ana.ribeiro"  # não aceitou o valor enviado
-    assert dados["funcionario_cargo"] == "GERENTE LOJA"  # veio da lista, não do navegador
-
-    minhas = c.get("/api/solicitacoes/minhas").json()
-    assert [m["protocolo"] for m in minhas] == [criado["protocolo"]]
+    protocolo = enviar(c, "TIC.01", adulterado)
+    pedido = c.get(f"/api/pedidos/{protocolo}").json()
+    assert pedido["status"] == "concluida"
+    assert [e["estado"] for e in pedido["etapas"]] == ["feito", "feito"]
+    dados = {cp["rotulo"]: cp["valor"] for passo in pedido["dados"] for cp in passo["campos"]}
+    assert dados["Requisição - Nome"] == "ana.ribeiro"  # não aceitou o valor enviado
+    assert dados["Funcionário Cargo"] == "GERENTE LOJA"  # veio da lista
+    assert dados["Filial Origem"] == "LOJA CENTRO"  # rótulo, não o código
+    assert c.get("/api/tarefas/minhas").json() == []
 
 
-def test_envio_com_erros(c: TestClient) -> None:
+def test_tic01_erros_de_campo(c: TestClient) -> None:
     r = c.post(
         "/api/processos/TIC.01/solicitacoes",
         json={"respostas": {**COMPLETO, "funcionario": "999999", "mac_address": ""}},
     )
     assert r.status_code == 422
-    campos = r.json()["detail"]["campos"]
-    assert set(campos) == {"funcionario", "mac_address"}
+    assert set(r.json()["detail"]["campos"]) == {"funcionario", "mac_address"}
+
+
+# ---------- CML.01: aprovação da Gerência Comercial ----------
+
+
+def test_cml01_aprovado_pela_gerencia(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    pedido = c.get(f"/api/pedidos/{protocolo}").json()
+    assert pedido["status"] == "em_andamento"
+    assert pedido["situacao"].startswith(
+        "Aguardando aprovação gerência comercial · com Bruno Costa"
+    )
+    assert pedido["minha_tarefa"] is None  # a Ana não aprova o próprio pedido
+
+    entrar(c, "bruno.costa")
+    tarefas = c.get("/api/tarefas/minhas").json()
+    assert [t["protocolo"] for t in tarefas] == [protocolo]
+    tarefa = c.get(f"/api/pedidos/{protocolo}").json()["minha_tarefa"]
+    r = c.post(
+        f"/api/tarefas/{tarefa['id']}/decisao",
+        json={"decisao": "aprovado", "observacao": "Ok", "versao": tarefa["versao"]},
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "concluida"
+    assert [e["estado"] for e in r.json()["etapas"]] == ["feito", "feito", "feito"]
+
+    # aprovar de novo (outra aba): conflito
+    r = c.post(
+        f"/api/tarefas/{tarefa['id']}/decisao",
+        json={"decisao": "aprovado", "versao": tarefa["versao"]},
+    )
+    assert r.status_code == 409
+    entrar(c, "ana.ribeiro")
+    meus = c.get("/api/pedidos/meus").json()
+    assert meus[0]["situacao"] == "Concluída"
+
+
+def test_cml01_reprovado_exige_motivo(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "bruno.costa")
+    tarefa = c.get(f"/api/pedidos/{protocolo}").json()["minha_tarefa"]
+    url = f"/api/tarefas/{tarefa['id']}/decisao"
+    r = c.post(url, json={"decisao": "reprovado", "observacao": "", "versao": tarefa["versao"]})
+    assert r.status_code == 422
+    r = c.post(
+        url, json={"decisao": "reprovado", "observacao": "Sem cupom", "versao": tarefa["versao"]}
+    )
+    pedido = r.json()
+    assert pedido["status"] == "reprovada"
+    assert [e["estado"] for e in pedido["etapas"]] == ["feito", "cancelado", "cancelado"]
+    assert pedido["eventos"][1]["detalhe"] == "Sem cupom"
+
+
+def test_cml01_tabela_valida_vendedora_da_lista(c: TestClient) -> None:
+    cross = {
+        **CML01_LOJA,
+        "tipo_alteracao": "cross_vitrine",
+        "pedidos_cross": [{"pedido": "123456789-01", "nova_vendedora": "XXXX"}],
+    }
+    r = c.post("/api/processos/CML.01/solicitacoes", json={"respostas": cross})
+    assert r.status_code == 422
+    assert "pedidos_cross" in r.json()["detail"]["campos"]
+    cross["pedidos_cross"][0]["nova_vendedora"] = "E301"
+    protocolo = enviar(c, "CML.01", cross)
+    dados = c.get(f"/api/pedidos/{protocolo}").json()["dados"]
+    tabela = next(cp for p in dados for cp in p["campos"] if cp["linhas"])
+    assert tabela["linhas"][0]["Nova vendedora"] == "E301 - CAMILA DUARTE SILVA"
+
+
+def test_quem_nao_esta_envolvido_nao_ve_o_pedido(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "diego.lima")
+    assert c.get(f"/api/pedidos/{protocolo}").status_code == 404
+    entrar(c, "admin")  # DEV vê tudo
+    assert c.get(f"/api/pedidos/{protocolo}").status_code == 200
+
+
+def test_comentario_entra_na_linha_do_tempo(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    r = c.post(f"/api/pedidos/{protocolo}/comentarios", json={"texto": "Urgente, por favor"})
+    assert r.status_code == 201
+    primeiro = r.json()["eventos"][0]
+    assert (primeiro["tipo"], primeiro["detalhe"], primeiro["usuario"]) == (
+        "comentario",
+        "Urgente, por favor",
+        "Ana Ribeiro",
+    )

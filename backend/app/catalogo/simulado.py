@@ -60,7 +60,30 @@ _FUNCIONARIOS = [
     ),
 ]
 
-_SUPERVISORES = {"101": "bruno.costa", "102": "bruno.costa", "103": "bruno.costa"}
+# vendedoras por filial: (filial, código, nome) — fictícias
+_VENDEDORAS = [
+    ("101", "E101", "PAULO HENRIQUE DIAS"),
+    ("101", "E102", "LETICIA ROCHA MOURA"),
+    ("101", "E103", "SABRINA COSTA LEAL"),
+    ("102", "E201", "TIAGO NUNES FARIA"),
+    ("102", "E202", "BEATRIZ GOMES PINTO"),
+    ("103", "E301", "CAMILA DUARTE SILVA"),
+    ("103", "E302", "VITORIA ARAUJO MELO"),
+]
+
+# tickets por filial: (filial, registro, data, ticket, valor, vendedora atual)
+_TICKETS = [
+    ("101", "0025847", "20/11/2026", "20142776", 877.60, "E101"),
+    ("101", "0025851", "21/11/2026", "20142810", 349.90, "E102"),
+    ("101", "0025903", "24/11/2026", "20143022", 1259.00, "E103"),
+    ("102", "0031177", "22/11/2026", "30155410", 499.00, "E201"),
+    ("102", "0031190", "25/11/2026", "30155498", 729.80, "E202"),
+    ("103", "0040021", "23/11/2026", "40110233", 189.90, "E301"),
+]
+
+
+def _brl(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def _filiais(p: Mapping[str, Any]) -> list[Linha]:
@@ -81,9 +104,44 @@ def _funcionarios(p: Mapping[str, Any]) -> list[Linha]:
     ]
 
 
-def _supervisor(p: Mapping[str, Any]) -> list[Linha]:
-    login = _SUPERVISORES.get(str(p.get("@filial") or ""), "carla.souza")
-    return [{"login": login}]
+def _lojas(_p: Mapping[str, Any]) -> list[Linha]:
+    return [f for f in _FILIAIS if f["id"] != "900"]
+
+
+def _tickets(p: Mapping[str, Any]) -> list[Linha]:
+    filial = str(p.get("@filial") or "")
+    return [
+        {
+            "id": reg,
+            "rotulo": f"Registro:{reg} / Data:{data} / Ticket:{ticket} / Valor:{_brl(valor)}",
+            "ticket": ticket,
+            "valor": _brl(valor),
+            "vendedora_atual": vend,
+        }
+        for (fil, reg, data, ticket, valor, vend) in _TICKETS
+        if fil == filial
+    ]
+
+
+def _vendedoras(p: Mapping[str, Any]) -> list[Linha]:
+    filial = str(p.get("@filial") or "")
+    return [
+        {"id": cod, "rotulo": f"{cod} - {nome}"}
+        for (fil, cod, nome) in _VENDEDORAS
+        if fil == filial
+    ]
+
+
+def _vendedoras_rede(_p: Mapping[str, Any]) -> list[Linha]:
+    return [{"id": cod, "rotulo": f"{cod} - {nome}"} for (_fil, cod, nome) in _VENDEDORAS]
+
+
+def _gerencia_comercial(_p: Mapping[str, Any]) -> list[Linha]:
+    return [{"login": "bruno.costa"}]
+
+
+def _altera_vendedor(p: Mapping[str, Any]) -> list[Linha]:
+    return [{"resultado": "Vendedora alterada no LINX e na loja (simulado)"}]
 
 
 def _libera_acessos(p: Mapping[str, Any]) -> list[Linha]:
@@ -104,13 +162,6 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             _funcionarios,
         ),
         ProcedureSimulada(
-            "TIC01_SUPERVISOR_DA_FILIAL",
-            "responsavel",
-            "Login do supervisor responsável pela filial",
-            ("@filial",),
-            _supervisor,
-        ),
-        ProcedureSimulada(
             "TIC01_LIBERA_ACESSOS",
             "acao",
             "Libera desconto, LINX, e-mail, BPM e Wi-Fi",
@@ -127,6 +178,44 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
                 "@chave_execucao",
             ),
             _libera_acessos,
+        ),
+        ProcedureSimulada("CML01_LISTA_FILIAIS", "lista", "Lojas", (), _lojas),
+        ProcedureSimulada(
+            "CML01_LISTA_TICKETS", "lista", "Tickets da filial no período", ("@filial",), _tickets
+        ),
+        ProcedureSimulada(
+            "CML01_LISTA_VENDEDORAS", "lista", "Vendedoras da filial", ("@filial",), _vendedoras
+        ),
+        ProcedureSimulada(
+            "CML01_LISTA_VENDEDORAS_REDE",
+            "lista",
+            "Vendedoras de todas as lojas",
+            (),
+            _vendedoras_rede,
+        ),
+        ProcedureSimulada(
+            "CML01_GERENCIA_COMERCIAL",
+            "responsavel",
+            "Login da Gerência Comercial responsável pela filial",
+            ("@filial",),
+            _gerencia_comercial,
+        ),
+        ProcedureSimulada(
+            "CML01_ALTERAR_VENDEDOR_VENDA_NEW",
+            "acao",
+            "Altera a vendedora do ticket ou pedido no LINX e na loja",
+            (
+                "@protocolo",
+                "@tipo_alteracao",
+                "@filial",
+                "@registro",
+                "@nova_vendedora",
+                "@nova_vendedora_entre_lojas",
+                "@itens",
+                "@pedidos",
+                "@chave_execucao",
+            ),
+            _altera_vendedor,
         ),
     ]
 }

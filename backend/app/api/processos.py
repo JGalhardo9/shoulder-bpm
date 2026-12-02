@@ -5,19 +5,20 @@ a API recalcula os valores automáticos e confere as escolhas: o navegador não 
 que precise de confiança.
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from app.api.deps import RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.deps import UsuarioDep, UsuarioLogado
 from app.catalogo.simulado import CatalogoSimulado
-from app.construtor.definicao import Processo, TipoEtapa
+from app.construtor.definicao import Processo
 from app.formularios.esquema import Campo, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
 from app.infra.processos_memoria import RepositorioProcessosMemoria
+from app.motor.motor import Motor
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 
@@ -33,8 +34,16 @@ def get_catalogo() -> CatalogoSimulado:
     return _catalogo
 
 
+def agora_local() -> datetime:
+    return datetime.now().astimezone()
+
+
 RepoDep = Annotated[RepositorioProcessosMemoria, Depends(get_repo_processos)]
 CatalogoDep = Annotated[CatalogoSimulado, Depends(get_catalogo)]
+
+
+def criar_motor(repo: RepositorioProcessosMemoria, catalogo: CatalogoSimulado) -> Motor:
+    return Motor(executor=catalogo, relogio=agora_local, novo_id_tarefa=repo.novo_id_tarefa)
 
 
 class ProcessoResumo(BaseModel):
@@ -56,59 +65,75 @@ class Envio(BaseModel):
 
 class SolicitacaoCriada(BaseModel):
     protocolo: str
-    situacao: str
-    responsavel: str | None
-    prazo_dias_uteis: int | None
 
 
-class SolicitacaoResumo(BaseModel):
-    protocolo: str
-    processo: str
-    nome_processo: str
-    situacao: str
-    criada_em: str
-
-
-def _processo(repo: RepositorioProcessosMemoria, codigo: str) -> Processo:
+def obter_processo_ou_404(repo: RepositorioProcessosMemoria, codigo: str) -> Processo:
     p = repo.obter(codigo)
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
     return p
 
 
-def _campo(form: Formulario, campo_id: str) -> Campo:
+def _campo(form: Formulario, campo_id: str, coluna: str | None) -> Campo:
     for c in form.campos():
         if c.id == campo_id:
-            return c
+            if coluna is None:
+                return c
+            for col in c.colunas:
+                if col.id == coluna:
+                    return col
     raise HTTPException(status.HTTP_404_NOT_FOUND, "Campo não encontrado")
 
 
-def _opcoes(catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]) -> list[OpcaoLista]:
+def opcoes(catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]) -> list[OpcaoLista]:
     assert campo.lista is not None
     params = {p: valores.get(c) for p, c in campo.lista.parametros.items()}
     if any(v in (None, "") for v in params.values()):
         return []  # falta preencher o campo de que a lista depende
-    linhas = catalogo.listar(campo.lista.procedure, params)
     return [
         OpcaoLista(
             valor=str(linha["id"]),
             rotulo=str(linha["rotulo"]),
             extras={k: v for k, v in linha.items() if k not in ("id", "rotulo")},
         )
-        for linha in linhas
+        for linha in catalogo.listar(campo.lista.procedure, params)
     ]
 
 
 def _valor_sistema(padrao: Any, usuario: UsuarioLogado) -> Any:
-    return (
-        {
-            "$solicitante.nome": usuario.nome,
-            "$solicitante.login": usuario.login,
-            "$hoje": date.today().isoformat(),
-        }.get(padrao, padrao)
-        if isinstance(padrao, str)
-        else padrao
-    )
+    if not isinstance(padrao, str):
+        return padrao
+    return {
+        "$solicitante.nome": usuario.nome,
+        "$solicitante.login": usuario.login,
+        "$hoje": date.today().isoformat(),
+    }.get(padrao, padrao)
+
+
+def _conferir_listas(
+    form: Formulario, respostas: dict[str, Any], catalogo: CatalogoSimulado
+) -> dict[str, str]:
+    """Escolhas precisam existir na lista; campos automáticos vêm da linha escolhida."""
+    erros: dict[str, str] = {}
+    for c in form.campos():
+        valor = respostas.get(c.id)
+        if c.tipo == TipoCampo.LISTA and c.lista and valor not in (None, ""):
+            linha = next((o for o in opcoes(catalogo, c, respostas) if o.valor == str(valor)), None)
+            if linha is None:
+                erros[c.id] = "Escolha uma opção da lista."
+                continue
+            for coluna, destino in c.lista.preenche.items():
+                respostas[destino] = linha.extras.get(coluna)
+        if c.tipo == TipoCampo.TABELA and isinstance(valor, list):
+            for col in c.colunas:
+                if col.tipo != TipoCampo.LISTA or col.lista is None:
+                    continue
+                validos = {o.valor for o in opcoes(catalogo, col, respostas)}
+                for n, linha_tab in enumerate(valor, start=1):
+                    v = linha_tab.get(col.id) if isinstance(linha_tab, dict) else None
+                    if v not in (None, "") and str(v) not in validos:
+                        erros[c.id] = f"Linha {n}: escolha “{col.rotulo}” da lista."
+    return erros
 
 
 # ---------- rotas ----------
@@ -124,9 +149,8 @@ def listar_processos(_u: UsuarioDep, repo: RepoDep, q: str = "") -> list[Process
 
 @router.get("/processos/{codigo}")
 def obter_processo(codigo: str, usuario: UsuarioDep, repo: RepoDep) -> dict[str, Any]:
-    p = _processo(repo, codigo)
+    p = obter_processo_ou_404(repo, codigo)
     dados = p.model_dump(by_alias=True)
-    # valores do sistema já resolvidos para a tela
     for passo in dados["formulario"]["passos"]:
         for secao in passo["secoes"]:
             for campo in secao["campos"]:
@@ -142,86 +166,32 @@ def opcoes_do_campo(
     _u: UsuarioDep,
     repo: RepoDep,
     catalogo: CatalogoDep,
+    coluna: str | None = None,
 ) -> list[OpcaoLista]:
-    campo = _campo(_processo(repo, codigo).formulario, campo_id)
+    campo = _campo(obter_processo_ou_404(repo, codigo).formulario, campo_id, coluna)
     if campo.tipo != TipoCampo.LISTA or campo.lista is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma lista")
-    return _opcoes(catalogo, campo, dict(request.query_params))
+    valores = {k: v for k, v in request.query_params.items() if k != "coluna"}
+    return opcoes(catalogo, campo, valores)
 
 
 @router.post("/processos/{codigo}/solicitacoes", status_code=status.HTTP_201_CREATED)
 def enviar_solicitacao(
-    codigo: str,
-    envio: Envio,
-    usuario: UsuarioDep,
-    repo: RepoDep,
-    catalogo: CatalogoDep,
-    usuarios: RepoUsuariosDep,
+    codigo: str, envio: Envio, usuario: UsuarioDep, repo: RepoDep, catalogo: CatalogoDep
 ) -> SolicitacaoCriada:
-    p = _processo(repo, codigo)
+    p = obter_processo_ou_404(repo, codigo)
     form = p.formulario
     respostas = dict(envio.respostas)
 
-    # 1. Campos somente leitura: o servidor decide o valor
-    for c in form.campos():
+    for c in form.campos():  # somente leitura: o servidor decide o valor
         if c.somente_leitura:
-            respostas[c.id] = _valor_sistema(c.padrao, usuario)
+            respostas[c.id] = _valor_sistema(c.padrao, usuario)  # sem padrão: vem da lista
 
-    # 2. Listas: a escolha precisa existir; os campos automáticos vêm da linha escolhida
-    erros: dict[str, str] = {}
-    for c in form.campos():
-        if c.tipo != TipoCampo.LISTA or c.lista is None or respostas.get(c.id) in (None, ""):
-            continue
-        linha = next(
-            (o for o in _opcoes(catalogo, c, respostas) if o.valor == str(respostas[c.id])), None
-        )
-        if linha is None:
-            erros[c.id] = "Escolha uma opção da lista."
-            continue
-        for coluna, destino in c.lista.preenche.items():
-            respostas[destino] = linha.extras.get(coluna)
-
-    # 3. Regras do formulário (obrigatórios visíveis, tipos, opções)
-    erros |= validar_respostas(form, respostas)
+    erros = _conferir_listas(form, respostas, catalogo)
+    erros |= {k: v for k, v in validar_respostas(form, respostas).items() if k not in erros}
     if erros:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"campos": erros})
 
-    # 4. Quem recebe o pedido: primeira etapa humana
-    etapa = next((e for e in p.etapas if e.tipo in (TipoEtapa.APROVACAO, TipoEtapa.TAREFA)), None)
-    responsavel = None
-    if etapa and etapa.responsavel and etapa.responsavel.procedure:
-        params = {k: respostas.get(v) for k, v in etapa.responsavel.parametros.items()}
-        linhas = catalogo.executar(etapa.responsavel.procedure, params)
-        logins = [str(linha["login"]) for linha in linhas]
-        nomes = {u.login: u.nome for u in usuarios.listar()}
-        responsavel = ", ".join(nomes.get(login, login) for login in logins) or None
-
-    s = repo.criar_solicitacao(
-        p,
-        solicitante=usuario.login,
-        dados=limpar_respostas(form, respostas),
-        situacao=f"Aguardando {etapa.titulo.lower()}" if etapa else "Concluída",
-    )
-    return SolicitacaoCriada(
-        protocolo=s.protocolo,
-        situacao=s.situacao,
-        responsavel=responsavel,
-        prazo_dias_uteis=etapa.prazo_dias_uteis if etapa else None,
-    )
-
-
-@router.get("/solicitacoes/minhas")
-def minhas_solicitacoes(usuario: UsuarioDep, repo: RepoDep) -> list[SolicitacaoResumo]:
-    saida = []
-    for s in repo.solicitacoes_de(usuario.login):
-        p = repo.obter(s.processo)
-        saida.append(
-            SolicitacaoResumo(
-                protocolo=s.protocolo,
-                processo=s.processo,
-                nome_processo=p.nome if p else s.processo,
-                situacao=s.situacao,
-                criada_em=s.criada_em.isoformat(),
-            )
-        )
-    return saida
+    inst = repo.nova_instancia(p, usuario.login, limpar_respostas(form, respostas), agora_local())
+    criar_motor(repo, catalogo).iniciar(p, inst)
+    return SolicitacaoCriada(protocolo=inst.protocolo)

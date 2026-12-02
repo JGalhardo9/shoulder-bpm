@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { api, ErrosDeCampo, type Campo, type Processo, type SolicitacaoCriada } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, ErrosDeCampo, type Campo, type Processo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
 import { errosDoPasso, visivel, vazio, type Respostas } from "../formulario/condicoes";
 
@@ -31,6 +31,8 @@ function textoResposta(campo: Campo, v: unknown, rotulosLista: Record<string, st
   if (campo.tipo === "escolha_multipla")
     return (v as string[]).map((x) => campo.opcoes.find((o) => o.valor === x)?.rotulo ?? x).join(", ");
   if (campo.tipo === "data" && typeof v === "string") return v.split("-").reverse().join("/");
+  if (campo.tipo === "anexo" && Array.isArray(v)) return v.map((a: { nome: string }) => a.nome).join(", ");
+  if (campo.tipo === "tabela" && Array.isArray(v)) return `${v.length} linha${v.length === 1 ? "" : "s"}`;
   return String(v);
 }
 
@@ -43,7 +45,8 @@ export default function Preencher() {
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erroGeral, setErroGeral] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const [criado, setCriado] = useState<SolicitacaoCriada | null>(null);
+  const [enviado, setEnviado] = useState(false);
+  const navigate = useNavigate();
   // lido uma única vez, antes de qualquer salvamento
   const [rascunho] = useState(() => lerRascunho(codigo));
   const [alterado, setAlterado] = useState(false);
@@ -69,8 +72,8 @@ export default function Preencher() {
 
   // salvamento automático do rascunho neste navegador (só depois de a pessoa mexer)
   useEffect(() => {
-    if (processo && alterado && !criado) salvarRascunho(codigo, respostas);
-  }, [codigo, processo, respostas, alterado, criado]);
+    if (processo && alterado && !enviado) salvarRascunho(codigo, respostas);
+  }, [codigo, processo, respostas, alterado, enviado]);
 
   const guardarRotulo = useCallback(
     (id: string, rotulo: string) => setRotulosLista((m) => (m[id] === rotulo ? m : { ...m, [id]: rotulo })),
@@ -118,9 +121,10 @@ export default function Preencher() {
     setEnviando(true);
     setErroGeral(null);
     try {
-      setCriado(await api.enviar(codigo, respostas));
+      const { protocolo } = await api.enviar(codigo, respostas);
+      setEnviado(true);
       salvarRascunho(codigo, null);
-      window.scrollTo({ top: 0 });
+      navigate(`/pedidos/${protocolo}`, { state: { enviado: true } });
     } catch (err) {
       if (err instanceof ErrosDeCampo) {
         setErros(err.campos);
@@ -139,27 +143,6 @@ export default function Preencher() {
     salvarRascunho(codigo, null);
     window.location.reload();
   };
-
-  if (criado) {
-    return (
-      <section className="cartao cartao-destaque sucesso">
-        <span className="codigo-processo">{processo.codigo} · {processo.nome}</span>
-        <h1>Solicitação enviada</h1>
-        <p className="protocolo">Protocolo <strong>#{criado.protocolo}</strong></p>
-        <p style={{ margin: 0 }}>
-          {criado.situacao}
-          {criado.responsavel && <> · com <strong>{criado.responsavel}</strong></>}
-          {criado.prazo_dias_uteis !== null && (
-            <> · prazo de {criado.prazo_dias_uteis} dia{criado.prazo_dias_uteis === 1 ? "" : "s"} útil{criado.prazo_dias_uteis === 1 ? "" : "s"}</>
-          )}
-        </p>
-        <div className="acoes">
-          <Link to="/acompanhar" className="botao">Acompanhar meus pedidos</Link>
-          <Link to="/processos" className="botao botao-secundario">Voltar aos processos</Link>
-        </div>
-      </section>
-    );
-  }
 
   const etapasHumanas = processo.etapas.filter((e) => e.tipo !== "inicio" && e.tipo !== "fim");
 

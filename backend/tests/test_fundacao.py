@@ -30,7 +30,7 @@ def test_dev_login_e_sem_solicitacoes(
     me = cliente.get("/api/me").json()
     assert me["nome"] == "Ana Silva"
 
-    assert cliente.get("/api/solicitacoes/minhas").json() == []
+    assert cliente.get("/api/pedidos/meus").json() == []
 
 
 def test_usuario_fora_do_grupo_dev(cliente: TestClient) -> None:

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import type { Usuario } from "../api";
+import { api, type Usuario } from "../api";
 
 function Marca({ destino }: { destino: string }) {
   return (
@@ -13,13 +13,21 @@ function Marca({ destino }: { destino: string }) {
 interface Props {
   usuario: Usuario;
   aoSair: () => void;
-  tarefasPendentes?: number;
 }
 
-export default function Layout({ usuario, aoSair, tarefasPendentes = 0 }: Props) {
+export default function Layout({ usuario, aoSair }: Props) {
   const [menuAberto, setMenuAberto] = useState(false);
+  const [tarefasPendentes, setTarefasPendentes] = useState(0);
   const local = useLocation();
   useEffect(() => setMenuAberto(false), [local.pathname]);
+  // contagem de tarefas atualizada a cada troca de tela
+  useEffect(() => {
+    const atualizar = () =>
+      api.minhasTarefas().then((t) => setTarefasPendentes(t.length)).catch(() => undefined);
+    atualizar();
+    window.addEventListener("bpm:tarefas-mudaram", atualizar);
+    return () => window.removeEventListener("bpm:tarefas-mudaram", atualizar);
+  }, [local.pathname]);
 
   // Duas telas iniciais para DEV: Workspace (/processos) e Administração (/admin)
   const naAdmin = usuario.eh_dev && local.pathname.startsWith("/admin");
@@ -73,7 +81,11 @@ export default function Layout({ usuario, aoSair, tarefasPendentes = 0 }: Props)
             <NavLink to="/processos" className={classe}>Processos</NavLink>
             <NavLink to="/tarefas" className={classe}>
               Minhas tarefas
-              {tarefasPendentes > 0 && <span className="selo">{tarefasPendentes}</span>}
+              {tarefasPendentes > 0 && (
+            <span className="selo" aria-label={`${tarefasPendentes} pendente${tarefasPendentes === 1 ? "" : "s"}`}>
+              {tarefasPendentes}
+            </span>
+          )}
             </NavLink>
             <NavLink to="/acompanhar" className={classe}>Acompanhar</NavLink>
           </>

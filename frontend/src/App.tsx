@@ -3,10 +3,13 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { api, NaoAutenticado, type Usuario } from "./api";
 import Layout from "./components/Layout";
 import EmConstrucao from "./pages/EmConstrucao";
+import Acompanhar from "./pages/Acompanhar";
 import Admin from "./pages/Admin";
 import Preencher from "./pages/Preencher";
 import Processos from "./pages/Processos";
 import Login from "./pages/Login";
+import MinhasTarefas from "./pages/MinhasTarefas";
+import PedidoDetalhe from "./pages/PedidoDetalhe";
 import Usuarios from "./pages/Usuarios";
 
 export default function App() {
@@ -45,8 +48,9 @@ export default function App() {
         <Route index element={<Navigate to="/processos" replace />} />
         <Route path="processos" element={<Processos usuario={usuario} />} />
         <Route path="processos/:codigo" element={<Preencher />} />
-        <Route path="tarefas" element={<EmConstrucao titulo="Minhas tarefas" fase={6} />} />
-        <Route path="acompanhar" element={<EmConstrucao titulo="Acompanhar" fase={6} />} />
+        <Route path="tarefas" element={<MinhasTarefas />} />
+        <Route path="acompanhar" element={<Acompanhar />} />
+        <Route path="pedidos/:protocolo" element={<PedidoDetalhe />} />
         {usuario.eh_dev && (
           <>
             <Route path="admin" element={<Admin />} />

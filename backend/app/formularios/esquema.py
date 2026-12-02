@@ -53,6 +53,7 @@ class Campo(Modelo):
     mostrar_quando: dict[str, Any] | None = None
     largura: int = Field(default=1, ge=1, le=3)  # colunas de 3 na tela larga
     texto: str | None = None  # conteúdo do campo informativo
+    colunas: list["Campo"] = []  # campo do tipo tabela: colunas de cada linha
 
 
 class Secao(Modelo):

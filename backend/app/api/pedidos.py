@@ -1,0 +1,398 @@
+"""Minhas tarefas, decisão e acompanhamento dos pedidos (linha do tempo e comentários)."""
+
+from datetime import date, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+
+from app.api.deps import RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.processos import (
+    CatalogoDep,
+    RepoDep,
+    agora_local,
+    criar_motor,
+    obter_processo_ou_404,
+    opcoes,
+)
+from app.catalogo.simulado import CatalogoSimulado
+from app.construtor.definicao import Processo, TipoEtapa
+from app.formularios.esquema import Campo, TipoCampo
+from app.formularios.validacao import campos_visiveis
+from app.motor.motor import DecisaoInvalida, Evento, Instancia, Status, TarefaJaConcluida
+
+router = APIRouter(prefix="/api", tags=["pedidos"])
+
+SITUACAO = {
+    Status.CONCLUIDA: "Concluída",
+    Status.REPROVADA: "Reprovada",
+    Status.ERRO_AUTOMACAO: "Erro na automação · a TI foi avisada",
+}
+
+
+# ---------- modelos de saída ----------
+
+
+class TarefaResumo(BaseModel):
+    id: int
+    titulo: str
+    protocolo: str
+    processo: str
+    nome_processo: str
+    solicitante: str
+    criada_em: datetime
+    prazo: date | None
+    atrasada: bool
+    vence_hoje: bool
+
+
+class PedidoResumo(BaseModel):
+    protocolo: str
+    processo: str
+    nome_processo: str
+    status: str
+    situacao: str
+    criada_em: datetime
+    etapas_total: int
+    etapas_feitas: int
+
+
+class EtapaLinha(BaseModel):
+    id: str
+    titulo: str
+    tipo: str
+    estado: str  # feito, atual, pendente, cancelado, erro
+    responsavel: str | None
+    prazo: date | None
+    concluida_por: str | None
+    concluida_em: datetime | None
+
+
+class EventoSaida(BaseModel):
+    em: datetime
+    tipo: str
+    titulo: str
+    detalhe: str | None
+    usuario: str | None
+
+
+class CampoLido(BaseModel):
+    rotulo: str
+    valor: str
+    linhas: list[dict[str, str]] | None = None  # tabelas
+
+
+class PassoLido(BaseModel):
+    titulo: str
+    campos: list[CampoLido]
+
+
+class TarefaAberta(BaseModel):
+    id: int
+    titulo: str
+    tipo: str
+    versao: int
+
+
+class Pedido(BaseModel):
+    protocolo: str
+    processo: str
+    nome_processo: str
+    status: str
+    situacao: str
+    solicitante: str
+    criada_em: datetime
+    concluida_em: datetime | None
+    etapas: list[EtapaLinha]
+    eventos: list[EventoSaida]
+    dados: list[PassoLido]
+    minha_tarefa: TarefaAberta | None
+
+
+class Decisao(BaseModel):
+    decisao: str
+    observacao: str | None = Field(default=None, max_length=2000)
+    versao: int
+
+
+class NovoComentario(BaseModel):
+    texto: str = Field(min_length=1, max_length=2000)
+
+
+# ---------- apoio ----------
+
+
+def _nomes(usuarios: RepoUsuariosDep) -> dict[str, str]:
+    return {u.login: u.nome for u in usuarios.listar()}
+
+
+def _texto(campo: Campo, valor: Any, dados: dict[str, Any], catalogo: CatalogoSimulado) -> str:
+    if valor in (None, "", []):
+        return "—"
+    if campo.tipo == TipoCampo.LISTA and campo.lista:
+        rotulos = {o.valor: o.rotulo for o in opcoes(catalogo, campo, dados)}
+        return rotulos.get(str(valor), str(valor))
+    if campo.tipo in (TipoCampo.ESCOLHA_UNICA, TipoCampo.ESCOLHA_MULTIPLA):
+        rotulos = {o.valor: o.rotulo for o in campo.opcoes}
+        itens = valor if isinstance(valor, list) else [valor]
+        return ", ".join(rotulos.get(str(v), str(v)) for v in itens)
+    if campo.tipo == TipoCampo.DATA and isinstance(valor, str):
+        return "/".join(reversed(valor.split("-")))
+    if campo.tipo == TipoCampo.ANEXO and isinstance(valor, list):
+        return ", ".join(str(a.get("nome")) for a in valor if isinstance(a, dict))
+    if campo.tipo == TipoCampo.TABELA and isinstance(valor, list):
+        return f"{len(valor)} linha{'s' if len(valor) != 1 else ''}"
+    return str(valor)
+
+
+def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) -> list[PassoLido]:
+    visiveis = {c.id for c in campos_visiveis(p.formulario, inst.dados)}
+    saida = []
+    for passo in p.formulario.passos:
+        campos = []
+        for c in passo.campos():
+            if c.id not in visiveis or c.tipo == TipoCampo.INFORMATIVO:
+                continue
+            valor = inst.dados.get(c.id)
+            linhas = None
+            if c.tipo == TipoCampo.TABELA and isinstance(valor, list):
+                linhas = [
+                    {
+                        col.rotulo: _texto(col, lin.get(col.id), inst.dados, catalogo)
+                        for col in c.colunas
+                    }
+                    for lin in valor
+                    if isinstance(lin, dict)
+                ]
+            campos.append(
+                CampoLido(
+                    rotulo=c.rotulo, valor=_texto(c, valor, inst.dados, catalogo), linhas=linhas
+                )
+            )
+        if campos:
+            saida.append(PassoLido(titulo=passo.titulo, campos=campos))
+    return saida
+
+
+def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLinha]:
+    passou = {e.etapa_id for e in inst.eventos if e.etapa_id}
+    com_erro = {e.etapa_id for e in inst.eventos if e.tipo == "erro"}
+    tarefas = {t.etapa_id: t for t in inst.tarefas}
+    saida = []
+    for etapa in p.etapas:
+        if etapa.tipo in (TipoEtapa.INICIO, TipoEtapa.REGRA, TipoEtapa.AVISO):
+            continue
+        t = tarefas.get(etapa.id)
+        if etapa.id in com_erro:
+            estado = "erro"
+        elif etapa.id == inst.etapa_atual:
+            estado = "atual"
+        elif (
+            (t and t.status == "concluida")
+            or (etapa.id in passou and etapa.tipo == TipoEtapa.AUTOMACAO)
+            or etapa.tipo == TipoEtapa.FIM
+            and inst.status == Status.CONCLUIDA
+        ):
+            estado = "feito"
+        elif inst.status != Status.EM_ANDAMENTO:
+            estado = "cancelado"
+        else:
+            estado = "pendente"
+        if t:
+            responsavel = ", ".join(nomes.get(r, r) for r in t.responsaveis) or None
+        elif etapa.tipo == TipoEtapa.AUTOMACAO:
+            responsavel = "Sistema (automático)"
+        else:
+            responsavel = etapa.responsavel.descricao if etapa.responsavel else None
+        saida.append(
+            EtapaLinha(
+                id=etapa.id,
+                titulo=etapa.titulo,
+                tipo=etapa.tipo.value,
+                estado=estado,
+                responsavel=responsavel,
+                prazo=t.prazo if t else None,
+                concluida_por=nomes.get(t.concluida_por, t.concluida_por)
+                if t and t.concluida_por
+                else None,
+                concluida_em=t.concluida_em if t else None,
+            )
+        )
+    return saida
+
+
+def _situacao(inst: Instancia, nomes: dict[str, str]) -> str:
+    if inst.status in SITUACAO:
+        return SITUACAO[inst.status]
+    t = inst.tarefa_aberta()
+    if t is None:
+        return "Em andamento"
+    quem = ", ".join(nomes.get(r, r) for r in t.responsaveis)
+    prazo = f" · até {t.prazo.strftime('%d/%m')}" if t.prazo else ""
+    return f"Aguardando {t.titulo.lower()} · com {quem}{prazo}"
+
+
+def _pode_ver(inst: Instancia, usuario: UsuarioLogado) -> bool:
+    envolvidos = {inst.solicitante} | {r for t in inst.tarefas for r in t.responsaveis}
+    return usuario.eh_dev or usuario.login in envolvidos
+
+
+def _pedido(
+    inst: Instancia,
+    p: Processo,
+    usuario: UsuarioLogado,
+    nomes: dict[str, str],
+    catalogo: CatalogoSimulado,
+) -> Pedido:
+    aberta = inst.tarefa_aberta()
+    minha = (
+        TarefaAberta(
+            id=aberta.id,
+            titulo=aberta.titulo,
+            tipo=next(e.tipo.value for e in p.etapas if e.id == aberta.etapa_id),
+            versao=aberta.versao,
+        )
+        if aberta and usuario.login in aberta.responsaveis
+        else None
+    )
+    return Pedido(
+        protocolo=inst.protocolo,
+        processo=p.codigo,
+        nome_processo=p.nome,
+        status=inst.status,
+        situacao=_situacao(inst, nomes),
+        solicitante=nomes.get(inst.solicitante, inst.solicitante),
+        criada_em=inst.criada_em,
+        concluida_em=inst.concluida_em,
+        etapas=_etapas(p, inst, nomes),
+        eventos=[
+            EventoSaida(
+                em=e.em,
+                tipo=e.tipo,
+                titulo=e.titulo,
+                detalhe=e.detalhe,
+                usuario=nomes.get(e.usuario, e.usuario) if e.usuario else None,
+            )
+            for e in reversed(inst.eventos)
+        ],
+        dados=_dados_legiveis(p, inst, catalogo),
+        minha_tarefa=minha,
+    )
+
+
+def _instancia_visivel(repo: RepoDep, protocolo: str, usuario: UsuarioLogado) -> Instancia:
+    inst = repo.instancia(protocolo)
+    if inst is None or not _pode_ver(inst, usuario):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pedido não encontrado")
+    return inst
+
+
+# ---------- rotas ----------
+
+
+@router.get("/tarefas/minhas")
+def minhas_tarefas(
+    usuario: UsuarioDep, repo: RepoDep, usuarios: RepoUsuariosDep
+) -> list[TarefaResumo]:
+    nomes = _nomes(usuarios)
+    hoje = agora_local().date()
+    saida = []
+    for t, inst in repo.tarefas_abertas_de(usuario.login):
+        p = repo.obter(inst.processo)
+        saida.append(
+            TarefaResumo(
+                id=t.id,
+                titulo=t.titulo,
+                protocolo=inst.protocolo,
+                processo=inst.processo,
+                nome_processo=p.nome if p else inst.processo,
+                solicitante=nomes.get(inst.solicitante, inst.solicitante),
+                criada_em=t.criada_em,
+                prazo=t.prazo,
+                atrasada=bool(t.prazo and t.prazo < hoje),
+                vence_hoje=t.prazo == hoje,
+            )
+        )
+    # atrasadas primeiro, depois por prazo; sem prazo por último
+    return sorted(saida, key=lambda t: (t.prazo is None, t.prazo or date.max, t.criada_em))
+
+
+@router.post("/tarefas/{tarefa_id}/decisao")
+def decidir(
+    tarefa_id: int,
+    dados: Decisao,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+) -> Pedido:
+    achado = repo.tarefa(tarefa_id)
+    if achado is None or usuario.login not in achado[0].responsaveis:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tarefa não encontrada")
+    _t, inst = achado
+    p = obter_processo_ou_404(repo, inst.processo)
+    try:
+        criar_motor(repo, catalogo).decidir(
+            p, inst, tarefa_id, dados.decisao, dados.observacao, usuario.login, dados.versao
+        )
+    except TarefaJaConcluida as erro:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Esta tarefa já foi concluída por outra pessoa."
+        ) from erro
+    except DecisaoInvalida as erro:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
+    return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
+
+
+@router.get("/pedidos/meus")
+def meus_pedidos(
+    usuario: UsuarioDep, repo: RepoDep, usuarios: RepoUsuariosDep
+) -> list[PedidoResumo]:
+    nomes = _nomes(usuarios)
+    saida = []
+    for inst in repo.instancias_de(usuario.login):
+        p = obter_processo_ou_404(repo, inst.processo)
+        etapas = _etapas(p, inst, nomes)
+        saida.append(
+            PedidoResumo(
+                protocolo=inst.protocolo,
+                processo=p.codigo,
+                nome_processo=p.nome,
+                status=inst.status,
+                situacao=_situacao(inst, nomes),
+                criada_em=inst.criada_em,
+                etapas_total=len(etapas),
+                etapas_feitas=sum(1 for e in etapas if e.estado == "feito"),
+            )
+        )
+    return saida
+
+
+@router.get("/pedidos/{protocolo}")
+def obter_pedido(
+    protocolo: str,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+) -> Pedido:
+    inst = _instancia_visivel(repo, protocolo, usuario)
+    p = obter_processo_ou_404(repo, inst.processo)
+    return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
+
+
+@router.post("/pedidos/{protocolo}/comentarios", status_code=status.HTTP_201_CREATED)
+def comentar(
+    protocolo: str,
+    dados: NovoComentario,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+) -> Pedido:
+    inst = _instancia_visivel(repo, protocolo, usuario)
+    inst.eventos.append(
+        Evento(agora_local(), "comentario", "Comentário", dados.texto.strip(), usuario.login)
+    )
+    p = obter_processo_ou_404(repo, inst.processo)
+    return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)

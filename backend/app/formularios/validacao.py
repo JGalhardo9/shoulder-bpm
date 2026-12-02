@@ -36,6 +36,28 @@ def _erro_de_tipo(campo: Campo, valor: Any) -> str | None:
             validos = {o.valor for o in campo.opcoes}
             if not isinstance(valor, list) or (validos and not set(valor) <= validos):
                 return "Escolha entre as opções."
+        case TipoCampo.ANEXO:
+            if not isinstance(valor, list) or not all(
+                isinstance(a, dict) and isinstance(a.get("nome"), str) for a in valor
+            ):
+                return "Anexo inválido."
+            if len(valor) > 20:
+                return "No máximo 20 arquivos."
+        case TipoCampo.TABELA:
+            if not isinstance(valor, list) or not all(isinstance(lin, dict) for lin in valor):
+                return "Tabela inválida."
+            if len(valor) > 200:
+                return "No máximo 200 linhas."
+            for n, linha in enumerate(valor, start=1):
+                for col in campo.colunas:
+                    v = linha.get(col.id)
+                    if _vazio(v):
+                        if col.obrigatorio:
+                            return f"Linha {n}: preencha “{col.rotulo}”."
+                        continue
+                    erro = _erro_de_tipo(col, v)
+                    if erro:
+                        return f"Linha {n}, “{col.rotulo}”: {erro}"
         case TipoCampo.TEXTO | TipoCampo.TEXTO_LONGO | TipoCampo.LISTA:
             if not isinstance(valor, str | int):
                 return "Valor inválido."

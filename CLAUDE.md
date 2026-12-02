@@ -256,7 +256,24 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Separadas da plataforma atual:** nada é compartilhado com as tabelas de controle dela (incluindo usuários), porque ela segue rodando os processos que ainda não migraram.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`), trocadas por um seletor no topo do menu, que quem não é DEV não vê.
 - **Workspace (01/12/2026).** O espaço do usuário se chama **Workspace**, e a tela Início foi retirada. A primeira aba é **Processos**, com a busca em linguagem natural e todos os processos que a pessoa pode abrir, agrupados por área. Depois vêm Minhas tarefas e Acompanhar.
-- **TIC.01 como processo de exemplo (01/12/2026).** Recriado a partir da tela da plataforma atual (`backend/app/infra/exemplos.py`), com pessoas e filiais fictícias e procedures simuladas `TIC01_*`. O campo **"Senha de Rede"** ficou de fora de propósito: o formulário não coleta senhas, porque elas ficariam gravadas nos dados do pedido e no histórico. O fluxo ainda é suposto (aprovação do supervisor da filial, depois a automação que libera os acessos) até o Juliano confirmar o fluxo real.
+- **TIC.01 como processo de exemplo (01/12/2026).** Recriado a partir da tela da plataforma atual (`backend/app/infra/exemplos.py`), com pessoas e filiais fictícias e procedures simuladas `TIC01_*`. O campo **"Senha de Rede"** ficou de fora de propósito: o formulário não coleta senhas, porque elas ficariam gravadas nos dados do pedido e no histórico. **O TIC.01 não tem aprovação (confirmado em 02/12/2026):** enviou, a automação libera os acessos e o pedido termina. Aprovação só existe nos processos que precisam dela.
+- **CML.01 como segundo exemplo (02/12/2026).** Alteração de Vendedores nos Tickets, recriado a partir dos prints da plataforma atual:
+  - Formulário em 3 passos: solicitação; ticket da loja ou pedido Cross/Vitrine; evidências e motivo.
+  - Tem tabelas de itens e anexos.
+  - Etapa **Aprovação Gerência Comercial** (prazo de 2 dias úteis). Reprovar exige motivo.
+  - Depois vem a automação simulada `CML01_ALTERAR_VENDEDOR_VENDA_NEW`.
+  - Ficaram de fora por ora: o lote de pedidos Omni e os botões "Validar pedido" e "Carrega itens do ticket", que no MVP viram listas e validações por procedure.
+  - Os anexos guardam só o nome e o tamanho do arquivo no protótipo.
+- **Motor no protótipo (02/12/2026).** `backend/app/motor/motor.py`, em Python puro e testado sem banco.
+  - Etapas humanas viram tarefas com prazo em dias úteis.
+  - Regras desviam o caminho.
+  - Automações rodam **na hora**, sem fila nem worker no protótipo; a fila com retentativa entra no MVP.
+  - Decisão dupla (outra aba ou outra pessoa) responde 409.
+  - Só o solicitante, os responsáveis e os DEVs veem um pedido.
+- **Telas do Workspace (02/12/2026).**
+  - **Minhas tarefas:** atrasadas primeiro, com o contador no menu.
+  - **Página do pedido:** etapas, histórico com comentários, dados lidos e o painel de decisão quando a etapa está com a pessoa.
+  - **Acompanhar:** os pedidos da pessoa com barra de progresso.
 - **Identidade visual Shoulder (01/12/2026).** Segue o brandbook v1.0:
   - Cores: White Swan `#EEE6D9` e Taffy `#C49863` como principais, Avocado `#564F19` como terciária, e preto.
   - Fontes: Shoulder Serif nos títulos e Shoulder Sans nos textos.
