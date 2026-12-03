@@ -437,7 +437,6 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .acoes-item button:hover { color: var(--texto); }
 .abas-previa { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--borda); }
 .secao-previa { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; }
-.coluna-previa .grade-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .coluna-previa h3.titulo-secao {
   margin: 8px 0 0; font-family: var(--fonte-texto); font-size: 12px; font-weight: 600; text-transform: uppercase;
   letter-spacing: 0.1em; color: var(--texto-3);
