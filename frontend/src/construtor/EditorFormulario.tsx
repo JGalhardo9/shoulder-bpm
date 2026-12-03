@@ -139,7 +139,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
               <div key={si} className="bloco-secao">
                 <div className="linha-titulo">
                   <span className="numero-secao" title={`Seção ${si + 1} do passo ${pi + 1}`}>{si + 1}</span>
-                  <input className="titulo-secao-input" placeholder="Seção sem título" aria-label={`Título da seção ${si + 1}`}
+                  <input className="titulo-secao-input" placeholder={`Seção ${si + 1}`} aria-label={`Título da seção ${si + 1}`}
                     value={secao.titulo ?? ""}
                     onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
                 </div>
@@ -163,16 +163,16 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                   })}
                 </ul>
                 <label className="adicionar-campo">
-                  <span className="visualmente-oculto">Adicionar campo</span>
+                  <span className="visualmente-oculto">Adicionar componente</span>
                   <select value="" onChange={(e) => e.target.value && adicionarCampo(pi, si, e.target.value as TipoCampo)}>
-                    <option value="">+ Adicionar campo…</option>
+                    <option value="">+ Adicionar componente</option>
                     {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
                   </select>
                 </label>
               </div>
             ))}
             <button type="button" className="botao-link" onClick={() =>
-              alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: `Seção ${p.formulario.passos[pi].secoes.length + 1}`, campos: [] }))}>
+              alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: null, campos: [] }))}>
               + Seção
             </button>
           </div>
