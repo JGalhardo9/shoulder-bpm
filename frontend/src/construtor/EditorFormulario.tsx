@@ -1,4 +1,6 @@
+import { Eye, PencilRuler } from "lucide-react";
 import { useState } from "react";
+import { Segmentado } from "@/components/ui/escolhas";
 import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
 import { visivel, type Respostas } from "../formulario/condicoes";
@@ -48,6 +50,7 @@ interface Props {
 }
 
 export default function EditorFormulario({ processo, catalogo, idsComProblema, aoMudar }: Props) {
+  const [modo, setModo] = useState<"montar" | "previa">("montar");
   const [sel, setSel] = useState<Caminho | null>(null);
   const [passoPrevia, setPassoPrevia] = useState(0);
   const [respostasPrevia, setRespostasPrevia] = useState<Respostas>({});
@@ -106,6 +109,18 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
   const respostasVisao: Respostas = { ...padroes, ...respostasPrevia };
 
   return (
+    <div className="flex flex-col gap-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <Segmentado<"montar" | "previa"> rotulo="Modo do formulário" valor={modo} aoMudar={setModo}
+        opcoes={[
+          { valor: "montar", rotulo: <span className="inline-flex items-center gap-1.5"><PencilRuler className="size-4" /> Montar</span> },
+          { valor: "previa", rotulo: <span className="inline-flex items-center gap-1.5"><Eye className="size-4" /> Pré-visualização</span> },
+        ]} />
+      <span className="text-sm text-muted-foreground">
+        {modo === "montar" ? "Monte os passos e campos; veja o resultado em Pré-visualização." : "Assim o usuário verá o formulário. Dá para preencher para testar."}
+      </span>
+    </div>
+    {modo === "montar" ? (
     <div className="editor-form">
       {/* ---------- estrutura ---------- */}
       <section className="cartao coluna-estrutura" aria-label="Estrutura do formulário">
@@ -177,9 +192,10 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
           <PropriedadesCampo campo={campoSel} processo={processo} catalogo={catalogo} aoMudar={mudarCampo} />
         )}
       </section>
-
-      {/* ---------- pré-visualização ---------- */}
-      <section className="cartao coluna-previa" aria-label="Pré-visualização">
+    </div>
+    ) : (
+      /* ---------- pré-visualização ---------- */
+      <section className="cartao coluna-previa mx-auto w-full max-w-4xl" aria-label="Pré-visualização">
         <div className="cabecalho-cartao">
           <h2>Pré-visualização</h2>
           <span className="legenda">como o usuário verá</span>
@@ -214,6 +230,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
         })}
         {camposPrevia.every((s) => s.campos.length === 0) && <div className="vazio">Este passo ainda não tem campos.</div>}
       </section>
+    )}
     </div>
   );
 }

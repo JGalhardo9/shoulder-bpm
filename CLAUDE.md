@@ -299,7 +299,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
     - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".
   - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.
-  - **Formulário:** a pré-visualização ao vivo busca as listas do rascunho pela API, mas só de procedures de lista do catálogo.
+  - **Formulário:** dois modos no topo (03/12/2026): **Montar** (estrutura e campo lado a lado) e **Pré-visualização** (largura toda, dá para preencher para testar). A pré-visualização busca as listas do rascunho pela API, mas só de procedures de lista do catálogo.
   - **Rascunho:** só é gravado quando alguém altera algo. Publicar cria uma versão nova e imutável.
   - **Verificação ao publicar:** feita em `backend/app/construtor/validacao.py`.
 - **Telas do Workspace (02/12/2026).**

@@ -412,7 +412,7 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .react-flow__handle { width: 10px; height: 10px; background: var(--taffy); border: 2px solid #fff; }
 .react-flow__edge-text { font-size: 12px; font-weight: 600; }
 
-.editor-form { display: grid; grid-template-columns: 300px 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+.editor-form { display: grid; grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); gap: 16px; align-items: start; }
 .editor-form .cartao { padding: 18px; }
 .editor-form h2 { font-size: 18px; }
 .coluna-estrutura, .coluna-propriedades { max-height: 760px; overflow-y: auto; }
@@ -443,10 +443,6 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
   letter-spacing: 0.1em; color: var(--texto-3);
 }
 
-@media (max-width: 1300px) {
-  .editor-form { grid-template-columns: 280px minmax(0, 1fr); }
-  .coluna-previa { grid-column: 1 / -1; }
-}
 @media (max-width: 1000px) {
   .fluxo-e-painel, .editor-form { grid-template-columns: 1fr; }
   .tela-fluxo { height: 480px; }
