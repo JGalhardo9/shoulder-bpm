@@ -153,8 +153,8 @@ export default function Preencher() {
         <span className="codigo-processo">{processo.codigo} · {processo.area}</span>
         <h1>{processo.nome}</h1>
         <ol className="progresso" aria-label="Passos do formulário">
-          {[...passos.map((p) => p.titulo), "Revisão"].map((titulo, i) => (
-            <li key={titulo} className={i === passo ? "atual" : i < passo ? "feito" : ""}
+          {[...passos.map((p, i) => p.titulo || `Passo ${i + 1}`), "Revisão"].map((titulo, i) => (
+            <li key={i} className={i === passo ? "atual" : i < passo ? "feito" : ""}
               aria-current={i === passo ? "step" : undefined}>
               <span className="numero">{i + 1}</span>
               <span className="titulo">{titulo}</span>
@@ -191,9 +191,9 @@ export default function Preencher() {
       {naRevisao && (
         <>
           {passos.map((p, i) => (
-            <section key={p.titulo} className="cartao">
+            <section key={i} className="cartao">
               <div className="cabecalho-cartao">
-                <h2>{p.titulo}</h2>
+                <h2>{p.titulo || `Passo ${i + 1}`}</h2>
                 <button type="button" className="botao-link" onClick={() => setPasso(i)}>Alterar</button>
               </div>
               <dl className="revisao">

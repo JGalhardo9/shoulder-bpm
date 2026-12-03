@@ -126,7 +126,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
           <div key={pi} className="bloco-passo">
             <div className="linha-titulo">
               <span className="numero-passo">{pi + 1}</span>
-              <input aria-label={`Título do passo ${pi + 1}`} value={passo.titulo}
+              <input aria-label={`Título do passo ${pi + 1}`} placeholder={`Passo ${pi + 1}`} value={passo.titulo}
                 onChange={(e) => alterar((p) => { p.formulario.passos[pi].titulo = e.target.value; })} />
               {passos.length > 1 && (
                 <button type="button" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover passo" aria-label={`Remover passo ${pi + 1}`}
@@ -184,7 +184,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
           </div>
         ))}
         <button type="button" className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
-          onClick={() => alterar((p) => p.formulario.passos.push({ titulo: `Passo ${p.formulario.passos.length + 1}`, secoes: [{ titulo: null, campos: [] }] }))}>
+          onClick={() => alterar((p) => p.formulario.passos.push({ titulo: "", secoes: [{ titulo: null, campos: [] }] }))}>
           <Plus className="size-4" /> Adicionar passo
         </button>
       </section>
@@ -210,7 +210,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
           {passos.map((p, i) => (
             <button key={i} type="button" role="tab" aria-selected={i === passoPrevia}
               className={i === passoPrevia ? "ativa" : ""} onClick={() => setPassoPrevia(i)}>
-              {i + 1}. {p.titulo}
+              {i + 1}. {p.titulo || `Passo ${i + 1}`}
             </button>
           ))}
         </div>

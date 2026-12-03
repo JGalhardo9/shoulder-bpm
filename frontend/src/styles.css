@@ -417,6 +417,7 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .editor-form h2 { font-size: 18px; }
 .coluna-estrutura, .coluna-propriedades { max-height: 760px; overflow-y: auto; }
 .coluna-estrutura { display: flex; flex-direction: column; gap: 16px; }
+.coluna-estrutura .bloco-passo:last-of-type { border-bottom: none; padding-bottom: 0; }
 .bloco-passo { display: flex; flex-direction: column; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--borda-suave); }
 .linha-titulo { display: flex; gap: 6px; align-items: center; }
 .numero-passo {
