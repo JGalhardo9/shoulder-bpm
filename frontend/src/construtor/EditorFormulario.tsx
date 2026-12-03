@@ -110,15 +110,12 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
 
   return (
     <div className="flex flex-col gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div>
       <Segmentado<"montar" | "previa"> rotulo="Modo do formulário" valor={modo} aoMudar={setModo}
         opcoes={[
           { valor: "montar", rotulo: <span className="inline-flex items-center gap-1.5"><PencilRuler className="size-4" /> Montar</span> },
           { valor: "previa", rotulo: <span className="inline-flex items-center gap-1.5"><Eye className="size-4" /> Pré-visualização</span> },
         ]} />
-      <span className="text-sm text-muted-foreground">
-        {modo === "montar" ? "Monte os passos e campos; veja o resultado em Pré-visualização." : "Assim o usuário verá o formulário. Dá para preencher para testar."}
-      </span>
     </div>
     {modo === "montar" ? (
     <div className="editor-form">
