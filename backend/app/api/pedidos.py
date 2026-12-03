@@ -172,7 +172,7 @@ def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLi
     com_erro = {e.etapa_id for e in inst.eventos if e.tipo == "erro"}
     tarefas = {t.etapa_id: t for t in inst.tarefas}
     saida = []
-    for etapa in p.etapas:
+    for etapa in p.etapas_em_ordem():
         if etapa.tipo in (TipoEtapa.INICIO, TipoEtapa.REGRA, TipoEtapa.AVISO):
             continue
         t = tarefas.get(etapa.id)

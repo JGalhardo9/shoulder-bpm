@@ -250,12 +250,13 @@ def test_apagar_processo(c: TestClient) -> None:
     assert "CML.01" not in {x["codigo"] for x in c.get(URL).json()}
     assert "CML.01" not in {x["codigo"] for x in c.get("/api/processos").json()}
     assert c.get("/api/processos/CML.01").status_code == 404
-    # o pedido já feito continua consultável, e o código não é reaproveitado
+    # o pedido já feito continua consultável, e o código (citado nele) não é reaproveitado
     entrar(c, "ana.ribeiro")
     assert c.get(f"/api/pedidos/{protocolo}").json()["status"] == "concluida"
     entrar(c, "admin")
     novo = {"codigo": "CML.01", "nome": "Outro processo", "area": "Comercial"}
-    assert c.post(URL, json=novo).status_code == 409
+    r = c.post(URL, json=novo)
+    assert r.status_code == 409 and "tem pedidos no histórico" in r.json()["detail"]
 
 
 def test_responsavel_por_funcao(c: TestClient) -> None:
@@ -277,3 +278,65 @@ def test_responsavel_por_funcao(c: TestClient) -> None:
     enviar(c, "CML.01", CML01_LOJA)
     entrar(c, "carla.souza")
     assert len(c.get("/api/tarefas/minhas").json()) == 1
+
+
+def test_erro_de_formato_diz_onde_esta(c: TestClient) -> None:
+    rascunho = c.get(f"{URL}/TIC.01/rascunho").json()["processo"]
+
+    sem_nome = {k: v for k, v in rascunho.items() if k != "nome"}
+    r = c.put(f"{URL}/TIC.01/rascunho", json=sem_nome)
+    assert r.status_code == 422
+    assert r.json()["detail"] == {
+        "mensagem": "O processo ficou sem nome. Escreva o nome dele.",
+        "onde": "comecar",
+        "item": None,
+    }
+
+    raia = {k: v for k, v in rascunho["raias"][0].items() if k != "nome"}
+    r = c.put(f"{URL}/TIC.01/rascunho", json={**rascunho, "raias": [raia]})
+    detalhe = r.json()["detail"]
+    assert detalhe["onde"] == "etapas" and detalhe["item"] == raia["id"]
+    assert "ficou sem nome" in detalhe["mensagem"]
+
+    passos = rascunho["formulario"]["passos"]
+    passos[0]["secoes"][0]["campos"][0]["id"] = "Nome Inválido"
+    r = c.put(f"{URL}/TIC.01/rascunho", json=rascunho)
+    detalhe = r.json()["detail"]
+    assert detalhe["onde"] == "formulario"
+    assert detalhe["mensagem"].startswith("Formulário › Passo 1 › Seção 1: confira o identificador")
+
+
+def test_codigo_de_processo_apagado_sem_pedidos_pode_ser_usado_de_novo(c: TestClient) -> None:
+    novo = {"codigo": "TH.01", "nome": "Treinamento", "area": "RH"}
+    assert c.post(URL, json=novo).status_code == 201
+    r = c.post(URL, json=novo)
+    assert r.status_code == 409 and "Já existe um processo" in r.json()["detail"]
+    assert c.delete(f"{URL}/TH.01").status_code == 204
+    # nunca teve pedido: o código fica livre
+    assert c.post(URL, json={**novo, "nome": "Treinamento novo"}).status_code == 201
+
+
+def test_etapas_do_pedido_seguem_a_ordem_do_fluxo() -> None:
+    from app.construtor.definicao import Processo
+
+    # as formas foram criadas nesta ordem: início, fim e depois as atividades
+    p = Processo.model_validate(
+        {
+            "codigo": "RH.01",
+            "nome": "Pedido de uniforme",
+            "area": "RH",
+            "formulario": {"passos": [{"titulo": "Pedido", "secoes": [{"campos": []}]}]},
+            "etapas": [
+                {"id": "inicio", "tipo": "inicio", "titulo": "Início"},
+                {"id": "fim", "tipo": "fim", "titulo": "Fim"},
+                {"id": "preencher", "tipo": "tarefa", "titulo": "Preencher"},
+                {"id": "aprovacao", "tipo": "aprovacao", "titulo": "Aprovação"},
+            ],
+            "transicoes": [
+                ["inicio", "preencher"],
+                ["preencher", "aprovacao"],
+                ["aprovacao", "fim"],
+            ],
+        }
+    )
+    assert [e.id for e in p.etapas_em_ordem()] == ["inicio", "preencher", "aprovacao", "fim"]

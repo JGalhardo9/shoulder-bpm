@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ArrowRight, Trash2, TriangleAlert } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
+import { api, ErroComLocal, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
 import ExportarDados from "../construtor/ExportarDados";
 import ModeladorBpmn from "../construtor/ModeladorBpmn";
@@ -18,6 +18,11 @@ const ABAS: { id: Aba; titulo: string }[] = [
   { id: "publicar", titulo: "5. Publicar" },
   { id: "versoes", titulo: "Versões" },
 ];
+/** Onde o backend diz que está o problema -> aba da tela. */
+const ABA_DE: Record<string, Aba> = { comecar: "comecar", etapas: "etapas", formulario: "formulario", exportacao: "exportar" };
+const NOME_ABA: Record<string, string> = { comecar: "Começar", etapas: "Fluxo", formulario: "Formulário", exportacao: "Exportar dados" };
+/** Pedido para a aba mostrar e destacar um item (campo, etapa ou função). `n` muda a cada pedido. */
+export type Foco = { item: string | null; n: number };
 
 export default function ConstrutorEditor() {
   const { codigo = "" } = useParams();
@@ -32,7 +37,15 @@ export default function ConstrutorEditor() {
   const navegar = useNavigate();
   const [aba, setAba] = useState<Aba>("etapas");
   const [salvo, setSalvo] = useState<"salvo" | "salvando" | "erro">("salvo");
-  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
+  const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string; onde?: string | null; item?: string | null } | null>(null);
+  const [foco, setFoco] = useState<Foco>({ item: null, n: 0 });
+  /** Leva a pessoa até onde está o problema: abre a aba e destaca o item. */
+  const irPara = (onde: string | null | undefined, item: string | null | undefined) => {
+    const destino = onde ? ABA_DE[onde] : undefined;
+    if (!destino) return;
+    setAba(destino);
+    setFoco((f) => ({ item: item ?? null, n: f.n + 1 }));
+  };
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -63,9 +76,12 @@ export default function ConstrutorEditor() {
         const r = await api.salvarRascunho(p);
         setProblemas(r.problemas);
         setSalvo("salvo");
+        setAviso((a) => (a?.tipo === "erro" ? null : a)); // salvou: o erro anterior foi corrigido
       } catch (e) {
         setSalvo("erro");
-        setAviso({ tipo: "erro", texto: (e as Error).message });
+        const local = e instanceof ErroComLocal ? e : null;
+        setAviso({ tipo: "erro", texto: (e as Error).message, onde: local?.onde, item: local?.item });
+        if (local) irPara(local.onde, local.item); // leva direto para onde está o erro
       }
     }, 700);
   };
@@ -165,7 +181,22 @@ export default function ConstrutorEditor() {
         </div>
       </section>
 
-      {aviso && <p role="status" className={aviso.tipo === "erro" ? "aviso aviso-erro-caixa" : "aviso aviso-ok"}>{aviso.texto}</p>}
+      {aviso && (aviso.tipo === "erro" ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <TriangleAlert className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <strong className="block font-semibold">Não foi possível salvar</strong>
+            {aviso.texto}
+          </span>
+          {aviso.onde && ABA_DE[aviso.onde] && (
+            <button type="button" onClick={() => irPara(aviso.onde, aviso.item)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-white px-3 py-1.5 font-medium transition-colors hover:bg-destructive/10">
+              Ir para {NOME_ABA[aviso.onde]} <ArrowRight className="size-4" />
+            </button>
+          )}
+          <button type="button" onClick={() => setAviso(null)} className="text-xs underline-offset-2 hover:underline">Fechar</button>
+        </div>
+      ) : <p role="status" className="aviso aviso-ok">{aviso.texto}</p>)}
 
       {aba === "comecar" && (
         <section className="cartao">
@@ -177,7 +208,7 @@ export default function ConstrutorEditor() {
             </label>
             <label className="campo">
               Nome
-              <input value={processo.nome} onChange={(e) => mudar({ ...processo, nome: e.target.value })} />
+              <input id="processo-nome" autoFocus={aviso?.onde === "comecar"} value={processo.nome} onChange={(e) => mudar({ ...processo, nome: e.target.value })} />
             </label>
             <label className="campo">
               Área
@@ -192,7 +223,7 @@ export default function ConstrutorEditor() {
       )}
 
       {aba === "etapas" && (
-        <ModeladorBpmn key={recarga} processo={processo} catalogo={catalogo} usuarios={usuarios} funcoes={funcoes} aoMudarFuncoes={recarregarFuncoes} idsComProblema={idsComProblema} aoMudar={mudar} />
+        <ModeladorBpmn key={recarga} processo={processo} catalogo={catalogo} usuarios={usuarios} funcoes={funcoes} aoMudarFuncoes={recarregarFuncoes} idsComProblema={idsComProblema} foco={foco} aoMudar={mudar} />
       )}
 
       {aba === "versoes" && (
@@ -209,28 +240,35 @@ export default function ConstrutorEditor() {
       />
 
       {aba === "formulario" && (
-        <EditorFormulario processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} aoMudar={mudar} />
+        <EditorFormulario processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} foco={foco} aoMudar={mudar} />
       )}
 
       {aba === "exportar" && (
-        <ExportarDados processo={processo} problemas={problemas} aoMudar={mudar} />
+        <ExportarDados processo={processo} problemas={problemas} foco={foco} aoMudar={mudar} />
       )}
 
       {aba === "publicar" && (
         <section className="cartao">
           <h2>Verificação</h2>
           {problemas.length === 0 ? (
-            <p className="aviso aviso-ok">Tudo certo: toda etapa humana tem responsável e prazo, as procedures estão ligadas e não há etapas sem saída.</p>
+            <p className="aviso aviso-ok">Tudo certo: toda atividade tem uma função responsável, as procedures estão ligadas e não há etapas sem saída.</p>
           ) : (
             <>
-              <p className="legenda" style={{ margin: 0 }}>Corrija estes pontos para poder publicar:</p>
-              <ul className="lista-problemas">
+              <p className="legenda" style={{ margin: 0 }}>
+                Corrija {problemas.length === 1 ? "este ponto" : `estes ${problemas.length} pontos`} para poder publicar. Clique {problemas.length === 1 ? "nele" : "num deles"} para ir até lá.
+              </p>
+              <ul className="flex flex-col gap-2">
                 {problemas.map((p, i) => (
                   <li key={i}>
-                    <button type="button" className="botao-link" onClick={() => setAba(p.onde === "formulario" ? "formulario" : p.onde === "exportacao" ? "exportar" : "etapas")}>
-                      {p.onde === "formulario" ? "Formulário" : p.onde === "exportacao" ? "Exportar dados" : "Fluxo"}
-                    </button>{" "}
-                    {p.mensagem}
+                    <button type="button" onClick={() => irPara(p.onde, p.item)}
+                      className="group flex w-full items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-left text-sm transition-all hover:border-amber-400 hover:shadow-sm">
+                      <TriangleAlert className="size-4 shrink-0 text-amber-600" />
+                      <span className="shrink-0 rounded-md bg-white px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+                        {NOME_ABA[p.onde] ?? "Geral"}
+                      </span>
+                      <span className="min-w-0 flex-1 text-zinc-800">{p.mensagem}</span>
+                      <ArrowRight className="size-4 shrink-0 text-amber-700 opacity-0 transition-opacity group-hover:opacity-100" />
+                    </button>
                   </li>
                 ))}
               </ul>

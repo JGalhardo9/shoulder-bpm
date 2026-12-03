@@ -552,3 +552,10 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .bloco-passo, .bloco-secao { transition: opacity .15s, box-shadow .15s, background-color .15s; border-radius: 10px; }
 .arrastando { opacity: .45; }
 .alvo-arrasto { box-shadow: 0 0 0 2px #4f46e5; background: rgba(79, 70, 229, .04); }
+
+/* item apontado por um aviso: pisca em âmbar por um instante */
+@keyframes piscar-aviso {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+  25%, 75% { box-shadow: 0 0 0 3px rgba(245, 158, 11, .55); }
+}
+.piscar { animation: piscar-aviso 1.4s ease-in-out 1; border-radius: 8px; }

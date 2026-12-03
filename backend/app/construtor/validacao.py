@@ -59,12 +59,13 @@ def _verificar_formulario(
     ids = [c.id for c in todos]
     repetidos = {i for i in ids if ids.count(i) > 1}
     for i in sorted(repetidos):
-        erro(i, f"O id “{i}” está repetido em mais de um campo.")
+        erro(i, f"Há dois componentes com o mesmo identificador (“{i}”). Apague um e crie de novo.")
     if not [c for c in todos if c.tipo != TipoCampo.INFORMATIVO]:
-        erro(None, "O formulário não tem nenhum campo para preencher.")
-    for passo in p.formulario.passos:
+        erro(None, "O formulário ainda não tem nenhum campo: adicione pelo menos um componente.")
+    for n, passo in enumerate(p.formulario.passos, start=1):
         if not passo.campos():
-            erro(None, f"O passo “{passo.titulo}” está vazio.")
+            nome = f"O passo {n} (“{passo.titulo}”)" if passo.titulo.strip() else f"O passo {n}"
+            erro(None, f"{nome} está vazio: adicione um componente ou apague o passo.")
 
     existentes = set(ids)
     for c in todos:
@@ -78,7 +79,7 @@ def _verificar_formulario(
 def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: Erro) -> None:
     nome = f"“{c.rotulo}”"
     if not c.rotulo.strip():
-        erro(c.id, f"O campo {c.id} está sem pergunta.")
+        erro(c.id, "Há um componente sem pergunta: escreva a pergunta dele.")
     if c.mostrar_quando is not None:
         try:
             validar(c.mostrar_quando)
@@ -86,7 +87,7 @@ def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: E
             erro(c.id, f"A condição para mostrar {nome} é inválida.")
         else:
             for citado in campos_citados(c.mostrar_quando) - existentes:
-                erro(c.id, f"A condição de {nome} usa o campo “{citado}”, que não existe.")
+                erro(c.id, f"A condição de {nome} usa um campo que foi apagado (“{citado}”).")
             if c.id in campos_citados(c.mostrar_quando):
                 erro(c.id, f"A condição de {nome} depende do próprio campo.")
     if c.tipo in (TipoCampo.ESCOLHA_UNICA, TipoCampo.ESCOLHA_MULTIPLA) and not c.opcoes:
@@ -128,10 +129,10 @@ def _verificar_lista(
         if origem is None:
             erro(alvo, f"O parâmetro {param} de {nome} não está ligado a nenhum campo.")
         elif origem not in existentes:
-            erro(alvo, f"O parâmetro {param} de {nome} usa o campo “{origem}”, que não existe.")
+            erro(alvo, f"O parâmetro {param} de {nome} usa um campo que foi apagado (“{origem}”).")
     for destino in c.lista.preenche.values():
         if destino not in existentes:
-            erro(alvo, f"{oque} {nome} preenche o campo “{destino}”, que não existe.")
+            erro(alvo, f"{oque} {nome} preenche um campo que foi apagado (“{destino}”).")
 
 
 # ---------- etapas e setas ----------
@@ -149,7 +150,7 @@ def _verificar_etapas(
 
     ids = [e.id for e in p.etapas]
     for i in sorted({i for i in ids if ids.count(i) > 1}):
-        erro(i, f"O id de etapa “{i}” está repetido.")
+        erro(i, f"Há duas etapas com o mesmo identificador (“{i}”). Apague uma e desenhe de novo.")
     existentes = set(ids)
     inicios = [e for e in p.etapas if e.tipo == TipoEtapa.INICIO]
     if len(inicios) != 1:
@@ -158,7 +159,10 @@ def _verificar_etapas(
         erro(None, "O processo precisa ter pelo menos uma etapa de fim.")
     for de, para in p.transicoes:
         if de not in existentes or para not in existentes:
-            erro(None, f"Há uma seta ligando etapas que não existem ({de} → {para}).")
+            erro(
+                None,
+                "Há uma seta solta no desenho: ligue as duas pontas a etapas ou apague a seta.",
+            )
 
     origens_validas = campos | VALORES_DO_SISTEMA
     for e in p.etapas:

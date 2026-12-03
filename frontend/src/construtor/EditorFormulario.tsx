@@ -1,6 +1,7 @@
 import { Eye, GripVertical, PencilRuler, Plus, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import type { Foco } from "../pages/ConstrutorEditor";
 import { Segmentado } from "@/components/ui/escolhas";
 import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
@@ -57,10 +58,12 @@ interface Props {
   processo: Processo;
   catalogo: ProcedureCatalogo[];
   idsComProblema: Set<string>;
+  /** Levar até um campo apontado por um aviso. */
+  foco?: Foco;
   aoMudar: (p: Processo) => void;
 }
 
-export default function EditorFormulario({ processo, catalogo, idsComProblema, aoMudar }: Props) {
+export default function EditorFormulario({ processo, catalogo, idsComProblema, foco, aoMudar }: Props) {
   const [modo, setModo] = useState<"montar" | "previa">("montar");
   const [sel, setSel] = useState<Caminho | null>(null);
   const [idsNovos, setIdsNovos] = useState<Set<string>>(new Set());
@@ -81,6 +84,26 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
     ss.length = Math.min(ss.length, p.secoes.length);
     p.secoes.forEach((_s, si) => { ss[si] ??= nova(); });
   });
+
+  // um aviso apontou um campo: seleciona, rola até ele e pisca
+  useEffect(() => {
+    if (!foco?.n) return;
+    setModo("montar");
+    if (!foco.item) return;
+    passos.forEach((passo, pi) => passo.secoes.forEach((secao, si) => secao.campos.forEach((c, ci) => {
+      if (c.id !== foco.item) return;
+      setSel({ passo: pi, secao: si, campo: ci });
+      setPassoPrevia(pi);
+      window.setTimeout(() => {
+        const el = document.querySelector(`[data-campo="${CSS.escape(c.id)}"]`);
+        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.classList.remove("piscar");
+        void (el as HTMLElement | null)?.offsetWidth;
+        el?.classList.add("piscar");
+      }, 60);
+    })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foco?.n]);
 
   // arrastando perto da borda da tela: a página rola junto
   useEffect(() => {
@@ -287,7 +310,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                     const caminho = { passo: pi, secao: si, campo: ci };
                     const ativo = sel?.passo === pi && sel.secao === si && sel.campo === ci;
                     return (
-                      <motion.li key={c.id} layout="position" transition={{ type: "spring", stiffness: 500, damping: 38 }} className={`${ativo ? "ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}`}>
+                      <motion.li key={c.id} data-campo={c.id} layout="position" transition={{ type: "spring", stiffness: 500, damping: 38 }} className={`${ativo ? "ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}`}>
                         <button type="button" className="item-campo" onClick={() => { setSel(caminho); setPassoPrevia(pi); }}>
                           <span>{c.rotulo}{c.obrigatorio && " *"}</span>
                           <span className="legenda">{ROTULO_TIPO[c.tipo]}{c.mostrarQuando ? " · condicional" : ""}</span>
@@ -665,9 +688,44 @@ function ConfigConsulta({ campo, outros, catalogo, aoMudar }: {
 
 /** Troca o id de um campo em todo o processo (condições, procedures, regras, exportação). */
 function renomearCampo(p: Processo, de: string, para: string): Processo {
-  const { bpmn, ...resto } = p;
-  const texto = JSON.stringify(resto).split(JSON.stringify(de)).join(JSON.stringify(para));
-  return { ...(JSON.parse(texto) as Omit<Processo, "bpmn">), bpmn };
+  // só onde um campo é citado: o id do próprio campo, condições ("campo"), parâmetros e
+  // preenchimentos de procedures, responsável por loja e a exportação. Nunca outras chaves
+  // ou textos iguais (um campo "nome" não pode mexer no nome do processo).
+  const c = structuredClone(p);
+  const trocarValores = (m: Record<string, string> | undefined) => {
+    if (m) for (const k of Object.keys(m)) if (m[k] === de) m[k] = para;
+  };
+  const trocarChave = (m: Record<string, unknown> | undefined) => {
+    if (m && de in m) {
+      m[para] = m[de];
+      delete m[de];
+    }
+  };
+  const visitar = (x: unknown): void => {
+    if (Array.isArray(x)) return x.forEach(visitar);
+    if (!x || typeof x !== "object") return;
+    const o = x as Record<string, unknown>;
+    for (const [k, v] of Object.entries(o)) {
+      if ((k === "campo" || k === "campoLoja") && v === de) o[k] = para;
+      else if ((k === "parametros" || k === "preenche") && v && typeof v === "object" && !Array.isArray(v))
+        trocarValores(v as Record<string, string>);
+      else visitar(v);
+    }
+  };
+  for (const passo of c.formulario.passos)
+    for (const secao of passo.secoes)
+      for (const campo of secao.campos) {
+        if (campo.id === de) campo.id = para;
+        visitar(campo.mostrarQuando);
+        visitar(campo.lista);
+        campo.colunas.forEach((col) => { visitar(col.mostrarQuando); visitar(col.lista); });
+      }
+  c.etapas.forEach(visitar);
+  c.raias.forEach((r) => visitar(r.responsavel));
+  trocarChave(c.exportacao.formulario.colunas);
+  trocarChave(c.exportacao.transacao.colunas);
+  trocarChave(c.exportacao.itens);
+  return c;
 }
 
 function AdicionarPreenche({ campos, aoAdicionar }: {

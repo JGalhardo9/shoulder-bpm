@@ -1,6 +1,7 @@
 /* Exportar dados da transação: para cada dado do pedido, a tabela e a coluna que o recebem. */
 import { Code2, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Foco } from "../pages/ConstrutorEditor";
 import { api, type Campo, type Exportacao, type ProblemaVerificacao, type Processo, type TabelaExportacao } from "@/api";
 import { toast } from "@/components/ui/avisos";
 import { Badge, Card, Checkbox, Input, Label } from "@/components/ui/basicos";
@@ -67,7 +68,7 @@ function GrupoTabela({ titulo, descricao, destino, linhas, sugestaoTabela, probl
           <span>Dado do pedido</span><span>Coluna</span>
         </div>
         {linhas.map((l) => (
-          <div key={l.origem}
+          <div key={l.origem} data-origem={l.origem}
             className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-3 border-t border-border px-4 py-2 transition-colors hover:bg-muted/40">
             <span className="flex min-w-0 items-center gap-2 text-sm">
               <span className="truncate">{l.rotulo}</span>
@@ -84,12 +85,22 @@ function GrupoTabela({ titulo, descricao, destino, linhas, sugestaoTabela, probl
   );
 }
 
-export default function ExportarDados({ processo, problemas, aoMudar }: {
+export default function ExportarDados({ processo, problemas, foco, aoMudar }: {
   processo: Processo;
   problemas: ProblemaVerificacao[];
+  foco?: Foco;
   aoMudar: (p: Processo) => void;
 }) {
   const [sql, setSql] = useState<{ tabela: string; sql: string }[] | null>(null);
+  const caixaProblemas = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (!foco?.n) return;
+    const alvo = (foco.item && document.querySelector(`[data-origem="${CSS.escape(foco.item)}"]`)) || caixaProblemas.current;
+    alvo?.scrollIntoView({ behavior: "smooth", block: "center" });
+    alvo?.classList.remove("piscar");
+    void (alvo as HTMLElement | null)?.offsetWidth; // recomeça a animação
+    alvo?.classList.add("piscar");
+  }, [foco?.n, foco?.item]);
   const exp = processo.exportacao;
   const mudar = (m: Partial<Exportacao>) => {
     setSql(null);
@@ -188,7 +199,7 @@ export default function ExportarDados({ processo, problemas, aoMudar }: {
           </p>
         </div>
         {exp.habilitada && meus.length > 0 && (
-          <ul className="flex flex-col gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+          <ul ref={caixaProblemas} className="flex flex-col gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
             {meus.map((p, i) => <li key={i}>{p.mensagem.replace(/^Exportação:?\s*/, "")}</li>)}
           </ul>
         )}

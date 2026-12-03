@@ -135,3 +135,22 @@ class Processo(Modelo):
         if e and e.tipo == TipoEtapa.REGRA:
             destinos += [d for d in (e.entao, e.senao) if d]
         return list(dict.fromkeys(destinos))
+
+    def etapas_em_ordem(self) -> list[Etapa]:
+        """Etapas na ordem do fluxo (seguindo as setas a partir do início), com os fins por
+        último. A lista `etapas` fica na ordem em que as formas foram criadas no desenho,
+        que não serve para mostrar ao usuário."""
+        inicio = next((e for e in self.etapas if e.tipo == TipoEtapa.INICIO), None)
+        vistas: list[str] = []
+        fila = [inicio.id] if inicio else []
+        while fila:
+            atual = fila.pop(0)
+            if atual in vistas or self.etapa(atual) is None:
+                continue
+            vistas.append(atual)
+            fila += [d for d in self.saidas(atual) if d not in vistas]
+        ordem = vistas + [e.id for e in self.etapas if e.id not in vistas]  # soltas no fim
+        etapas = [e for i in ordem if (e := self.etapa(i)) is not None]
+        return [e for e in etapas if e.tipo != TipoEtapa.FIM] + [
+            e for e in etapas if e.tipo == TipoEtapa.FIM
+        ]

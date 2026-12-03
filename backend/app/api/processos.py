@@ -213,6 +213,8 @@ def listar_processos(_u: UsuarioDep, repo: RepoDep, q: str = "") -> list[Process
 def obter_processo(codigo: str, usuario: UsuarioDep, repo: RepoDep) -> dict[str, Any]:
     p = obter_processo_ou_404(repo, codigo)
     dados = p.model_dump(by_alias=True)
+    # na ordem do fluxo, para a revisão mostrar as etapas como o pedido vai andar
+    dados["etapas"] = [e.model_dump(by_alias=True) for e in p.etapas_em_ordem()]
     for passo in dados["formulario"]["passos"]:
         for secao in passo["secoes"]:
             for campo in secao["campos"]:

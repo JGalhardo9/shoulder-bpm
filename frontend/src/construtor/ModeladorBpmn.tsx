@@ -4,6 +4,7 @@
  * do elemento) e propriedades à direita. O desenho vira as etapas e setas que o motor executa.
  */
 import BpmnModeler from "bpmn-js/lib/Modeler";
+import type { Foco } from "../pages/ConstrutorEditor";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
@@ -97,10 +98,12 @@ interface Props {
   funcoes: Funcao[];
   aoMudarFuncoes: () => void;
   idsComProblema: Set<string>;
+  /** Levar até uma etapa ou função apontada por um aviso. */
+  foco?: Foco;
   aoMudar: (p: Processo) => void;
 }
 
-export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, aoMudarFuncoes, idsComProblema, aoMudar }: Props) {
+export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, aoMudarFuncoes, idsComProblema, foco, aoMudar }: Props) {
   const [dialogoFuncao, setDialogoFuncao] = useState<{ funcao: Funcao | null; raia: string | null } | null>(null);
   const quadro = useRef<HTMLDivElement>(null);
   const modeler = useRef<BpmnModeler | null>(null);
@@ -171,6 +174,26 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsComProblema, processo.bpmn]);
+
+  // ---------- um aviso apontou uma etapa ou função: seleciona e mostra no desenho ----------
+  useEffect(() => {
+    if (!foco?.n || !foco.item) return;
+    const id = window.setTimeout(() => {
+      const m = modeler.current;
+      if (!m) return;
+      const alvo = servico<{ getAll: () => Elemento[] }>("elementRegistry").getAll()
+        .find((el) => el.id === foco.item || (ehNo(el) && idEtapa(el.id) === foco.item));
+      if (!alvo) return;
+      servico("selection").select(alvo);
+      try {
+        servico("canvas").scrollToElement(alvo, { top: 120, bottom: 120, left: 160, right: 160 });
+      } catch {
+        /* elemento fora do quadro visível: fica só selecionado */
+      }
+    }, 300); // espera o desenho carregar quando a aba acabou de abrir
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [foco?.n]);
 
   // ---------- paleta ----------
   const usarItem = (item: ItemPaleta, evento: ReactMouseEvent) => {

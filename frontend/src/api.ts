@@ -10,7 +10,7 @@ async function requisicao<T>(caminho: string, init?: RequestInit): Promise<T> {
   if (!r.ok) {
     const corpo = await r.json().catch(() => ({}));
     if (corpo.detail?.campos) throw new ErrosDeCampo(corpo.detail.campos);
-    if (corpo.detail?.mensagem) throw new Error(corpo.detail.mensagem);
+    if (corpo.detail?.mensagem) throw new ErroComLocal(corpo.detail.mensagem, corpo.detail.onde ?? null, corpo.detail.item ?? null);
     const detalhe = Array.isArray(corpo.detail) ? "Confira os dados informados." : corpo.detail;
     throw new Error(detalhe ?? `Erro ${r.status}`);
   }
@@ -307,6 +307,13 @@ export interface Pedido {
 }
 
 /** Erro 422 da API com mensagens por campo. */
+/** Erro que diz onde está o problema, para a tela levar a pessoa até lá. */
+export class ErroComLocal extends Error {
+  constructor(mensagem: string, public onde: string | null, public item: string | null) {
+    super(mensagem);
+  }
+}
+
 export class ErrosDeCampo extends Error {
   constructor(public campos: Record<string, string>) {
     super("Confira os campos destacados.");

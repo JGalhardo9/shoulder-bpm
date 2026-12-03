@@ -14,6 +14,7 @@ from app.api.processos import CatalogoDep, RepoDep, agora_local, consultar, opco
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.bpmn import gerar as gerar_bpmn
 from app.construtor.definicao import Posicao, Processo, TipoEtapa
+from app.construtor.erros import explicar
 from app.construtor.validacao import ProcedureInfo, verificar
 from app.exportacao.comandos import DadosPedido, montar
 from app.formularios.esquema import Campo, TipoCampo
@@ -151,7 +152,10 @@ def criar(dados: NovoProcesso, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho
     if repo.codigo_usado(dados.codigo):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"O código {dados.codigo} já é (ou já foi) usado por outro processo.",
+            f"O código {dados.codigo} era de um processo apagado que tem pedidos no histórico, "
+            "por isso não pode ser usado de novo. Escolha outro código."
+            if repo.codigo_apagado(dados.codigo)
+            else f"Já existe um processo com o código {dados.codigo}. Escolha outro código.",
         )
     p = Processo.model_validate(
         {
@@ -188,9 +192,10 @@ def salvar_rascunho(
     try:
         p = Processo.model_validate({**corpo, "codigo": codigo})
     except ValidationError as erro:
-        detalhes = [f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in erro.errors()[:5]]
+        e = explicar(erro.errors(), corpo)
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Rascunho inválido: " + "; ".join(detalhes)
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"mensagem": e.mensagem, "onde": e.onde, "item": e.item},
         ) from erro
     return _saida(repo, repo.salvar_rascunho(p), catalogo)
 

@@ -95,12 +95,22 @@ class RepositorioProcessosMemoria:
         return (set(self._versoes) | set(self._rascunhos)) - set(self._excluidos)
 
     def codigo_usado(self, codigo: str) -> bool:
-        """Inclui os apagados: o código não pode ser reaproveitado (os pedidos antigos o usam)."""
+        """Em uso por um processo ativo ou por um apagado que tem pedidos no histórico."""
         return codigo in self._versoes or codigo in self._rascunhos or codigo in self._excluidos
+
+    def codigo_apagado(self, codigo: str) -> bool:
+        """O código é de um processo apagado que deixou pedidos (por isso não volta a ser usado)."""
+        return codigo in self._excluidos
 
     def excluir(self, codigo: str, por: str, em: datetime) -> None:
         self._rascunhos.pop(codigo, None)
-        self._excluidos[codigo] = Publicacao(0, por, em)
+        if self.instancias_do_processo(codigo):
+            # os pedidos antigos continuam citando o código: ele fica reservado
+            self._excluidos[codigo] = Publicacao(0, por, em)
+            return
+        # nunca teve pedido: some de vez e o código fica livre para um processo novo
+        self._versoes.pop(codigo, None)
+        self._publicacoes.pop(codigo, None)
 
     def salvar_rascunho(self, p: Processo) -> Processo:
         publicado = self.obter(p.codigo)
