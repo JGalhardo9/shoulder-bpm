@@ -193,8 +193,6 @@ def _verificar_etapas(
                     erro(e.id, f"A etapa {nome} não diz em qual campo está a loja do pedido.")
                 elif r.campo_loja not in campos:
                     erro(e.id, f"A etapa {nome} usa o campo “{r.campo_loja}”, que não existe.")
-            if e.prazo_dias_uteis is None:
-                erro(e.id, f"A etapa {nome} não tem prazo.")
         if e.tipo == TipoEtapa.AUTOMACAO:
             if not e.procedure:
                 erro(e.id, f"A automação {nome} não tem procedure escolhida.")

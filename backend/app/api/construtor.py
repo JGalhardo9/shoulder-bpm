@@ -161,10 +161,10 @@ def criar(dados: NovoProcesso, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho
                 {
                     "id": "inicio",
                     "tipo": "inicio",
-                    "titulo": "Solicitação enviada",
+                    "titulo": "Início",
                     "posicao": {"x": 0, "y": 0},
                 },
-                {"id": "fim", "tipo": "fim", "titulo": "Concluído", "posicao": {"x": 0, "y": 280}},
+                {"id": "fim", "tipo": "fim", "titulo": "Fim", "posicao": {"x": 0, "y": 280}},
             ],
             "transicoes": [["inicio", "fim"]],
         }

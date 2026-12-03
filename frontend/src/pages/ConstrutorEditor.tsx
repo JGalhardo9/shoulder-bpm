@@ -11,7 +11,7 @@ import { toast } from "@/components/ui/avisos";
 type Aba = "comecar" | "etapas" | "formulario" | "publicar" | "versoes";
 const ABAS: { id: Aba; titulo: string }[] = [
   { id: "comecar", titulo: "1. Começar" },
-  { id: "etapas", titulo: "2. Etapas" },
+  { id: "etapas", titulo: "2. Fluxo" },
   { id: "formulario", titulo: "3. Formulário" },
   { id: "publicar", titulo: "4. Publicar" },
   { id: "versoes", titulo: "Versões" },
@@ -141,8 +141,8 @@ export default function ConstrutorEditor() {
               {salvo === "salvando" ? "Salvando…" : salvo === "erro" ? "Erro ao salvar" : "Rascunho salvo"}
             </span>
             <button type="button" onClick={() => setApagando(true)}
-              className="mt-1 inline-flex items-center gap-1.5 self-end rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
-              <Trash2 className="size-3.5" /> Apagar processo
+              className="mt-2 inline-flex items-center gap-2 self-end rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-2 text-sm font-medium text-destructive transition-all hover:border-destructive/60 hover:bg-destructive/10 hover:shadow-sm">
+              <Trash2 className="size-4" /> Apagar processo
             </button>
           </div>
         </div>
@@ -219,7 +219,7 @@ export default function ConstrutorEditor() {
                 {problemas.map((p, i) => (
                   <li key={i}>
                     <button type="button" className="botao-link" onClick={() => setAba(p.onde === "formulario" ? "formulario" : "etapas")}>
-                      {p.onde === "formulario" ? "Formulário" : "Etapas"}
+                      {p.onde === "formulario" ? "Formulário" : "Fluxo"}
                     </button>{" "}
                     {p.mensagem}
                   </li>

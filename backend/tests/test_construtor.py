@@ -60,7 +60,6 @@ def test_verificacao_aponta_os_erros_da_especificacao() -> None:
     }
     msgs = [x.mensagem for x in verificar(p, _catalogo())]
     assert any("não tem responsável" in m for m in msgs)
-    assert any("não tem prazo" in m for m in msgs)
     assert any("@filial" in m and "não está ligado" in m for m in msgs)
     assert any("nao_existe" in m for m in msgs)
 

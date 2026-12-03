@@ -149,7 +149,7 @@ São seis telas no MVP, todas responsivas e seguindo o [protótipo](https://clau
 
 **Campos do formulário no MVP:** texto curto e longo, número, data, escolha única e múltipla, lista de procedure, anexo, tabela de itens (linhas repetidas) e texto informativo. Cada campo tem pergunta, ajuda opcional, obrigatório, valor padrão e condição para aparecer ("mostrar quando campo X = valor").
 
-**Verificação ao publicar:** toda etapa humana tem responsável e prazo; toda regra aponta para etapas existentes; todo parâmetro obrigatório de procedure está ligado; nenhum campo obrigatório fica impossível de preencher; não há etapas sem saída.
+**Verificação ao publicar:** toda etapa humana tem responsável (prazo: tarefa não tem; aprovação tem dias úteis ou "sem limite", desde 03/12/2026); toda regra aponta para etapas existentes; todo parâmetro obrigatório de procedure está ligado; nenhum campo obrigatório fica impossível de preencher; não há etapas sem saída.
 
 ## Arquitetura técnica
 
@@ -289,12 +289,13 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Automações rodam **na hora**, sem fila nem worker no protótipo; a fila com retentativa entra no MVP.
   - Decisão dupla (outra aba ou outra pessoa) responde 409.
   - Só o solicitante, os responsáveis e os DEVs veem um pedido.
-- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, Etapas, Formulário, Publicar e **Versões**. O campo "Palavras de busca" saiu da aba Começar (03/12/2026).
+- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, **Fluxo** (antes "Etapas"), Formulário, Publicar e **Versões**. O campo "Palavras de busca" saiu da aba Começar (03/12/2026).
   - **Versões (03/12/2026):** lista as versões publicadas, com quem publicou e quantos pedidos cada uma tem; mostra o desenho de qualquer uma e permite **restaurar** uma antiga como rascunho (só entra no ar ao publicar).
-  - **Apagar processo (03/12/2026):** só sem pedidos em andamento. Some do Workspace e do Construtor, mas os pedidos já feitos continuam consultáveis, e o código não pode ser reaproveitado.
-  - **Etapas (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
+  - **Apagar processo (03/12/2026):** botão vermelho no topo; só sem pedidos em andamento. Some do Workspace e do Construtor, mas os pedidos já feitos continuam consultáveis, e o código não pode ser reaproveitado.
+  - **Fluxo (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
     - **A raia é a função (na tela, "Função"):** define quem faz as atividades dentro dela. Na tela só se escolhe uma **função** cadastrada (ou cria-se uma nova) e o nome que aparece no desenho; o painel mostra os membros com o acesso de cada um (Usuário comum, Gerente de loja, Admin). Os tipos antigos (solicitante, gerente da loja, grupo, procedure) continuam no motor, mas saíram da tela (03/12/2026).
     - A definição guarda o XML (`bpmn`) e as `raias`; `bpmnParaDefinicao.ts` converte o desenho em `etapas` e `transicoes`, que é o que o motor executa.
+    - **Prazos (03/12/2026):** a **tarefa não tem prazo**. A **aprovação** tem prazo em dias úteis (padrão 2) ou **sem limite**, e aí fica com o responsável até ele decidir. As bolinhas de começo e fim se chamam "Início" e "Fim".
     - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".
   - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.

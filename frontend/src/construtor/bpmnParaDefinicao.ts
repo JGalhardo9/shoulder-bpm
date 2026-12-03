@@ -73,7 +73,8 @@ export function converter(
       tipo,
       titulo: n.businessObject.name || TITULO_PADRAO[tipo],
       responsavel: humana && raia?.responsavel ? { ...raia.responsavel, descricao: raia.nome } : null,
-      prazoDiasUteis: humana ? (ant?.prazoDiasUteis ?? 1) : null,
+      // tarefa não tem prazo; aprovação tem prazo em dias úteis ou fica sem limite (null) até decidirem
+      prazoDiasUteis: tipo === "aprovacao" ? (ant?.tipo === "aprovacao" ? ant.prazoDiasUteis : 2) : null,
       procedure: tipo === "automacao" ? (ant?.procedure ?? null) : null,
       parametros: tipo === "automacao" ? (ant?.parametros ?? {}) : {},
       se: tipo === "regra" ? (ant?.se ?? null) : null,

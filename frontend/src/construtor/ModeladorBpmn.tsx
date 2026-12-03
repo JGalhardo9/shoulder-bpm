@@ -430,13 +430,25 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
         {campoNome("Nome da atividade")}
         <Campo_ rotulo="Tipo">
           <Segmentado<"tarefa" | "aprovacao"> rotulo="Tipo da atividade" valor={tipo}
-            aoMudar={(v) => { tiposNovos[elemento.id] = v; mudarEtapa({ tipo: v }); }}
+            aoMudar={(v) => { tiposNovos[elemento.id] = v; mudarEtapa({ tipo: v, prazoDiasUteis: v === "aprovacao" ? 2 : null }); }}
             opcoes={[{ valor: "tarefa", rotulo: "Tarefa" }, { valor: "aprovacao", rotulo: "Aprovação" }]} />
         </Campo_>
-        <Campo_ rotulo="Prazo (dias úteis)">
-          <Input type="number" min={0} max={60} defaultValue={etapa?.prazoDiasUteis ?? 1}
-            onBlur={(e) => mudarEtapa({ prazoDiasUteis: e.target.value === "" ? null : Number(e.target.value) })} />
-        </Campo_>
+        {tipo === "aprovacao" && (
+          <Campo_ rotulo="Prazo para aprovar">
+            <Segmentado<"dias" | "sem"> rotulo="Prazo para aprovar" valor={etapa?.prazoDiasUteis == null ? "sem" : "dias"}
+              aoMudar={(v) => mudarEtapa({ prazoDiasUteis: v === "sem" ? null : 2 })}
+              opcoes={[{ valor: "dias", rotulo: "Em dias úteis" }, { valor: "sem", rotulo: "Sem limite" }]} />
+            {etapa?.prazoDiasUteis == null ? (
+              <p className="text-xs text-muted-foreground">Fica com o responsável até ele aprovar ou reprovar.</p>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Input key={etapa.prazoDiasUteis} type="number" min={1} max={60} className="w-24" defaultValue={etapa.prazoDiasUteis}
+                  onBlur={(e) => mudarEtapa({ prazoDiasUteis: Math.max(1, Number(e.target.value) || 1) })} />
+                <span className="text-sm text-muted-foreground">dias úteis</span>
+              </div>
+            )}
+          </Campo_>
+        )}
         <div className="rounded-lg border border-border bg-muted/50 p-3 text-xs">
           <span className="text-muted-foreground">Quem faz: </span>
           {lane ? <strong>{lane.businessObject.name || "Função"}</strong> : <span className="text-destructive">coloque a atividade dentro de uma função</span>}

@@ -224,7 +224,7 @@ TIC01: dict[str, Any] = {
     },
     # TIC.01 não tem aprovação: enviou, a automação libera os acessos
     "etapas": [
-        {"id": "inicio", "tipo": "inicio", "titulo": "Solicitação enviada"},
+        {"id": "inicio", "tipo": "inicio", "titulo": "Início"},
         {
             "id": "liberar_acessos",
             "tipo": "automacao",
@@ -242,7 +242,7 @@ TIC01: dict[str, Any] = {
                 "@mac_address": "mac_address",
             },
         },
-        {"id": "fim", "tipo": "fim", "titulo": "Acessos liberados"},
+        {"id": "fim", "tipo": "fim", "titulo": "Fim"},
     ],
 }  # fmt: skip
 
@@ -448,7 +448,7 @@ CML01: dict[str, Any] = {
         ]
     },
     "etapas": [
-        {"id": "inicio", "tipo": "inicio", "titulo": "Solicitação enviada"},
+        {"id": "inicio", "tipo": "inicio", "titulo": "Início"},
         {
             "id": "aprovacao_gerencia",
             "tipo": "aprovacao",
@@ -472,7 +472,7 @@ CML01: dict[str, Any] = {
                 "@pedidos": "pedidos_cross",
             },
         },
-        {"id": "fim", "tipo": "fim", "titulo": "Vendedora alterada"},
+        {"id": "fim", "tipo": "fim", "titulo": "Fim"},
     ],
 }  # fmt: skip
 
