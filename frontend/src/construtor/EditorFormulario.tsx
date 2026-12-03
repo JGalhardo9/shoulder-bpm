@@ -1,4 +1,4 @@
-import { Eye, PencilRuler } from "lucide-react";
+import { Eye, PencilRuler, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Segmentado } from "@/components/ui/escolhas";
 import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
@@ -129,9 +129,9 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
               <input aria-label={`Título do passo ${pi + 1}`} value={passo.titulo}
                 onChange={(e) => alterar((p) => { p.formulario.passos[pi].titulo = e.target.value; })} />
               {passos.length > 1 && (
-                <button type="button" className="botao-link" aria-label={`Remover passo ${pi + 1}`}
+                <button type="button" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover passo" aria-label={`Remover passo ${pi + 1}`}
                   onClick={() => { alterar((p) => p.formulario.passos.splice(pi, 1)); setSel(null); setPassoPrevia(0); }}>
-                  Remover
+                  <Trash2 className="size-4" />
                 </button>
               )}
             </div>
@@ -143,9 +143,9 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                     value={secao.titulo ?? ""}
                     onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
                   {passo.secoes.length > 1 && (
-                    <button type="button" className="botao-link" aria-label={`Remover seção ${si + 1} do passo ${pi + 1}`}
+                    <button type="button" className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover seção" aria-label={`Remover seção ${si + 1} do passo ${pi + 1}`}
                       onClick={() => { alterar((p) => p.formulario.passos[pi].secoes.splice(si, 1)); setSel(null); }}>
-                      Remover
+                      <Trash2 className="size-3.5" />
                     </button>
                   )}
                 </div>
@@ -177,15 +177,15 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                 </label>
               </div>
             ))}
-            <button type="button" className="botao-link" onClick={() =>
+            <button type="button" className="flex h-9 ml-3 w-[calc(100%-0.75rem)] items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
               alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: null, campos: [] }))}>
-              + Seção
+              <Plus className="size-4" /> Adicionar seção
             </button>
           </div>
         ))}
-        <button type="button" className="botao botao-secundario botao-pequeno"
+        <button type="button" className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
           onClick={() => alterar((p) => p.formulario.passos.push({ titulo: `Passo ${p.formulario.passos.length + 1}`, secoes: [{ titulo: null, campos: [] }] }))}>
-          + Passo
+          <Plus className="size-4" /> Adicionar passo
         </button>
       </section>
 
