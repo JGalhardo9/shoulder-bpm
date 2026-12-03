@@ -142,6 +142,12 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                   <input className="titulo-secao-input" placeholder={`Seção ${si + 1}`} aria-label={`Título da seção ${si + 1}`}
                     value={secao.titulo ?? ""}
                     onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
+                  {passo.secoes.length > 1 && (
+                    <button type="button" className="botao-link" aria-label={`Remover seção ${si + 1} do passo ${pi + 1}`}
+                      onClick={() => { alterar((p) => p.formulario.passos[pi].secoes.splice(si, 1)); setSel(null); }}>
+                      Remover
+                    </button>
+                  )}
                 </div>
                 <ul className="lista-campos-editor">
                   {secao.campos.map((c, ci) => {
