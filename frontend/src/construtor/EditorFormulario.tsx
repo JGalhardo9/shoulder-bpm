@@ -177,13 +177,13 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                 </label>
               </div>
             ))}
-            <button type="button" className="flex h-9 ml-3 w-[calc(100%-0.75rem)] items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
+            <button type="button" className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
               alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: null, campos: [] }))}>
               <Plus className="size-4" /> Adicionar seção
             </button>
           </div>
         ))}
-        <button type="button" className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-zinc-300 text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
+        <button type="button" className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
           onClick={() => alterar((p) => p.formulario.passos.push({ titulo: "", secoes: [{ titulo: null, campos: [] }] }))}>
           <Plus className="size-4" /> Adicionar passo
         </button>
