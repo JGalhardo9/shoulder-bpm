@@ -189,6 +189,14 @@ export default function CampoFormulario(props: Props) {
         aria-describedby={descricao}
         aria-invalid={Boolean(erro)}
         onChange={(e) => aoMudar(campo.id, e.target.value)}
+        {...(campo.tipo === "numero" && {
+          inputMode: "decimal" as const,
+          // número só se digita: a rodinha do mouse e as setas do teclado não mudam o valor
+          onWheel: (e: React.WheelEvent<HTMLInputElement>) => e.currentTarget.blur(),
+          onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") e.preventDefault();
+          },
+        })}
       />
     );
   }
