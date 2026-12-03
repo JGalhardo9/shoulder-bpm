@@ -46,7 +46,7 @@ export const visivel = (campo: Campo, r: Respostas) => avaliar(campo.mostrarQuan
 export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, string> {
   const erros: Record<string, string> = {};
   for (const c of campos) {
-    if (c.tipo === "informativo" || !visivel(c, r)) continue;
+    if (c.tipo === "informativo" || c.tipo === "consulta" || !visivel(c, r)) continue;
     const valor = r[c.id];
     if (c.obrigatorio && vazio(valor)) {
       erros[c.id] = c.tipo === "tabela" ? "Adicione pelo menos uma linha." : "Campo obrigatório.";

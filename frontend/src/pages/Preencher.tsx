@@ -198,7 +198,7 @@ export default function Preencher() {
               </div>
               <dl className="revisao">
                 {p.secoes.flatMap((s) => s.campos)
-                  .filter((c) => c.tipo !== "informativo" && visivel(c, respostas))
+                  .filter((c) => c.tipo !== "informativo" && c.tipo !== "consulta" && visivel(c, respostas))
                   .map((c) => (
                     <div key={c.id}>
                       <dt>{c.rotulo}</dt>

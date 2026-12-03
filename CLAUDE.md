@@ -9,10 +9,13 @@ Este documento é o guia de construção do novo BPM: um motor genérico onde a 
 **É proibido alterar qualquer procedure ou dado existente no banco.** Não há exceção, nem para "corrigir", "testar" ou "melhorar".
 
 - **Nunca** executar `ALTER`, `CREATE OR ALTER`, `DROP`, `CREATE` ou `RENAME` em procedures, views, funções, triggers ou tabelas do `dbo`, nem em qualquer objeto que não seja do schema `bpm`.
-- **Nunca** executar `UPDATE`, `INSERT`, `DELETE`, `MERGE` ou `TRUNCATE` nas tabelas de negócio (`dbo`).
+- **Nunca** executar `UPDATE`, `INSERT`, `DELETE`, `MERGE` ou `TRUNCATE` nas tabelas de negócio (`dbo`), com uma única exceção abaixo (Exportar dados).
+- **Exceção decidida pelo Juliano (03/12/2026): Exportar dados da transação.** O próprio sistema, em produção, poderá fazer `INSERT`/`UPDATE` **só** nas tabelas e colunas configuradas na aba "Exportar dados" de cada processo, com comandos parametrizados e nomes conferidos (`backend/app/exportacao/comandos.py`), como o sistema antigo já faz hoje. Nunca `DELETE`, `MERGE`, `TRUNCATE` ou DDL.
+  - **Hoje está desligado:** no protótipo a exportação é **simulada** (os comandos são montados, nada é gravado). Em produção, só grava se a variável `BPM_EXPORTACAO_GRAVAR` for ligada de propósito.
+  - O Claude **nunca** executa esses comandos nem conecta no banco para testá-los. As procedures continuam intocáveis.
 - **Nunca** gerar scripts de alteração de procedures para alguém rodar, nem sugerir mudar uma procedure como solução. Se uma procedure parecer errada, apenas **avisar o Juliano** e seguir sem ela.
 - O sistema só **executa** procedures (`EXEC`) habilitadas no catálogo e só **lê** os metadados (`sys.procedures`, `sys.parameters`). As únicas tabelas que o sistema cria e altera são as do schema `bpm`.
-- O login de banco do sistema terá apenas `EXECUTE` nas procedures liberadas e leitura e escrita no schema `bpm`. Nenhuma permissão de `ALTER` ou DDL fora do `bpm`.
+- O login de banco do sistema terá apenas `EXECUTE` nas procedures liberadas e leitura e escrita no schema `bpm`; `INSERT`/`UPDATE` fora do `bpm` só nas tabelas de exportação liberadas, quando a exportação for ligada. Nenhuma permissão de `ALTER`, `DELETE` ou DDL fora do `bpm`.
 
 ## 📌 Ao começar uma sessão
 
@@ -78,7 +81,7 @@ O navegador só fala com a API. Dentro dela, o construtor grava definições, o 
 
 ## Modelo de dados
 
-Todas as tabelas do sistema ficam num schema próprio, `bpm`, no mesmo SQL Server das procedures. A definição de cada processo (etapas, regras e formulários) é guardada como JSON numa versão imutável; os dados preenchidos ficam em JSON na instância, e uma view por processo os expõe em colunas para relatórios, substituindo o mapeamento manual de exportação de hoje.
+Todas as tabelas do sistema ficam num schema próprio, `bpm`, no mesmo SQL Server das procedures. A definição de cada processo (etapas, regras e formulários) é guardada como JSON numa versão imutável; os dados preenchidos ficam em JSON na instância. A aba **Exportar dados** de cada processo diz em que tabela e coluna cada dado vai, como no sistema antigo (decidido em 03/12/2026; ver a exceção na regra absoluta).
 
 | Tabela | Guarda | Campos principais |
 | --- | --- | --- |
@@ -289,7 +292,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Automações rodam **na hora**, sem fila nem worker no protótipo; a fila com retentativa entra no MVP.
   - Decisão dupla (outra aba ou outra pessoa) responde 409.
   - Só o solicitante, os responsáveis e os DEVs veem um pedido.
-- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, **Fluxo** (antes "Etapas"), Formulário, Publicar e **Versões**. O campo "Palavras de busca" saiu da aba Começar (03/12/2026).
+- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, **Fluxo** (antes "Etapas"), Formulário, **Exportar dados**, Publicar e **Versões**. O campo "Palavras de busca" saiu da aba Começar (03/12/2026).
   - **Versões (03/12/2026):** lista as versões publicadas, com quem publicou e quantos pedidos cada uma tem; mostra o desenho de qualquer uma e permite **restaurar** uma antiga como rascunho (só entra no ar ao publicar).
   - **Apagar processo (03/12/2026):** botão vermelho no topo; só sem pedidos em andamento. Some do Workspace e do Construtor, mas os pedidos já feitos continuam consultáveis, e o código não pode ser reaproveitado.
   - **Fluxo (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
@@ -299,6 +302,10 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
     - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".
   - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.
+  - **Componentes são do processo (03/12/2026):** diferente do sistema antigo, não há biblioteca de componentes reaproveitáveis. Quem cria o processo cria cada componente do zero, na aba Formulário, e o configura no painel "Campo".
+    - O identificador não aparece na tela: é gerado a partir da pergunta e acompanha a pergunta enquanto o campo é novo.
+    - **Consulta (botão com procedure)** = a "Função Externa" do sistema antigo (ex.: "Validar CPF" → `TIC01_VALIDA_CPF`, simulada): envia campos como parâmetros e preenche outros campos com o que a procedure devolve. Procedures desse uso têm tipo `consulta` no catálogo. Ao enviar o pedido, o servidor refaz a consulta.
+  - **Exportar dados (03/12/2026):** uma tabela para a transação (protocolo, processo, data, status), uma para o formulário e uma por tabela de itens (com protocolo e nº da linha como chave). Estratégia "Inserir e atualizar" ou "Só inserir (histórico)". Botões "Sugerir colunas" e "Ver o SQL". Roda a cada mudança do pedido (motor → `ao_mudar`). O CML.01 de exemplo já vem configurado, com tabelas fictícias.
   - **Formulário:** dois modos no topo (03/12/2026): **Montar** (estrutura e campo lado a lado) e **Pré-visualização** (largura toda, dá para preencher para testar). A pré-visualização busca as listas do rascunho pela API, mas só de procedures de lista do catálogo.
   - **Rascunho:** só é gravado quando alguém altera algo. Publicar cria uma versão nova e imutável.
   - **Verificação ao publicar:** feita em `backend/app/construtor/validacao.py`.

@@ -5,18 +5,21 @@ import { cn } from "@/lib/utils";
 const NENHUM = "__nenhum__";
 
 /** Liga cada parâmetro da procedure a um campo do formulário ou valor do sistema. */
-export function LigacaoParametros({ parametros, ligados, opcoes, aoMudar }: {
+export function LigacaoParametros({ parametros, ligados, opcoes, aoMudar, semTitulo = false }: {
   parametros: string[];
   ligados: Record<string, string>;
   opcoes: { valor: string; rotulo: string }[];
   aoMudar: (l: Record<string, string>) => void;
+  semTitulo?: boolean;
 }) {
   if (!parametros.length) return <p className="text-xs text-muted-foreground">Esta procedure não tem parâmetros.</p>;
   return (
     <div className="flex flex-col gap-2">
-      <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Link2 className="size-3.5" /> Parâmetros
-      </span>
+      {!semTitulo && (
+        <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+          <Link2 className="size-3.5" /> Parâmetros
+        </span>
+      )}
       {parametros.map((param) => (
         <div key={param} className="grid grid-cols-[minmax(84px,auto)_1fr] items-center gap-2">
           <code className="truncate rounded-md bg-muted px-2 py-1 text-[11px] text-muted-foreground">{param}</code>

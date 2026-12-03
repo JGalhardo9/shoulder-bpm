@@ -332,7 +332,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
   const bo = elemento.businessObject;
   const [nome, setNome] = useState<string>(bo.name ?? "");
   useEffect(() => setNome(bo.name ?? ""), [bo.name]);
-  const campos: Campo[] = todosCampos(processo).filter((c) => c.tipo !== "informativo");
+  const campos: Campo[] = todosCampos(processo).filter((c) => c.tipo !== "informativo" && c.tipo !== "consulta");
   const etapa = processo.etapas.find((e) => e.id === idEtapa(elemento.id));
 
   const salvarNome = () => {

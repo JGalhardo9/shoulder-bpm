@@ -112,7 +112,7 @@ export interface ProcessoResumo {
 
 export type TipoCampo =
   | "texto" | "texto_longo" | "numero" | "data" | "escolha_unica" | "escolha_multipla"
-  | "lista" | "anexo" | "tabela" | "informativo";
+  | "lista" | "anexo" | "tabela" | "informativo" | "consulta";
 
 export type Condicao =
   | { campo: string; op: string; valor?: unknown }
@@ -184,10 +184,30 @@ export interface Processo extends ProcessoResumo {
   transicoes: [string, string][];
   bpmn: string | null;
   raias: Raia[];
+  exportacao: Exportacao;
+}
+
+/** Destino de uma tabela: chave = id do campo ou dado do sistema ($protocolo, $linha…). */
+export interface TabelaExportacao {
+  tabela: string;
+  colunas: Record<string, string>;
+}
+
+export interface Exportacao {
+  habilitada: boolean;
+  estrategia: "insert_update" | "multiplos_inserts";
+  transacao: TabelaExportacao;
+  formulario: TabelaExportacao;
+  itens: Record<string, TabelaExportacao>;
+}
+
+export interface RespostaConsulta {
+  encontrado: boolean;
+  valores: Record<string, unknown>;
 }
 
 export interface ProblemaVerificacao {
-  onde: "formulario" | "etapas" | "geral";
+  onde: "formulario" | "etapas" | "exportacao" | "geral";
   item: string | null;
   mensagem: string;
 }
@@ -210,9 +230,10 @@ export interface ProcessoNoConstrutor {
 
 export interface ProcedureCatalogo {
   nome: string;
-  tipo: "lista" | "acao" | "responsavel";
+  tipo: "lista" | "consulta" | "acao" | "responsavel";
   descricao: string;
   parametros: string[];
+  colunas?: string[];
 }
 
 export interface OpcaoLista {
@@ -304,6 +325,10 @@ export const api = {
   processos: (q = "") =>
     requisicao<ProcessoResumo[]>(`/api/processos?q=${encodeURIComponent(q)}`),
   processo: (codigo: string) => requisicao<Processo>(`/api/processos/${encodeURIComponent(codigo)}`),
+  consulta: (codigo: string, campo: string, valores: Record<string, string>) =>
+    requisicao<RespostaConsulta>(
+      `/api/processos/${encodeURIComponent(codigo)}/campos/${campo}/consulta?` + new URLSearchParams(valores).toString(),
+    ),
   opcoes: (codigo: string, campo: string, valores: Record<string, string>, coluna?: string) =>
     requisicao<OpcaoLista[]>(
       `/api/processos/${encodeURIComponent(codigo)}/campos/${campo}/opcoes?` +
@@ -352,6 +377,16 @@ export const api = {
     requisicao<RascunhoConstrutor>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/publicar`, {
       method: "POST",
     }),
+  consultaPrevia: (codigo: string, campo: Campo, valores: Record<string, string>) =>
+    requisicao<RespostaConsulta>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/rascunho/consulta`, {
+      method: "POST",
+      body: JSON.stringify({ campo, valores }),
+    }),
+  previaExportacao: (processo: Processo) =>
+    requisicao<{ tabela: string; sql: string }[]>(
+      `/api/admin/construtor/processos/${encodeURIComponent(processo.codigo)}/rascunho/exportacao/previa`,
+      { method: "POST", body: JSON.stringify(processo) },
+    ),
   opcoesPrevia: (codigo: string, campo: Campo, valores: Record<string, string>) =>
     requisicao<OpcaoLista[]>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/rascunho/opcoes`, {
       method: "POST",

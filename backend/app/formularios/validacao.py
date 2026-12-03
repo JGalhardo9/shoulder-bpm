@@ -73,7 +73,7 @@ def validar_respostas(form: Formulario, respostas: Mapping[str, Any]) -> dict[st
     """
     erros: dict[str, str] = {}
     for campo in campos_visiveis(form, respostas):
-        if campo.tipo == TipoCampo.INFORMATIVO:
+        if campo.tipo in (TipoCampo.INFORMATIVO, TipoCampo.CONSULTA):
             continue
         valor = respostas.get(campo.id)
         if _vazio(valor):
@@ -88,5 +88,9 @@ def validar_respostas(form: Formulario, respostas: Mapping[str, Any]) -> dict[st
 
 def limpar_respostas(form: Formulario, respostas: Mapping[str, Any]) -> dict[str, Any]:
     """Guarda só os campos conhecidos e visíveis (descarta lixo e campos escondidos)."""
-    visiveis = {c.id for c in campos_visiveis(form, respostas) if c.tipo != TipoCampo.INFORMATIVO}
+    visiveis = {
+        c.id
+        for c in campos_visiveis(form, respostas)
+        if c.tipo not in (TipoCampo.INFORMATIVO, TipoCampo.CONSULTA)
+    }
     return {k: v for k, v in respostas.items() if k in visiveis and not _vazio(v)}

@@ -3,17 +3,19 @@ import { Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
+import ExportarDados from "../construtor/ExportarDados";
 import ModeladorBpmn from "../construtor/ModeladorBpmn";
 import Versoes from "../construtor/Versoes";
 import { Confirmacao } from "@/components/Confirmacao";
 import { toast } from "@/components/ui/avisos";
 
-type Aba = "comecar" | "etapas" | "formulario" | "publicar" | "versoes";
+type Aba = "comecar" | "etapas" | "formulario" | "exportar" | "publicar" | "versoes";
 const ABAS: { id: Aba; titulo: string }[] = [
   { id: "comecar", titulo: "1. Começar" },
   { id: "etapas", titulo: "2. Fluxo" },
   { id: "formulario", titulo: "3. Formulário" },
-  { id: "publicar", titulo: "4. Publicar" },
+  { id: "exportar", titulo: "4. Exportar dados" },
+  { id: "publicar", titulo: "5. Publicar" },
   { id: "versoes", titulo: "Versões" },
 ];
 
@@ -121,7 +123,10 @@ export default function ConstrutorEditor() {
     }
   };
 
-  const porAba = (onde: string) => problemas.filter((p) => p.onde === onde).length;
+  // formulário ainda vazio (processo recém-criado): não acusa nada na aba; o Publicar continua avisando
+  const formularioVazio = processo.formulario.passos.every((p) => p.secoes.every((s) => s.campos.length === 0));
+  const porAba = (onde: string) =>
+    onde === "formulario" && formularioVazio ? 0 : problemas.filter((p) => p.onde === onde).length;
 
   return (
     <div className="construtor">
@@ -148,7 +153,7 @@ export default function ConstrutorEditor() {
         </div>
         <div className="abas" role="tablist">
           {ABAS.map((a) => {
-            const n = a.id === "etapas" ? porAba("etapas") : a.id === "formulario" ? porAba("formulario") : 0;
+            const n = a.id === "etapas" ? porAba("etapas") : a.id === "formulario" ? porAba("formulario") : a.id === "exportar" ? porAba("exportacao") : 0;
             return (
               <button key={a.id} type="button" role="tab" aria-selected={aba === a.id}
                 className={aba === a.id ? "ativa" : ""} onClick={() => setAba(a.id)}>
@@ -207,6 +212,10 @@ export default function ConstrutorEditor() {
         <EditorFormulario processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} aoMudar={mudar} />
       )}
 
+      {aba === "exportar" && (
+        <ExportarDados processo={processo} problemas={problemas} aoMudar={mudar} />
+      )}
+
       {aba === "publicar" && (
         <section className="cartao">
           <h2>Verificação</h2>
@@ -218,8 +227,8 @@ export default function ConstrutorEditor() {
               <ul className="lista-problemas">
                 {problemas.map((p, i) => (
                   <li key={i}>
-                    <button type="button" className="botao-link" onClick={() => setAba(p.onde === "formulario" ? "formulario" : "etapas")}>
-                      {p.onde === "formulario" ? "Formulário" : "Fluxo"}
+                    <button type="button" className="botao-link" onClick={() => setAba(p.onde === "formulario" ? "formulario" : p.onde === "exportacao" ? "exportar" : "etapas")}>
+                      {p.onde === "formulario" ? "Formulário" : p.onde === "exportacao" ? "Exportar dados" : "Fluxo"}
                     </button>{" "}
                     {p.mensagem}
                   </li>

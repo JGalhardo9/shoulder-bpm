@@ -14,13 +14,14 @@ from pydantic import BaseModel
 from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo
+from app.exportacao.comandos import DadosPedido, ExportadorSimulado, montar
 from app.formularios.esquema import Campo, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuarios
-from app.motor.motor import Motor
+from app.motor.motor import Instancia, Motor
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 
@@ -42,6 +43,15 @@ def agora_local() -> datetime:
 
 RepoDep = Annotated[RepositorioProcessosMemoria, Depends(get_repo_processos)]
 CatalogoDep = Annotated[CatalogoSimulado, Depends(get_catalogo)]
+
+
+# protótipo: nada é gravado no banco; no MVP vira o executor configurado (ver CLAUDE.md)
+EXPORTADOR = ExportadorSimulado()
+
+
+def exportar_pedido(p: Processo, inst: Instancia) -> None:
+    pedido = DadosPedido(inst.protocolo, p.codigo, inst.criada_em, inst.status, inst.dados)
+    EXPORTADOR.exportar(inst.protocolo, montar(p, pedido))
 
 
 def criar_motor(
@@ -70,6 +80,7 @@ def criar_motor(
         novo_id_tarefa=repo.novo_id_tarefa,
         gerentes_da_loja=gerentes_da_loja,
         membros_da_funcao=funcoes.membros if funcoes else lambda _f: (),
+        ao_mudar=exportar_pedido,
     )
 
 
@@ -127,6 +138,23 @@ def opcoes(catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]) ->
     ]
 
 
+class RespostaConsulta(BaseModel):
+    encontrado: bool
+    valores: dict[str, Any] = {}  # coluna devolvida -> valor
+
+
+def consultar(
+    catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]
+) -> RespostaConsulta:
+    """Botão de consulta: roda a procedure com os campos ligados e devolve a primeira linha."""
+    assert campo.lista is not None
+    params = {p: valores.get(c) for p, c in campo.lista.parametros.items()}
+    if any(v in (None, "") for v in params.values()):
+        return RespostaConsulta(encontrado=False)
+    linha = catalogo.consultar(campo.lista.procedure, params)
+    return RespostaConsulta(encontrado=linha is not None, valores=linha or {})
+
+
 def _valor_sistema(padrao: Any, usuario: UsuarioLogado) -> Any:
     if not isinstance(padrao, str):
         return padrao
@@ -143,6 +171,13 @@ def _conferir_listas(
     """Escolhas precisam existir na lista; campos automáticos vêm da linha escolhida."""
     erros: dict[str, str] = {}
     for c in form.campos():
+        if c.tipo == TipoCampo.CONSULTA and c.lista:
+            # o servidor refaz a consulta: os campos que ela preenche não vêm do navegador
+            r = consultar(catalogo, c, respostas)
+            for coluna, destino in c.lista.preenche.items():
+                if r.encontrado:
+                    respostas[destino] = r.valores.get(coluna)
+            continue
         valor = respostas.get(c.id)
         if c.tipo == TipoCampo.LISTA and c.lista and valor not in (None, ""):
             linha = next((o for o in opcoes(catalogo, c, respostas) if o.valor == str(valor)), None)
@@ -200,6 +235,21 @@ def opcoes_do_campo(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma lista")
     valores = {k: v for k, v in request.query_params.items() if k != "coluna"}
     return opcoes(catalogo, campo, valores)
+
+
+@router.get("/processos/{codigo}/campos/{campo_id}/consulta")
+def consulta_do_campo(
+    codigo: str,
+    campo_id: str,
+    request: Request,
+    _u: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+) -> RespostaConsulta:
+    campo = _campo(obter_processo_ou_404(repo, codigo).formulario, campo_id, None)
+    if campo.tipo != TipoCampo.CONSULTA or campo.lista is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma consulta")
+    return consultar(catalogo, campo, dict(request.query_params))
 
 
 @router.post("/processos/{codigo}/solicitacoes", status_code=status.HTTP_201_CREATED)

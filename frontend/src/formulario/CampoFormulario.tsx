@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Campo, type OpcaoLista } from "../api";
+import { api, type Campo, type OpcaoLista, type RespostaConsulta } from "../api";
 import type { Respostas } from "./condicoes";
 import { Anexos, Tabela } from "./Tabela";
 
@@ -12,7 +12,11 @@ interface Props {
   aoRotulo?: (id: string, rotulo: string) => void;
   /** Pré-visualização: busca as opções de uma lista ainda não publicada. */
   buscarOpcoes?: BuscarOpcoes;
+  /** Pré-visualização: roda o botão de consulta de um campo ainda não publicado. */
+  buscarConsulta?: BuscarConsulta;
 }
+
+export type BuscarConsulta = (campo: Campo, valores: Record<string, string>) => Promise<RespostaConsulta>;
 
 export type BuscarOpcoes = (campo: Campo, valores: Record<string, string>) => Promise<OpcaoLista[]>;
 
@@ -91,6 +95,38 @@ function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, buscarOpcoes, idIn
   );
 }
 
+/** Botão que chama a procedure de consulta e preenche outros campos com a resposta. */
+function Consulta({ codigo, campo, respostas, aoMudar, buscarConsulta, classe }: Props & { classe: string }) {
+  const [estado, setEstado] = useState<"" | "buscando" | "achou" | "nada" | "falta" | "erro">("");
+  const consultar = async () => {
+    const deps = dependencias(campo, respostas);
+    if (deps === null) return setEstado("falta");
+    setEstado("buscando");
+    try {
+      const r = await (buscarConsulta ? buscarConsulta(campo, deps) : api.consulta(codigo, campo.id, deps));
+      aoMudar(campo.id, "", r.encontrado ? r.valores : {}); // não achou: limpa o que ela preenche
+      setEstado(r.encontrado ? "achou" : "nada");
+    } catch {
+      setEstado("erro");
+    }
+  };
+  const msg = {
+    "": null, buscando: "Consultando…", achou: "Encontrado. Os campos foram preenchidos.",
+    nada: "Nada encontrado com esses dados.", falta: "Preencha os campos de que a consulta depende.",
+    erro: "Não foi possível consultar agora. Tente de novo.",
+  }[estado];
+  return (
+    <div className={`${classe} consulta`}>
+      <span className="rotulo-consulta" aria-hidden="true">&nbsp;</span>
+      <button type="button" className="botao botao-secundario" disabled={estado === "buscando"} onClick={consultar}>
+        {campo.rotulo}
+      </button>
+      {msg && <span className={`legenda${estado === "nada" || estado === "erro" || estado === "falta" ? " erro-consulta" : ""}`} role="status">{msg}</span>}
+      {campo.ajuda && !msg && <span className="legenda">{campo.ajuda}</span>}
+    </div>
+  );
+}
+
 export default function CampoFormulario(props: Props) {
   const { campo, respostas, erro, aoMudar } = props;
   const idInput = `campo-${campo.id}`;
@@ -99,6 +135,8 @@ export default function CampoFormulario(props: Props) {
   const descricao = [idAjuda, idErro].filter(Boolean).join(" ") || undefined;
   const valor = respostas[campo.id];
   const classe = `campo-form largura-${campo.largura}${erro ? " com-erro" : ""}`;
+
+  if (campo.tipo === "consulta") return <Consulta {...props} classe={classe} />;
 
   if (campo.tipo === "informativo") {
     return (

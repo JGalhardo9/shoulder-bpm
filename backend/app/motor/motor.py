@@ -119,7 +119,10 @@ class Motor:
         membros_do_grupo: Callable[[str], tuple[str, ...]] = lambda _g: (),
         membros_da_funcao: Callable[[str], tuple[str, ...]] = lambda _f: (),
         gerentes_da_loja: Callable[[str], tuple[str, ...]] = lambda _l: (),
+        ao_mudar: Callable[[Processo, "Instancia"], None] = lambda _p, _i: None,
     ) -> None:
+        # chamado depois de cada mudança do pedido (ex.: exportar os dados da transação)
+        self._ao_mudar = ao_mudar
         self._membros = membros_do_grupo
         self._membros_funcao = membros_da_funcao
         self._gerentes = gerentes_da_loja
@@ -137,6 +140,7 @@ class Motor:
         inicio = next((e.id for e in processo.etapas if e.tipo == TipoEtapa.INICIO), None)
         primeira = processo.proxima(inicio) if inicio else processo.etapas[0].id
         self._avancar(processo, inst, primeira)
+        self._ao_mudar(processo, inst)
 
     def decidir(
         self,
@@ -178,10 +182,12 @@ class Motor:
                 Evento(agora, "reprovado", f"{etapa.titulo}: reprovado", obs, usuario, etapa.id)
             )
             self._encerrar(inst, Status.REPROVADA, "Solicitação reprovada")
+            self._ao_mudar(processo, inst)
             return
         titulo = f"{etapa.titulo}: aprovado" if decisao == "aprovado" else f"{etapa.titulo}: feito"
         inst.eventos.append(Evento(agora, "aprovado", titulo, obs, usuario, etapa.id))
         self._avancar(processo, inst, processo.proxima(etapa.id))
+        self._ao_mudar(processo, inst)
 
     # ----- avanço -----
 

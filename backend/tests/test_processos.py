@@ -204,3 +204,24 @@ def test_comentario_entra_na_linha_do_tempo(c: TestClient) -> None:
         "Urgente, por favor",
         "Ana Ribeiro",
     )
+
+
+def test_enviar_cml01_exporta_os_dados_sem_gravar(c: TestClient) -> None:
+    from app.api.processos import EXPORTADOR
+
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    lote = EXPORTADOR.lotes[protocolo]  # simulado: só guarda o que gravaria
+    assert {cmd.tabela for cmd in lote} >= {"dbo.EXP_CML01_PEDIDO", "dbo.EXP_CML01_FORMULARIO"}
+    form = next(cmd for cmd in lote if cmd.tabela == "dbo.EXP_CML01_FORMULARIO")
+    assert ("FilialOrigem", "101") in {(col.nome, col.valor) for col in form.colunas}
+
+
+def test_consulta_por_procedure_acha_funcionario_pelo_cpf() -> None:
+    from app.catalogo.simulado import CatalogoSimulado
+
+    cat = CatalogoSimulado()
+    nome = "TIC01_VALIDA_CPF"
+    achou = cat.consultar(nome, {"@cpf": "00000000787"})
+    assert achou is not None and achou["nome"] == "FELIPE MARTINS CRUZ"
+    assert achou["tipo"] == "matriz"
+    assert cat.consultar(nome, {"@cpf": "999"}) is None

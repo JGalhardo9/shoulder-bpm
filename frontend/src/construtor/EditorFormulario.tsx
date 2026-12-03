@@ -1,5 +1,6 @@
-import { Eye, PencilRuler, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Eye, GripVertical, PencilRuler, Plus, Trash2 } from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
 import { Segmentado } from "@/components/ui/escolhas";
 import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
@@ -18,18 +19,28 @@ const TIPOS: { tipo: TipoCampo; rotulo: string }[] = [
   { tipo: "anexo", rotulo: "Anexo" },
   { tipo: "tabela", rotulo: "Tabela de itens" },
   { tipo: "informativo", rotulo: "Texto informativo" },
+  { tipo: "consulta", rotulo: "Consulta (botão com procedure)" },
 ];
+const MOLA = { type: "spring", stiffness: 500, damping: 38 } as const;
 const ROTULO_TIPO = Object.fromEntries(TIPOS.map((t) => [t.tipo, t.rotulo]));
 
 type Caminho = { passo: number; secao: number; campo: number };
+/** O que está sendo arrastado na estrutura: um passo inteiro ou uma seção (só troca dentro do passo). */
+type Arrasto = { tipo: "passo"; passo: number } | { tipo: "secao"; passo: number; secao: number };
+
+/** Tira o item de `de` e coloca na posição `para`. */
+function moverItem<T>(lista: T[], de: number, para: number) {
+  const [item] = lista.splice(de, 1);
+  lista.splice(para, 0, item);
+}
 
 function novoCampo(tipo: TipoCampo, existentes: Set<string>): Campo {
-  const rotulo = `Novo ${ROTULO_TIPO[tipo].toLowerCase()}`;
+  const rotulo = tipo === "consulta" ? "Consultar" : `Novo ${ROTULO_TIPO[tipo].toLowerCase()}`;
   return {
     id: idUnico(slug(rotulo), existentes), tipo, rotulo, ajuda: null, obrigatorio: false,
     somenteLeitura: false, padrao: null, largura: tipo === "tabela" || tipo === "informativo" ? 3 : 1,
     opcoes: tipo.startsWith("escolha") ? [{ valor: "sim", rotulo: "Sim" }, { valor: "nao", rotulo: "Não" }] : [],
-    lista: tipo === "lista" ? { procedure: "", parametros: {}, preenche: {} } : null,
+    lista: tipo === "lista" || tipo === "consulta" ? { procedure: "", parametros: {}, preenche: {} } : null,
     mostrarQuando: null, texto: tipo === "informativo" ? "Escreva aqui a orientação." : null,
     colunas: tipo === "tabela" ? [{ ...novoCampoSimples("Coluna 1"), id: "coluna_1" }] : [],
   };
@@ -52,9 +63,42 @@ interface Props {
 export default function EditorFormulario({ processo, catalogo, idsComProblema, aoMudar }: Props) {
   const [modo, setModo] = useState<"montar" | "previa">("montar");
   const [sel, setSel] = useState<Caminho | null>(null);
+  const [idsNovos, setIdsNovos] = useState<Set<string>>(new Set());
   const [passoPrevia, setPassoPrevia] = useState(0);
-  const [respostasPrevia, setRespostasPrevia] = useState<Respostas>({});
   const passos = processo.formulario.passos;
+  const [arrasto, setArrasto] = useState<Arrasto | null>(null);
+  const [alvo, setAlvo] = useState<Arrasto | null>(null);
+
+  // chaves estáveis de passos e seções, para animar a troca de lugar (passos e seções não têm id)
+  const chaves = useRef<{ passos: string[]; secoes: string[][]; n: number }>({ passos: [], secoes: [], n: 0 });
+  const k = chaves.current;
+  const nova = () => `k${k.n++}`;
+  k.passos.length = Math.min(k.passos.length, passos.length);
+  k.secoes.length = Math.min(k.secoes.length, passos.length);
+  passos.forEach((p, pi) => {
+    k.passos[pi] ??= nova();
+    const ss = (k.secoes[pi] ??= []);
+    ss.length = Math.min(ss.length, p.secoes.length);
+    p.secoes.forEach((_s, si) => { ss[si] ??= nova(); });
+  });
+
+  // arrastando perto da borda da tela: a página rola junto
+  useEffect(() => {
+    if (!arrasto) return;
+    let y = -1;
+    let quadro = 0;
+    const aoMover = (e: DragEvent) => { y = e.clientY; };
+    const rolar = () => {
+      const borda = 90;
+      if (y >= 0 && y < borda) window.scrollBy(0, -Math.ceil((borda - y) / 4));
+      else if (y > window.innerHeight - borda) window.scrollBy(0, Math.ceil((y - (window.innerHeight - borda)) / 4));
+      quadro = requestAnimationFrame(rolar);
+    };
+    document.addEventListener("dragover", aoMover, true);
+    quadro = requestAnimationFrame(rolar);
+    return () => { document.removeEventListener("dragover", aoMover, true); cancelAnimationFrame(quadro); };
+  }, [arrasto]);
+  const [respostasPrevia, setRespostasPrevia] = useState<Respostas>({});
   const ids = new Set(todosCampos(processo).map((c) => c.id));
 
   const alterar = (fn: (p: Processo) => void) => {
@@ -64,11 +108,26 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
   };
 
   const campoSel = sel ? passos[sel.passo]?.secoes[sel.secao]?.campos[sel.campo] : undefined;
-  const mudarCampo = (m: Partial<Campo>) =>
-    sel && alterar((p) => {
+  const mudarCampo = (m: Partial<Campo>) => {
+    if (!sel || !campoSel) return;
+    // campo criado nesta edição: o id (usado nas procedures e na exportação) segue a pergunta
+    if (m.rotulo !== undefined && idsNovos.has(campoSel.id) && m.rotulo.trim()) {
+      const outros = new Set([...ids].filter((i) => i !== campoSel.id));
+      const novoId = idUnico(slug(m.rotulo), outros);
+      if (novoId !== campoSel.id) {
+        const renomeado = renomearCampo(processo, campoSel.id, novoId);
+        const lista = renomeado.formulario.passos[sel.passo].secoes[sel.secao].campos;
+        lista[sel.campo] = { ...lista[sel.campo], ...m, id: novoId };
+        setIdsNovos((s) => new Set([...s].filter((i) => i !== campoSel.id)).add(novoId));
+        aoMudar(renomeado);
+        return;
+      }
+    }
+    alterar((p) => {
       const lista = p.formulario.passos[sel.passo].secoes[sel.secao].campos;
       lista[sel.campo] = { ...lista[sel.campo], ...m };
     });
+  };
 
   const mover = (c: Caminho, delta: number) =>
     alterar((p) => {
@@ -86,9 +145,72 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
 
   const adicionarCampo = (passo: number, secao: number, tipo: TipoCampo) => {
     const campos = passos[passo].secoes[secao].campos;
-    alterar((p) => p.formulario.passos[passo].secoes[secao].campos.push(novoCampo(tipo, ids)));
+    const campo = novoCampo(tipo, ids);
+    setIdsNovos((s) => new Set(s).add(campo.id));
+    alterar((p) => p.formulario.passos[passo].secoes[secao].campos.push(campo));
     setSel({ passo, secao, campo: campos.length });
     setPassoPrevia(passo);
+  };
+
+  const aceita = (a: Arrasto) =>
+    arrasto !== null && arrasto.tipo === a.tipo && arrasto.passo === (a.tipo === "secao" ? a.passo : arrasto.passo)
+    && !(arrasto.tipo === "passo" ? arrasto.passo === a.passo : arrasto.tipo === "secao" && a.tipo === "secao" && arrasto.secao === a.secao);
+  const ehAlvo = (a: Arrasto) =>
+    alvo !== null && alvo.tipo === a.tipo && alvo.passo === a.passo
+    && (a.tipo === "passo" || (alvo.tipo === "secao" && alvo.secao === a.secao));
+  const fimArrasto = () => { setArrasto(null); setAlvo(null); };
+  const soltar = (a: Arrasto) => {
+    if (!arrasto || !aceita(a)) return fimArrasto();
+    alterar((p) => {
+      if (arrasto.tipo === "passo") {
+        moverItem(p.formulario.passos, arrasto.passo, a.passo);
+        moverItem(k.passos, arrasto.passo, a.passo);
+        moverItem(k.secoes, arrasto.passo, a.passo);
+      } else if (a.tipo === "secao") {
+        moverItem(p.formulario.passos[a.passo].secoes, arrasto.secao, a.secao);
+        moverItem(k.secoes[a.passo], arrasto.secao, a.secao);
+      }
+    });
+    setSel(null);
+    if (arrasto.tipo === "passo") setPassoPrevia(0);
+    fimArrasto();
+  };
+  /** Eventos de quem recebe o arrasto (passo ou seção). */
+  const recebe = (a: Arrasto) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!arrasto || arrasto.tipo !== a.tipo) return; // deixa o passo de fora tratar
+      e.stopPropagation();
+      if (!aceita(a)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (!ehAlvo(a)) setAlvo(a);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!arrasto || arrasto.tipo !== a.tipo) return;
+      e.preventDefault();
+      e.stopPropagation();
+      soltar(a);
+    },
+  });
+  /** A alça: arrasta o bloco inteiro (`bloco` é o elemento que aparece como imagem). */
+  const alca = (a: Arrasto, rotulo: string) => ({
+    draggable: true,
+    title: "Arraste para mudar a ordem",
+    "aria-label": rotulo,
+    onDragStart: (e: React.DragEvent<HTMLSpanElement>) => {
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", rotulo);
+      const bloco = e.currentTarget.closest(a.tipo === "passo" ? ".bloco-passo" : ".bloco-secao");
+      if (bloco) e.dataTransfer.setDragImage(bloco, 16, 16);
+      setArrasto(a);
+    },
+    onDragEnd: fimArrasto,
+  });
+  const classeArrasto = (a: Arrasto) => {
+    const origem = arrasto !== null && arrasto.tipo === a.tipo && arrasto.passo === a.passo
+      && (a.tipo === "passo" || (arrasto.tipo === "secao" && arrasto.secao === a.secao));
+    return `${origem ? " arrastando" : ""}${ehAlvo(a) && aceita(a) ? " alvo-arrasto" : ""}`;
   };
 
   const buscarOpcoes = (campo: Campo, valores: Record<string, string>) =>
@@ -123,28 +245,39 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
       <section className="cartao coluna-estrutura" aria-label="Estrutura do formulário">
         <h2>Estrutura</h2>
         {passos.map((passo, pi) => (
-          <div key={pi} className="bloco-passo">
+          <motion.div key={k.passos[pi]} layout="position" transition={MOLA} className={`bloco-passo${classeArrasto({ tipo: "passo", passo: pi })}`} {...recebe({ tipo: "passo", passo: pi })}>
             <div className="linha-titulo">
+              {passos.length > 1 && (
+                <span className="alca-arrasto" {...alca({ tipo: "passo", passo: pi }, `Arrastar passo ${pi + 1}`)}>
+                  <GripVertical className="size-4" />
+                </span>
+              )}
               <span className="numero-passo">{pi + 1}</span>
               <input aria-label={`Título do passo ${pi + 1}`} placeholder={`Passo ${pi + 1}`} value={passo.titulo}
                 onChange={(e) => alterar((p) => { p.formulario.passos[pi].titulo = e.target.value; })} />
               {passos.length > 1 && (
                 <button type="button" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover passo" aria-label={`Remover passo ${pi + 1}`}
-                  onClick={() => { alterar((p) => p.formulario.passos.splice(pi, 1)); setSel(null); setPassoPrevia(0); }}>
+                  onClick={() => { k.passos.splice(pi, 1); k.secoes.splice(pi, 1); alterar((p) => p.formulario.passos.splice(pi, 1)); setSel(null); setPassoPrevia(0); }}>
                   <Trash2 className="size-4" />
                 </button>
               )}
             </div>
             {passo.secoes.map((secao, si) => (
-              <div key={si} className="bloco-secao">
+              <motion.div key={k.secoes[pi][si]} layout="position" transition={MOLA} className={`bloco-secao${classeArrasto({ tipo: "secao", passo: pi, secao: si })}`}
+                {...recebe({ tipo: "secao", passo: pi, secao: si })}>
                 <div className="linha-titulo">
+                  {passo.secoes.length > 1 && (
+                    <span className="alca-arrasto" {...alca({ tipo: "secao", passo: pi, secao: si }, `Arrastar seção ${si + 1} do passo ${pi + 1}`)}>
+                      <GripVertical className="size-3.5" />
+                    </span>
+                  )}
                   <span className="numero-secao" title={`Seção ${si + 1} do passo ${pi + 1}`}>{si + 1}</span>
                   <input className="titulo-secao-input" placeholder={`Seção ${si + 1}`} aria-label={`Título da seção ${si + 1}`}
                     value={secao.titulo ?? ""}
                     onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
                   {passo.secoes.length > 1 && (
                     <button type="button" className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover seção" aria-label={`Remover seção ${si + 1} do passo ${pi + 1}`}
-                      onClick={() => { alterar((p) => p.formulario.passos[pi].secoes.splice(si, 1)); setSel(null); }}>
+                      onClick={() => { k.secoes[pi].splice(si, 1); alterar((p) => p.formulario.passos[pi].secoes.splice(si, 1)); setSel(null); }}>
                       <Trash2 className="size-3.5" />
                     </button>
                   )}
@@ -154,7 +287,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                     const caminho = { passo: pi, secao: si, campo: ci };
                     const ativo = sel?.passo === pi && sel.secao === si && sel.campo === ci;
                     return (
-                      <li key={c.id + ci} className={`${ativo ? "ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}`}>
+                      <motion.li key={c.id} layout="position" transition={{ type: "spring", stiffness: 500, damping: 38 }} className={`${ativo ? "ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}`}>
                         <button type="button" className="item-campo" onClick={() => { setSel(caminho); setPassoPrevia(pi); }}>
                           <span>{c.rotulo}{c.obrigatorio && " *"}</span>
                           <span className="legenda">{ROTULO_TIPO[c.tipo]}{c.mostrarQuando ? " · condicional" : ""}</span>
@@ -164,7 +297,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                           <button type="button" aria-label="Descer" onClick={() => mover(caminho, 1)}>↓</button>
                           <button type="button" aria-label={`Remover ${c.rotulo}`} onClick={() => remover(caminho)}>✕</button>
                         </span>
-                      </li>
+                      </motion.li>
                     );
                   })}
                 </ul>
@@ -175,13 +308,13 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
                     {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
                   </select>
                 </label>
-              </div>
+              </motion.div>
             ))}
             <button type="button" className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
               alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: null, campos: [] }))}>
               <Plus className="size-4" /> Adicionar seção
             </button>
-          </div>
+          </motion.div>
         ))}
         <button type="button" className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
           onClick={() => alterar((p) => p.formulario.passos.push({ titulo: "", secoes: [{ titulo: null, campos: [] }] }))}>
@@ -223,7 +356,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
               <div className="grade-form">
                 {visiveis.map((c) => (
                   <CampoFormulario key={c.id} codigo={processo.codigo} campo={c} respostas={respostasVisao}
-                    buscarOpcoes={buscarOpcoes}
+                    buscarOpcoes={buscarOpcoes} buscarConsulta={(campo, v) => api.consultaPrevia(processo.codigo, campo, v)}
                     aoMudar={(id, valor, extras) => setRespostasPrevia((r) => {
                       const novo = { ...r, [id]: valor };
                       if (c.lista && extras) for (const [col, dest] of Object.entries(c.lista.preenche)) novo[dest] = extras[col] ?? "";
@@ -280,12 +413,12 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
           </select>
         </label>
       </div>
-      <label className="campo">
-        Identificador <span className="legenda">(usado nas procedures e regras)</span>
-        <input value={campo.id} onChange={(e) => aoMudar({ id: slug(e.target.value) })} />
-      </label>
-
-      {campo.tipo === "informativo" ? (
+      {campo.tipo === "consulta" ? (
+        <label className="campo">
+          Ajuda <span className="legenda">(opcional)</span>
+          <input value={campo.ajuda ?? ""} onChange={(e) => aoMudar({ ajuda: e.target.value || null })} />
+        </label>
+      ) : campo.tipo === "informativo" ? (
         <label className="campo">
           Texto
           <textarea rows={4} value={campo.texto ?? ""} onChange={(e) => aoMudar({ texto: e.target.value })} />
@@ -306,11 +439,6 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
               Somente leitura
             </label>
           </div>
-          <label className="campo">
-            Valor padrão <span className="legenda">($solicitante.login, $solicitante.nome, $hoje)</span>
-            <input value={campo.padrao === null || campo.padrao === undefined ? "" : String(campo.padrao)}
-              onChange={(e) => aoMudar({ padrao: e.target.value || null })} />
-          </label>
         </>
       )}
 
@@ -325,6 +453,41 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
               }),
             })} />
         </label>
+      )}
+
+      {campo.tipo === "escolha_unica" && (
+        <label className="campo">
+          Já vem marcada <span className="legenda">(opcional)</span>
+          <select value={typeof campo.padrao === "string" ? campo.padrao : ""}
+            onChange={(e) => aoMudar({ padrao: e.target.value || null })}>
+            <option value="">Nenhuma</option>
+            {campo.opcoes.filter((o) => o.rotulo.trim()).map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+          </select>
+        </label>
+      )}
+
+      {campo.tipo === "escolha_multipla" && (
+        <div className="campo">
+          Já vêm marcadas <span className="legenda">(opcional)</span>
+          <div className="opcoes opcoes-linha">
+            {campo.opcoes.filter((o) => o.rotulo.trim()).map((o) => {
+              const marcadas = Array.isArray(campo.padrao) ? (campo.padrao as string[]) : [];
+              return (
+                <label key={o.valor} className="opcao">
+                  <input type="checkbox" checked={marcadas.includes(o.valor)} onChange={(e) => {
+                    const novas = e.target.checked ? [...marcadas, o.valor] : marcadas.filter((v) => v !== o.valor);
+                    aoMudar({ padrao: novas.length ? novas : null });
+                  }} />
+                  {o.rotulo}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {campo.tipo === "consulta" && campo.lista && (
+        <ConfigConsulta campo={campo} outros={outros} catalogo={catalogo} aoMudar={aoMudar} />
       )}
 
       {campo.tipo === "lista" && campo.lista && (
@@ -438,6 +601,73 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
       </fieldset>
     </div>
   );
+}
+
+/** Consulta: procedure, o que ela recebe (campos) e o que devolve (preenche campos). */
+function ConfigConsulta({ campo, outros, catalogo, aoMudar }: {
+  campo: Campo;
+  outros: Campo[];
+  catalogo: ProcedureCatalogo[];
+  aoMudar: (m: Partial<Campo>) => void;
+}) {
+  const fonte = campo.lista!;
+  const procs = catalogo.filter((p) => p.tipo === "consulta");
+  const proc = catalogo.find((p) => p.nome === fonte.procedure);
+  const opcoes = outros.filter((c) => c.tipo !== "tabela" && c.tipo !== "consulta");
+  const escolher = (nome: string) => {
+    const p = catalogo.find((x) => x.nome === nome);
+    // liga sozinho: parâmetros ao campo de nome mais parecido; o que ela devolve só ao campo
+    // de nome igual (o resto a TI escolhe), para não preencher o campo errado
+    const igual = (a: string) => a.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const preenche = Object.fromEntries((p?.colunas ?? []).flatMap((col) => {
+      const alvo = opcoes.find((c) => igual(c.id) === igual(col));
+      return alvo ? [[col, alvo.id]] : [];
+    }));
+    aoMudar({ lista: { procedure: nome, parametros: p ? ligarParametros(p.parametros, opcoes) : {}, preenche } });
+  };
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-4">
+      <h3 className="text-base font-semibold">Consulta</h3>
+      <label className="campo">
+        Procedure
+        <select value={fonte.procedure} onChange={(e) => escolher(e.target.value)}>
+          <option value="">Escolha…</option>
+          {procs.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+        </select>
+      </label>
+      {proc && <p className="legenda" style={{ margin: 0 }}>{proc.descricao}</p>}
+      {proc && (
+        <>
+          <LigacaoParametros semTitulo parametros={proc.parametros} ligados={fonte.parametros}
+            opcoes={opcoes.map((c) => ({ valor: c.id, rotulo: c.rotulo }))}
+            aoMudar={(l) => aoMudar({ lista: { ...fonte, parametros: l } })} />
+          <span className="pt-1 text-sm font-medium">Preenche</span>
+          <div className="flex flex-col gap-2">
+            {(proc.colunas ?? []).map((col) => (
+              <div key={col} className="grid grid-cols-[minmax(84px,auto)_1fr] items-center gap-2">
+                <code className="truncate rounded-md bg-muted px-2 py-1 text-[11px] text-muted-foreground">{col}</code>
+                <select aria-label={`Campo que recebe ${col}`} value={fonte.preenche[col] ?? ""}
+                  onChange={(e) => {
+                    const { [col]: _x, ...resto } = fonte.preenche;
+                    aoMudar({ lista: { ...fonte, preenche: e.target.value ? { ...resto, [col]: e.target.value } : resto } });
+                  }}>
+                  <option value="">não usar</option>
+                  {opcoes.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
+                </select>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Troca o id de um campo em todo o processo (condições, procedures, regras, exportação). */
+function renomearCampo(p: Processo, de: string, para: string): Processo {
+  const { bpmn, ...resto } = p;
+  const texto = JSON.stringify(resto).split(JSON.stringify(de)).join(JSON.stringify(para));
+  return { ...(JSON.parse(texto) as Omit<Processo, "bpmn">), bpmn };
 }
 
 function AdicionarPreenche({ campos, aoAdicionar }: {

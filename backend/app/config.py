@@ -38,6 +38,9 @@ class Settings(BaseSettings):
 
     # Grupo do AD dos desenvolvedores: único que acessa a área de Administração
     grupo_dev: str = "BPM-DEV"
+    # Exportar dados da transação: só grava nas tabelas configuradas se for ligado de propósito.
+    # No protótipo não há executor de verdade: a exportação é sempre simulada.
+    exportacao_gravar: bool = False
 
     # Login simulado: só existe em desenvolvimento, nunca em hml/prod
     dev_login_habilitado: bool = True

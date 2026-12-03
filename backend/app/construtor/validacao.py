@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from app.construtor.definicao import Processo, TipoEtapa, TipoResponsavel
+from app.exportacao.comandos import verificar as verificar_exportacao
 from app.formularios.condicoes import CondicaoInvalida, campos_citados, validar
 from app.formularios.esquema import Campo, TipoCampo
 
@@ -21,13 +22,13 @@ Catalogo = Mapping[str, "ProcedureInfo"]
 
 @dataclass(frozen=True)
 class ProcedureInfo:
-    tipo: str  # lista, acao, responsavel
+    tipo: str  # lista, consulta, acao, responsavel
     parametros: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class Problema:
-    onde: str  # "formulario", "etapas" ou "geral"
+    onde: str  # "formulario", "etapas", "exportacao" ou "geral"
     item: str | None  # id do campo ou da etapa
     mensagem: str
 
@@ -41,6 +42,7 @@ def verificar(
     problemas: list[Problema] = []
     campos = _verificar_formulario(p, catalogo, problemas)
     _verificar_etapas(p, catalogo, campos, problemas, funcoes)
+    problemas += [Problema("exportacao", item, msg) for item, msg in verificar_exportacao(p)]
     return problemas
 
 
@@ -93,37 +95,43 @@ def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: E
         erro(c.id, f"A tabela {nome} não tem colunas.")
     if c.tipo == TipoCampo.LISTA:
         _verificar_lista(c, existentes, catalogo, erro)
+    if c.tipo == TipoCampo.CONSULTA:
+        _verificar_lista(c, existentes, catalogo, erro, tipo="consulta")
     if c.tipo == TipoCampo.INFORMATIVO and not (c.texto or "").strip():
         erro(c.id, f"O texto informativo {nome} está vazio.")
 
 
 def _verificar_lista(
-    c: Campo, existentes: set[str], catalogo: Catalogo, erro: Erro, dono: str | None = None
+    c: Campo,
+    existentes: set[str],
+    catalogo: Catalogo,
+    erro: Erro,
+    dono: str | None = None,
+    tipo: str = "lista",
 ) -> None:
     alvo = dono or c.id
     nome = f"“{c.rotulo}”"
-    if c.lista is None:
-        erro(alvo, f"A lista {nome} não tem procedure escolhida.")
+    oque = "A lista" if tipo == "lista" else "A consulta"
+    if c.lista is None or not c.lista.procedure:
+        erro(alvo, f"{oque} {nome} não tem procedure escolhida.")
         return
     info = catalogo.get(c.lista.procedure)
     if info is None:
         erro(alvo, f"A procedure {c.lista.procedure} não está liberada no catálogo.")
         return
-    if info.tipo != "lista":
-        erro(alvo, f"{c.lista.procedure} não é uma procedure de lista.")
+    if info.tipo != tipo:
+        erro(alvo, f"{c.lista.procedure} não é uma procedure de {tipo}.")
     for param in info.parametros:
         origem = c.lista.parametros.get(param)
         if param in PARAMETROS_AUTOMATICOS:
             continue
         if origem is None:
-            erro(alvo, f"O parâmetro {param} da lista {nome} não está ligado a nenhum campo.")
+            erro(alvo, f"O parâmetro {param} de {nome} não está ligado a nenhum campo.")
         elif origem not in existentes:
-            erro(
-                alvo, f"O parâmetro {param} da lista {nome} usa o campo “{origem}”, que não existe."
-            )
+            erro(alvo, f"O parâmetro {param} de {nome} usa o campo “{origem}”, que não existe.")
     for destino in c.lista.preenche.values():
         if destino not in existentes:
-            erro(alvo, f"A lista {nome} preenche o campo “{destino}”, que não existe.")
+            erro(alvo, f"{oque} {nome} preenche o campo “{destino}”, que não existe.")
 
 
 # ---------- etapas e setas ----------

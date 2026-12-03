@@ -10,11 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.deps import UsuarioLogado, get_repositorio_funcoes, usuario_dev
-from app.api.processos import CatalogoDep, RepoDep, agora_local, opcoes
+from app.api.processos import CatalogoDep, RepoDep, agora_local, consultar, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.bpmn import gerar as gerar_bpmn
 from app.construtor.definicao import Posicao, Processo, TipoEtapa
 from app.construtor.validacao import ProcedureInfo, verificar
+from app.exportacao.comandos import DadosPedido, montar
 from app.formularios.esquema import Campo, TipoCampo
 
 router = APIRouter(prefix="/api/admin", tags=["construtor"], dependencies=[Depends(usuario_dev)])
@@ -54,6 +55,7 @@ class ProcedureSaida(BaseModel):
     tipo: str
     descricao: str
     parametros: list[str]
+    colunas: list[str] = []
 
 
 class PedidoOpcoes(BaseModel):
@@ -306,6 +308,46 @@ def opcoes_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -
     return [o.model_dump() for o in opcoes(catalogo, campo, pedido.valores)]
 
 
+@router.post("/construtor/processos/{codigo}/rascunho/consulta")
+def consulta_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -> dict[str, Any]:
+    """Pré-visualização: roda o botão de consulta de um campo ainda não salvo (simulado)."""
+    try:
+        campo = Campo.model_validate(pedido.campo)
+    except ValidationError:
+        return {"encontrado": False, "valores": {}}
+    nomes = {p.nome for p in catalogo.procedures() if p.tipo == "consulta"}
+    if (
+        campo.tipo != TipoCampo.CONSULTA
+        or campo.lista is None
+        or campo.lista.procedure not in nomes
+    ):
+        return {"encontrado": False, "valores": {}}
+    return consultar(catalogo, campo, pedido.valores).model_dump()
+
+
+class ComandoPrevia(BaseModel):
+    tabela: str
+    sql: str
+
+
+@router.post("/construtor/processos/{codigo}/rascunho/exportacao/previa")
+def previa_exportacao(codigo: str, processo: dict[str, Any]) -> list[ComandoPrevia]:
+    """O SQL que a exportação rodaria para um pedido (com uma linha em cada tabela de itens).
+
+    No protótipo nada é executado: é só para a TI conferir tabelas e colunas.
+    """
+    try:
+        p = Processo.model_validate(processo)
+    except ValidationError as erro:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Processo inválido") from erro
+    exp = p.exportacao.model_copy(update={"habilitada": True})
+    p = p.model_copy(update={"exportacao": exp})
+    tabelas = [c.id for c in p.formulario.campos() if c.tipo == TipoCampo.TABELA]
+    dados: dict[str, Any] = {t: [{}] for t in tabelas}
+    pedido = DadosPedido(f"{codigo}-0001", codigo, agora_local(), "em_andamento", dados)
+    return [ComandoPrevia(tabela=c.tabela, sql=c.sql_legivel()) for c in montar(p, pedido)]
+
+
 @router.get("/catalogo")
 def catalogo_procedures(catalogo: CatalogoDep) -> list[ProcedureSaida]:
     return [
@@ -314,6 +356,7 @@ def catalogo_procedures(catalogo: CatalogoDep) -> list[ProcedureSaida]:
             tipo=p.tipo,
             descricao=p.descricao,
             parametros=[x for x in p.parametros if x != "@chave_execucao"],
+            colunas=list(p.colunas),
         )
         for p in catalogo.procedures()
     ]

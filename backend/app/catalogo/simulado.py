@@ -21,10 +21,11 @@ class ProcedureNaoLiberada(Exception):
 @dataclass(frozen=True)
 class ProcedureSimulada:
     nome: str
-    tipo: str  # "lista", "acao" ou "responsavel"
+    tipo: str  # "lista", "consulta", "acao" ou "responsavel"
     descricao: str
     parametros: tuple[str, ...]
     executar: Callable[[Mapping[str, Any]], list[Linha]]
+    colunas: tuple[str, ...] = ()  # o que a procedure devolve (consultas)
 
 
 # lojas fictícias por marca (códigos 1xx Shoulder, 2xx Haight, 3xx Oriba)
@@ -177,6 +178,23 @@ def _altera_vendedor(p: Mapping[str, Any]) -> list[Linha]:
     return [{"resultado": "Vendedora alterada no LINX e na loja (simulado)"}]
 
 
+def _valida_funcionario(p: Mapping[str, Any]) -> list[Linha]:
+    """Procura pelo CPF (com ou sem pontuação) entre os funcionários fictícios."""
+    cpf = "".join(ch for ch in str(p.get("@cpf") or "") if ch.isdigit())
+    for filial, chapa, nome, cpf_f, cargo, email in _FUNCIONARIOS:
+        if cpf and cpf == "".join(ch for ch in cpf_f if ch.isdigit()):
+            return [
+                {
+                    "nome": nome,
+                    "tipo": "matriz" if filial == "900" else "loja",
+                    "cargo": cargo,
+                    "matricula": chapa,
+                    "email": email,
+                }
+            ]
+    return []
+
+
 def _libera_acessos(p: Mapping[str, Any]) -> list[Linha]:
     return [{"resultado": "Acessos liberados (simulado)", "chave": p.get("@chave_execucao")}]
 
@@ -211,6 +229,14 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
                 "@chave_execucao",
             ),
             _libera_acessos,
+        ),
+        ProcedureSimulada(
+            "TIC01_VALIDA_CPF",
+            "consulta",
+            "Valida o CPF/CNPJ e devolve os dados do funcionário",
+            ("@cpf",),
+            _valida_funcionario,
+            ("nome", "tipo", "cargo", "matricula", "email"),
         ),
         ProcedureSimulada("CML01_LISTA_FILIAIS", "lista", "Lojas", (), _lojas),
         ProcedureSimulada(
@@ -279,3 +305,11 @@ class CatalogoSimulado:
         if proc is None or proc.tipo != "lista":
             raise ProcedureNaoLiberada(nome)
         return self.executar(nome, parametros)
+
+    def consultar(self, nome: str, parametros: Mapping[str, Any]) -> Linha | None:
+        """Consulta (botão do formulário): a primeira linha devolvida, ou nada."""
+        proc = PROCEDURES.get(nome)
+        if proc is None or proc.tipo != "consulta":
+            raise ProcedureNaoLiberada(nome)
+        linhas = self.executar(nome, parametros)
+        return linhas[0] if linhas else None

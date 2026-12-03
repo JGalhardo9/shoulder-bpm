@@ -22,6 +22,9 @@ class TipoCampo(StrEnum):
     ANEXO = "anexo"
     TABELA = "tabela"
     INFORMATIVO = "informativo"
+    # botão que chama uma procedure de consulta e preenche outros campos com a resposta
+    # (no sistema antigo: componente "Função Externa", ex.: Validar CPF/CNPJ)
+    CONSULTA = "consulta"
 
 
 class Opcao(Modelo):
@@ -30,7 +33,7 @@ class Opcao(Modelo):
 
 
 class FonteLista(Modelo):
-    """Procedure que alimenta um campo do tipo lista."""
+    """Procedure de um campo do tipo lista ou consulta."""
 
     procedure: str
     # parâmetro da procedure -> id do campo cujo valor é enviado

@@ -474,6 +474,45 @@ CML01: dict[str, Any] = {
         },
         {"id": "fim", "tipo": "fim", "titulo": "Fim"},
     ],
+    # tabelas e colunas fictícias, só para mostrar a aba "Exportar dados"
+    "exportacao": {
+        "habilitada": True,
+        "estrategia": "insert_update",
+        "transacao": {
+            "tabela": "dbo.EXP_CML01_PEDIDO",
+            "colunas": {
+                "$protocolo": "Protocolo", "$processo": "Processo",
+                "$criado_em": "CriadoEm", "$status": "Situacao",
+            },
+        },
+        "formulario": {
+            "tabela": "dbo.EXP_CML01_FORMULARIO",
+            "colunas": {
+                "$protocolo": "Protocolo", "requisicao_nome": "Solicitante",
+                "requisicao_data": "DataPedido", "filial": "FilialOrigem",
+                "tipo_alteracao": "TipoAlteracao", "vendedor_entre_lojas": "EntreLojas",
+                "ticket": "Ticket", "altera_ticket": "AlteraTicket",
+                "nova_vendedora": "NovaVendedora",
+                "nova_vendedora_entre_lojas": "NovaVendedoraOutraLoja",
+            },
+        },
+        "itens": {
+            "itens": {
+                "tabela": "dbo.EXP_CML01_ITENS",
+                "colunas": {
+                    "$protocolo": "Protocolo", "$linha": "Linha",
+                    "codigo_barras": "CodigoBarras", "nova_vendedora": "NovaVendedora",
+                },
+            },
+            "pedidos_cross": {
+                "tabela": "dbo.EXP_CML01_PEDIDOS",
+                "colunas": {
+                    "$protocolo": "Protocolo", "$linha": "Linha",
+                    "pedido": "Pedido", "nova_vendedora": "NovaVendedora",
+                },
+            },
+        },
+    },
 }  # fmt: skip
 
 
