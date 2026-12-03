@@ -416,15 +416,20 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .editor-form .cartao { padding: 18px; }
 .editor-form h2 { font-size: 18px; }
 .coluna-estrutura, .coluna-propriedades { max-height: 760px; overflow-y: auto; }
-.bloco-passo { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--borda-suave); }
+.coluna-estrutura { display: flex; flex-direction: column; gap: 16px; }
+.bloco-passo { display: flex; flex-direction: column; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--borda-suave); }
 .linha-titulo { display: flex; gap: 6px; align-items: center; }
 .numero-passo {
   width: 24px; height: 24px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
   font-size: 12px; border: 1px solid var(--texto-2); border-radius: 6px;
 }
-.bloco-secao { margin-left: 12px; display: flex; flex-direction: column; gap: 6px; }
+.bloco-secao { margin-left: 12px; padding-top: 4px; display: flex; flex-direction: column; gap: 8px; }
+.numero-secao {
+  width: 20px; height: 20px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 600; color: var(--taffy); background: var(--taffy-20); border-radius: 5px;
+}
 .titulo-secao-input { font-size: 12px !important; text-transform: uppercase; letter-spacing: 0.06em; height: 32px !important; }
-.lista-campos-editor { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lista-campos-editor { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .lista-campos-editor li { display: flex; align-items: stretch; border: 1px solid var(--borda-suave); background: #fff; }
 .lista-campos-editor li.ativo { border-color: var(--taffy); background: var(--taffy-20); }
 .lista-campos-editor li.com-problema { border-left: 3px solid var(--perigo); }

@@ -137,9 +137,12 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
             </div>
             {passo.secoes.map((secao, si) => (
               <div key={si} className="bloco-secao">
-                <input className="titulo-secao-input" placeholder="Seção sem título" aria-label="Título da seção"
-                  value={secao.titulo ?? ""}
-                  onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
+                <div className="linha-titulo">
+                  <span className="numero-secao" title={`Seção ${si + 1} do passo ${pi + 1}`}>{si + 1}</span>
+                  <input className="titulo-secao-input" placeholder="Seção sem título" aria-label={`Título da seção ${si + 1}`}
+                    value={secao.titulo ?? ""}
+                    onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
+                </div>
                 <ul className="lista-campos-editor">
                   {secao.campos.map((c, ci) => {
                     const caminho = { passo: pi, secao: si, campo: ci };
@@ -169,7 +172,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, a
               </div>
             ))}
             <button type="button" className="botao-link" onClick={() =>
-              alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: "Nova seção", campos: [] }))}>
+              alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: `Seção ${p.formulario.passos[pi].secoes.length + 1}`, campos: [] }))}>
               + Seção
             </button>
           </div>
