@@ -28,11 +28,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import type { Campo, Funcao, ProcedureCatalogo, Processo, Responsavel, TipoEtapa, TipoResponsavel, UsuarioAdmin } from "@/api";
+import type { Campo, Funcao, ProcedureCatalogo, Processo, Responsavel, TipoEtapa, UsuarioAdmin } from "@/api";
 import { DialogoFuncao } from "@/components/DialogoFuncao";
 import { Avatar, Input, Label } from "@/components/ui/basicos";
 import { Segmentado } from "@/components/ui/escolhas";
-import { Dica, Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/sobreposicoes";
+import { Dica, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/sobreposicoes";
 import { cn } from "@/lib/utils";
 import { converter, ehHumano, ehNo, idEtapa, raiaDoElemento, type Elemento } from "./bpmnParaDefinicao";
 import { LigacaoParametros } from "./LigacaoParametros";
@@ -86,15 +86,8 @@ const OPERADORES = [
   { op: "vazio", rotulo: "está vazio" },
 ];
 
-/** Quem faz, além das funções cadastradas: papéis que dependem do pedido e opções técnicas. */
-const DO_PEDIDO: { valor: TipoResponsavel; rotulo: string }[] = [
-  { valor: "solicitante", rotulo: "Quem abriu o pedido" },
-  { valor: "gerente_loja", rotulo: "Gerente da loja do pedido" },
-];
-const AVANCADO: { valor: TipoResponsavel; rotulo: string }[] = [
-  { valor: "grupo", rotulo: "Grupo do AD" },
-  { valor: "procedure", rotulo: "Procedure define" },
-];
+/** Os acessos que as pessoas têm hoje, mostrados ao lado de cada membro da função. */
+const ACESSO: Record<string, string> = { usuario: "Usuário comum", gerente: "Gerente de loja", admin: "Admin" };
 const NOVA_FUNCAO = "__nova__";
 
 interface Props {
@@ -338,6 +331,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
 }) {
   const bo = elemento.businessObject;
   const [nome, setNome] = useState<string>(bo.name ?? "");
+  useEffect(() => setNome(bo.name ?? ""), [bo.name]);
   const campos: Campo[] = todosCampos(processo).filter((c) => c.tipo !== "informativo");
   const etapa = processo.etapas.find((e) => e.id === idEtapa(elemento.id));
 
@@ -374,29 +368,15 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
     const raia = processo.raias.find((r) => r.id === elemento.id);
     const resp: Responsavel = raia?.responsavel ?? { descricao: bo.name ?? "Função" };
     const tipo = resp.tipo ?? (resp.funcao ? "funcao" : resp.procedure ? "procedure" : resp.grupo ? "grupo" : undefined);
-    const mudarResp = (m: Partial<Responsavel>) => {
-      const novoResp: Responsavel = { ...resp, descricao: bo.name ?? "Função", ...m };
-      const raias = processo.raias.some((r) => r.id === elemento.id)
-        ? processo.raias.map((r) => (r.id === elemento.id ? { ...r, responsavel: novoResp } : r))
-        : [...processo.raias, { id: elemento.id, nome: bo.name ?? "Função", responsavel: novoResp }];
-      void sincronizar({ raias });
-    };
-    const camposLoja = campos.filter((c) => c.tipo === "lista");
-    const procsResp = catalogo.filter((p) => p.tipo === "responsavel");
-    const proc = catalogo.find((p) => p.nome === resp.procedure);
     const funcao = tipo === "funcao" ? funcoes.find((f) => f.id === resp.funcao) : undefined;
-    const valor = tipo === "funcao" ? `f:${resp.funcao}` : (tipo ?? "");
+    const valor = tipo === "funcao" && funcao ? `f:${resp.funcao}` : "";
     const nomePessoa = (login: string) => usuarios.find((u) => u.login === login)?.nome ?? login;
+    const acesso = (login: string) => ACESSO[usuarios.find((u) => u.login === login)?.perfil ?? ""] ?? "";
     const escolher = (v: string) => {
       if (v === NOVA_FUNCAO) return aoAbrirFuncao(null, elemento.id);
-      if (v.startsWith("f:")) {
-        const f = funcoes.find((x) => x.id === v.slice(2));
-        if (f) aoEscolherFuncao(elemento.id, f);
-        return;
-      }
-      mudarResp({ tipo: v as TipoResponsavel, funcao: null });
+      const f = funcoes.find((x) => `f:${x.id}` === v);
+      if (f) aoEscolherFuncao(elemento.id, f);
     };
-    const rotuloGrupo = "px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase";
     return (
       <div className="flex flex-col gap-4">
         {cabecalho}
@@ -404,21 +384,10 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
           <Select value={valor} onValueChange={escolher}>
             <SelectTrigger><SelectValue placeholder="Escolha a função…" /></SelectTrigger>
             <SelectContent>
-              <SelectGroup>
-                <div className={rotuloGrupo}>Funções</div>
-                {funcoes.map((f) => <SelectItem key={f.id} value={`f:${f.id}`}>{f.nome}</SelectItem>)}
-                <SelectItem value={NOVA_FUNCAO} className="text-primary">
-                  <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" /> Criar nova função…</span>
-                </SelectItem>
-              </SelectGroup>
-              <SelectGroup>
-                <div className={rotuloGrupo}>Do pedido</div>
-                {DO_PEDIDO.map((q) => <SelectItem key={q.valor} value={q.valor}>{q.rotulo}</SelectItem>)}
-              </SelectGroup>
-              <SelectGroup>
-                <div className={rotuloGrupo}>Avançado</div>
-                {AVANCADO.map((q) => <SelectItem key={q.valor} value={q.valor}>{q.rotulo}</SelectItem>)}
-              </SelectGroup>
+              {funcoes.map((f) => <SelectItem key={f.id} value={`f:${f.id}`}>{f.nome}</SelectItem>)}
+              <SelectItem value={NOVA_FUNCAO} className="text-primary">
+                <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" /> Criar nova função…</span>
+              </SelectItem>
             </SelectContent>
           </Select>
         </Campo_>
@@ -438,48 +407,14 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
             </div>
             {funcao.membros.length ? funcao.membros.map((m) => (
               <div key={m} className="flex items-center gap-2 text-sm">
-                <Avatar nome={nomePessoa(m)} className="size-6 text-[10px]" /> {nomePessoa(m)}
+                <Avatar nome={nomePessoa(m)} className="size-6 text-[10px]" />
+                <span className="flex-1 truncate">{nomePessoa(m)}</span>
+                <span className="text-[11px] text-muted-foreground">{acesso(m)}</span>
               </div>
             )) : <p className="text-xs text-destructive">Ninguém nesta função ainda.</p>}
           </div>
         )}
-        {tipo && tipo !== "funcao" && campoNome("Nome que aparece no desenho")}
-        {tipo === "gerente_loja" && (
-          <Campo_ rotulo="Campo do formulário com a loja">
-            <Select value={resp.campoLoja ?? ""} onValueChange={(v) => mudarResp({ campoLoja: v })}>
-              <SelectTrigger><SelectValue placeholder="Escolha o campo…" /></SelectTrigger>
-              <SelectContent>
-                {camposLoja.map((c) => <SelectItem key={c.id} value={c.id}>{c.rotulo}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </Campo_>
-        )}
-        {tipo === "grupo" && (
-          <Campo_ rotulo="Grupo do AD">
-            <Input defaultValue={resp.grupo ?? ""} placeholder="Ex.: Gerencia-Comercial"
-              onBlur={(e) => mudarResp({ grupo: e.target.value })} />
-          </Campo_>
-        )}
-        {tipo === "procedure" && (
-          <>
-            <Campo_ rotulo="Procedure">
-              <Select value={resp.procedure ?? ""} onValueChange={(v) => {
-                const p = catalogo.find((x) => x.nome === v);
-                mudarResp({ procedure: v, parametros: p ? ligarParametros(p.parametros, campos) : {} });
-              }}>
-                <SelectTrigger><SelectValue placeholder="Escolha…" /></SelectTrigger>
-                <SelectContent>
-                  {procsResp.map((p) => <SelectItem key={p.nome} value={p.nome}>{p.nome}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </Campo_>
-            {proc && (
-              <LigacaoParametros parametros={proc.parametros} ligados={resp.parametros ?? {}}
-                opcoes={campos.map((c) => ({ valor: c.id, rotulo: c.rotulo }))}
-                aoMudar={(l) => mudarResp({ parametros: l })} />
-            )}
-          </>
-        )}
+        {campoNome("Nome que aparece no desenho")}
       </div>
     );
   }

@@ -182,11 +182,6 @@ export default function ConstrutorEditor() {
               Descrição <span className="legenda">(aparece no cartão do processo)</span>
               <input value={processo.descricao} onChange={(e) => mudar({ ...processo, descricao: e.target.value })} />
             </label>
-            <label className="campo" style={{ gridColumn: "1 / -1" }}>
-              Palavras de busca <span className="legenda">(separadas por vírgula; ajudam a achar o processo com as palavras de quem usa)</span>
-              <input value={processo.palavrasBusca.join(", ")}
-                onChange={(e) => mudar({ ...processo, palavrasBusca: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })} />
-            </label>
           </div>
         </section>
       )}

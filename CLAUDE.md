@@ -289,11 +289,11 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Automações rodam **na hora**, sem fila nem worker no protótipo; a fila com retentativa entra no MVP.
   - Decisão dupla (outra aba ou outra pessoa) responde 409.
   - Só o solicitante, os responsáveis e os DEVs veem um pedido.
-- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, Etapas, Formulário, Publicar e **Versões**.
+- **Construtor de processos (02/12/2026).** Fica em Administração › Construtor, com as abas Começar, Etapas, Formulário, Publicar e **Versões**. O campo "Palavras de busca" saiu da aba Começar (03/12/2026).
   - **Versões (03/12/2026):** lista as versões publicadas, com quem publicou e quantos pedidos cada uma tem; mostra o desenho de qualquer uma e permite **restaurar** uma antiga como rascunho (só entra no ar ao publicar).
   - **Apagar processo (03/12/2026):** só sem pedidos em andamento. Some do Workspace e do Construtor, mas os pedidos já feitos continuam consultáveis, e o código não pode ser reaproveitado.
   - **Etapas (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
-    - **A raia é a função (na tela, "Função"):** define quem faz as atividades dentro dela. Opções: uma **função** cadastrada (ou criar nova), quem abriu o pedido, gerente da loja do pedido e, em "Avançado", grupo do AD ou procedure.
+    - **A raia é a função (na tela, "Função"):** define quem faz as atividades dentro dela. Na tela só se escolhe uma **função** cadastrada (ou cria-se uma nova) e o nome que aparece no desenho; o painel mostra os membros com o acesso de cada um (Usuário comum, Gerente de loja, Admin). Os tipos antigos (solicitante, gerente da loja, grupo, procedure) continuam no motor, mas saíram da tela (03/12/2026).
     - A definição guarda o XML (`bpmn`) e as `raias`; `bpmnParaDefinicao.ts` converte o desenho em `etapas` e `transicoes`, que é o que o motor executa.
     - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".

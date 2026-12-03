@@ -235,10 +235,10 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
             <button
               type="button"
               onClick={alternarMenu}
-              className={cn("flex h-8 items-center gap-2 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground", recolhido && "justify-center")}
+              className={cn("flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-all hover:bg-muted hover:text-foreground", recolhido && "justify-center px-0")}
               aria-label={recolhido ? "Expandir menu" : "Recolher menu"}
             >
-              <ChevronsLeft className={cn("size-4 transition-transform duration-300", recolhido && "rotate-180")} />
+              <ChevronsLeft className={cn("size-5 transition-transform duration-300", recolhido && "rotate-180")} />
               {!recolhido && "Recolher"}
             </button>
           </div>
