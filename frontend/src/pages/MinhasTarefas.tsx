@@ -14,7 +14,7 @@ export default function MinhasTarefas() {
   return (
     <>
       <section className="cartao cartao-destaque">
-        <h1>Minhas tarefas</h1>
+        <h1>Pendências</h1>
       </section>
 
       {erro && <p className="aviso-erro">{erro}</p>}

@@ -88,7 +88,7 @@ const OPERADORES = [
 ];
 
 /** Os acessos que as pessoas têm hoje, mostrados ao lado de cada membro da função. */
-const ACESSO: Record<string, string> = { usuario: "Usuário comum", gerente: "Gerente de loja", admin: "Admin" };
+const ACESSO: Record<string, string> = { usuario: "Usuário comum", gerente: "Usuário comum", admin: "Admin" };
 const NOVA_FUNCAO = "__nova__";
 
 interface Props {

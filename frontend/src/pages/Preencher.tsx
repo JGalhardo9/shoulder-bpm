@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ErrosDeCampo, type Campo, type Processo } from "../api";
@@ -149,11 +150,11 @@ export default function Preencher() {
   return (
     <>
       <section className="cartao cabecalho-form">
-        <Link to="/processos" className="voltar">← Processos</Link>
+        <Link to="/processos" className="voltar"><ArrowLeft aria-hidden="true" /> Processos</Link>
         <span className="codigo-processo">{processo.codigo} · {processo.area}</span>
         <h1>{processo.nome}</h1>
         <ol className="progresso" aria-label="Passos do formulário">
-          {[...passos.map((p, i) => p.titulo || `Passo ${i + 1}`), "Revisão"].map((titulo, i) => (
+          {[...passos.map((p, i) => p.titulo || `Passo ${i + 1}`), "Resumo"].map((titulo, i) => (
             <li key={i} className={i === passo ? "atual" : i < passo ? "feito" : ""}
               aria-current={i === passo ? "step" : undefined}>
               <span className="numero">{i + 1}</span>

@@ -174,10 +174,10 @@ def test_processo_antigo_ganha_desenho_bpmn_com_raias(c: TestClient) -> None:
 
 
 def test_responsavel_gerente_da_loja(c: TestClient) -> None:
-    # Ana vira gerente da Shoulder; um pedido da loja 101 cai para ela aprovar
+    # Ana ganha a Shoulder na subfunção; um pedido da loja 101 cai para ela aprovar
     lojas = {x["id"]: x for x in c.get("/api/admin/lojas").json()}
     ana = next(u for u in c.get("/api/admin/usuarios").json() if u["login"] == "ana.ribeiro")
-    c.patch(f"/api/admin/usuarios/{ana['id']}", json={"perfil": "gerente", "marcas": ["Shoulder"]})
+    c.put(f"/api/admin/usuarios/{ana['id']}/subfuncao", json={"marcas": ["Shoulder"]})
     assert lojas["101"]["marca"] == "Shoulder"
 
     p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
@@ -303,7 +303,7 @@ def test_erro_de_formato_diz_onde_esta(c: TestClient) -> None:
     r = c.put(f"{URL}/TIC.01/rascunho", json=rascunho)
     detalhe = r.json()["detail"]
     assert detalhe["onde"] == "formulario"
-    assert detalhe["mensagem"].startswith("Formulário › Passo 1 › Seção 1: confira o identificador")
+    assert detalhe["mensagem"].startswith("Formulário › Aba 1 › Bloco 1: confira o identificador")
 
 
 def test_codigo_de_processo_apagado_sem_pedidos_pode_ser_usado_de_novo(c: TestClient) -> None:

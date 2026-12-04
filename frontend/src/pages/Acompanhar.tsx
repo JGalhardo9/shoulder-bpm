@@ -35,8 +35,11 @@ export default function Acompanhar() {
         {pedidos?.map((p) => (
           <Link key={p.protocolo} to={`/pedidos/${p.protocolo}`} className="cartao cartao-pedido">
             <span className="cartao-linha">
-              <strong>{p.nome_processo}</strong>
-              <span className="legenda">#{p.protocolo}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="selo-sigla">{p.processo}</span>
+                <strong className="truncate">{p.nome_processo}</strong>
+              </span>
+              <span className="selo-protocolo">#{p.protocolo}</span>
             </span>
             <span className="progresso-pedido" aria-hidden="true">
               {Array.from({ length: p.etapas_total }, (_, i) => (
@@ -45,7 +48,7 @@ export default function Acompanhar() {
             </span>
             <span className="cartao-linha">
               <span className={COR_STATUS[p.status]}>{p.situacao}</span>
-              <span className="legenda">{p.processo} · aberto em {quando(p.criada_em)}</span>
+              <span className="legenda">aberto em {quando(p.criada_em)}</span>
             </span>
           </Link>
         ))}

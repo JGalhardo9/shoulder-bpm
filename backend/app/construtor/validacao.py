@@ -64,8 +64,8 @@ def _verificar_formulario(
         erro(None, "O formulário ainda não tem nenhum campo: adicione pelo menos um componente.")
     for n, passo in enumerate(p.formulario.passos, start=1):
         if not passo.campos():
-            nome = f"O passo {n} (“{passo.titulo}”)" if passo.titulo.strip() else f"O passo {n}"
-            erro(None, f"{nome} está vazio: adicione um componente ou apague o passo.")
+            nome = f"A aba {n} (“{passo.titulo}”)" if passo.titulo.strip() else f"A aba {n}"
+            erro(None, f"{nome} está vazia: adicione um componente ou apague a aba.")
 
     existentes = set(ids)
     for c in todos:

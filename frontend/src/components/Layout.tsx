@@ -3,8 +3,8 @@ import {
   Activity,
   Briefcase,
   ChevronsLeft,
+  ClipboardList,
   Database,
-  LayoutDashboard,
   LayoutGrid,
   ListChecks,
   LogOut,
@@ -20,7 +20,6 @@ import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
 import { Marca } from "@/components/Marca";
 import { Avatar } from "@/components/ui/basicos";
-import { Atalho } from "@/components/ui/comando";
 import {
   Dica,
   DropdownMenu,
@@ -35,7 +34,7 @@ import { cn } from "@/lib/utils";
 
 type Item = ItemNavegacao & { contagem?: number; fim?: boolean };
 
-const FUNCAO: Record<string, string> = { usuario: "Usuário", gerente: "Gerente", admin: "Admin" };
+const FUNCAO: Record<string, string> = { usuario: "Usuário comum", gerente: "Usuário comum", admin: "Admin" };
 
 function lerRecolhido() {
   try {
@@ -126,15 +125,15 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
   const naAdmin = usuario.eh_dev && local.pathname.startsWith("/admin");
   const workspace: Item[] = [
     { rotulo: "Processos", para: "/processos", icone: LayoutGrid },
-    { rotulo: "Minhas tarefas", para: "/tarefas", icone: ListChecks, contagem: tarefas },
+    { rotulo: "Pendências", para: "/tarefas", icone: ListChecks, contagem: tarefas },
     { rotulo: "Acompanhar", para: "/acompanhar", icone: Activity },
   ];
   const admin: Item[] = [
-    { rotulo: "Painel", para: "/admin", icone: LayoutDashboard, fim: true },
     { rotulo: "Usuários", para: "/admin/usuarios", icone: Users },
     { rotulo: "Construtor", para: "/admin/construtor", icone: Workflow },
     { rotulo: "Fontes de dados", para: "/admin/catalogo", icone: Database },
     { rotulo: "Fila de atenção", para: "/admin/atencao", icone: ShieldAlert },
+    { rotulo: "Log de acessos", para: "/admin/acessos", icone: ClipboardList },
   ];
   const itens = naAdmin ? admin : workspace;
   const telas: ItemNavegacao[] = usuario.eh_dev ? [...workspace, ...admin] : workspace;
@@ -206,20 +205,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
             </div>
           )}
 
-          <div className="px-3 pb-3">
-            <button
-              type="button"
-              onClick={() => setBusca(true)}
-              className={cn(
-                "flex h-9 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm text-muted-foreground transition-colors hover:border-zinc-300 hover:text-foreground",
-                recolhido && "justify-center px-0",
-              )}
-              aria-label="Busca rápida"
-            >
-              <Search className="size-4" />
-              {!recolhido && <><span className="flex-1 text-left">Buscar…</span><Atalho>Ctrl K</Atalho></>}
-            </button>
-          </div>
+
 
           <nav aria-label="Menu principal" className="flex flex-1 flex-col gap-0.5 px-3">
             {itens.map((i) => <ItemMenu key={i.para} item={i} recolhido={recolhido} />)}

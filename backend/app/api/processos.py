@@ -19,6 +19,7 @@ from app.formularios.esquema import Campo, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
+from app.infra.lojas import RepositorioLojasMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuarios
 from app.motor.motor import Instancia, Motor
@@ -27,10 +28,15 @@ router = APIRouter(prefix="/api", tags=["workspace"])
 
 _repo = RepositorioProcessosMemoria(processos_exemplo())
 _catalogo = CatalogoSimulado()
+_lojas = RepositorioLojasMemoria(lambda: _catalogo.listar("GER_LISTA_LOJAS", {}))
 
 
 def get_repo_processos() -> RepositorioProcessosMemoria:
     return _repo
+
+
+def get_lojas() -> RepositorioLojasMemoria:
+    return _lojas
 
 
 def get_catalogo() -> CatalogoSimulado:
@@ -43,6 +49,7 @@ def agora_local() -> datetime:
 
 RepoDep = Annotated[RepositorioProcessosMemoria, Depends(get_repo_processos)]
 CatalogoDep = Annotated[CatalogoSimulado, Depends(get_catalogo)]
+LojasDep = Annotated[RepositorioLojasMemoria, Depends(get_lojas)]
 
 
 # protótipo: nada é gravado no banco; no MVP vira o executor configurado (ver CLAUDE.md)
@@ -61,17 +68,14 @@ def criar_motor(
     funcoes: RepositorioFuncoesMemoria | None = None,
 ) -> Motor:
     def gerentes_da_loja(loja: str) -> tuple[str, ...]:
+        # quem tem a loja na subfunção (a marca inteira ou a loja avulsa)
         if usuarios is None:
             return ()
-        marca = {str(x["id"]): str(x["marca"]) for x in catalogo.listar("GER_LISTA_LOJAS", {})}.get(
-            loja
-        )
+        marca = {x.id: x.marca for x in get_lojas().listar()}.get(loja)
         return tuple(
             u.login
             for u in usuarios.listar()
-            if u.ativo
-            and u.perfil == "gerente"
-            and (loja in u.lojas or (marca and marca in u.marcas))
+            if u.ativo and (loja in u.lojas or (marca and marca in u.marcas))
         )
 
     return Motor(

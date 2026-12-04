@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel, ValidationError
 
 from app.config import Ambiente, Settings, get_settings
+from app.infra.acessos import Acesso, LogAcessosMemoria, Resultado
 from app.infra.db import get_session
 from app.infra.exemplos import funcoes_exemplo, usuarios_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
@@ -29,14 +30,19 @@ class UsuarioLogado(BaseModel):
     email: str | None
     grupos: list[str]
     eh_dev: bool  # admin (grupo do AD ou marcado na tela Usuários)
-    perfil: str = "usuario"  # usuario, gerente ou admin
-    marcas: list[str] = []  # marcas inteiras do gerente
-    lojas: list[str] = []  # lojas avulsas do gerente
+    perfil: str = "usuario"  # usuario ou admin
+    marcas: list[str] = []  # subfunção: marcas inteiras a que a pessoa tem acesso
+    lojas: list[str] = []  # subfunção: lojas avulsas, além das marcas
 
 
 # Protótipo: sem banco, os usuários ficam na memória da API, com pessoas de exemplo
 _repo_memoria = RepositorioUsuariosMemoria(usuarios_exemplo())
 _repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())
+_log_acessos = LogAcessosMemoria()
+
+
+def get_log_acessos() -> LogAcessosMemoria:
+    return _log_acessos
 
 
 def get_repositorio_funcoes() -> RepositorioFuncoesMemoria:
@@ -51,12 +57,31 @@ def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuar
         yield RepositorioUsuariosSql(sessao)
 
 
+def _ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+def registrar_saida(request: Request, origem: str) -> None:
+    dados: dict[str, Any] | None = request.session.get(CHAVE_SESSAO)
+    if dados:
+        _log_acessos.registrar(
+            Acesso(dados["login"], dados["nome"], Resultado.SAIU, origem, _ip(request))
+        )
+
+
 def iniciar_sessao(
-    request: Request, perfil: PerfilExterno, repo: RepositorioUsuarios, settings: Settings
+    request: Request,
+    perfil: PerfilExterno,
+    repo: RepositorioUsuarios,
+    settings: Settings,
+    origem: str = "Okta",
 ) -> UsuarioLogado:
     try:
         registro = repo.sincronizar(perfil)
     except AcessoRemovido as erro:
+        _log_acessos.registrar(
+            Acesso(perfil.login, perfil.nome, Resultado.BARRADO, origem, _ip(request))
+        )
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "Seu acesso foi removido. Fale com um admin do sistema."
         ) from erro
@@ -73,6 +98,9 @@ def iniciar_sessao(
     )
     request.session.clear()
     request.session[CHAVE_SESSAO] = usuario.model_dump()
+    _log_acessos.registrar(
+        Acesso(usuario.login, usuario.nome, Resultado.ENTROU, origem, _ip(request))
+    )
     return usuario
 
 
@@ -97,3 +125,4 @@ def usuario_dev(usuario: Annotated[UsuarioLogado, Depends(usuario_atual)]) -> Us
 UsuarioDep = Annotated[UsuarioLogado, Depends(usuario_atual)]
 RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
 RepoFuncoesDep = Annotated[RepositorioFuncoesMemoria, Depends(get_repositorio_funcoes)]
+LogAcessosDep = Annotated[LogAcessosMemoria, Depends(get_log_acessos)]

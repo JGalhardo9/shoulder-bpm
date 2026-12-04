@@ -1,4 +1,7 @@
-"""Usuários: dados do login, registro no sistema e perfis (usuário, gerente, admin)."""
+"""Usuários: dados do login, registro no sistema, acesso (usuário comum ou admin) e subfunção.
+
+A subfunção são as lojas a que a pessoa tem acesso: marcas inteiras e lojas avulsas.
+"""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -27,7 +30,6 @@ class PerfilExterno:
 
 class Perfil(StrEnum):
     USUARIO = "usuario"
-    GERENTE = "gerente"  # gerente de uma ou mais lojas
     ADMIN = "admin"
 
 
@@ -38,8 +40,8 @@ class RegistroUsuario:
     nome: str
     email: str | None
     perfil: str = Perfil.USUARIO  # definido na tela Usuários (admin também vem do AD)
-    marcas: tuple[str, ...] = ()  # só para gerente: marcas inteiras (todas as lojas delas)
-    lojas: tuple[str, ...] = ()  # só para gerente: lojas avulsas, além das marcas
+    marcas: tuple[str, ...] = ()  # subfunção: marcas inteiras (todas as lojas delas)
+    lojas: tuple[str, ...] = ()  # subfunção: lojas avulsas, além das marcas
     grupos: tuple[str, ...] = ()
     criado_em: datetime = field(default_factory=agora)
     cadastrado_por: str | None = None  # None = entrou sozinho pelo login
@@ -58,7 +60,7 @@ class EventoUsuario:
     em: datetime
     por: str
     alvo: str
-    acao: str  # "cadastrou", "mudou_perfil" ou "removeu"
+    acao: str  # "cadastrou", "mudou_perfil", "mudou_subfuncao" ou "removeu"
     perfil: str
     marcas: tuple[str, ...] = ()
     lojas: tuple[str, ...] = ()
@@ -88,14 +90,14 @@ class RepositorioUsuarios(Protocol):
     ) -> RegistroUsuario: ...
 
     def definir_perfil(
-        self,
-        usuario_id: int,
-        perfil: str,
-        marcas: tuple[str, ...],
-        lojas: tuple[str, ...],
-        por: str,
-        grupo_dev: str,
+        self, usuario_id: int, perfil: str, por: str, grupo_dev: str
     ) -> RegistroUsuario: ...
+
+    def definir_subfuncao(
+        self, usuario_id: int, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
+    ) -> RegistroUsuario:
+        """Troca as lojas (marcas inteiras e avulsas) a que a pessoa tem acesso."""
+        ...
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
         """Tira o acesso (o registro fica, para o histórico dos pedidos)."""
@@ -104,16 +106,13 @@ class RepositorioUsuarios(Protocol):
     def historico(self) -> list[EventoUsuario]: ...
 
 
-def _conferir_perfil(
-    perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...]
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _conferir_perfil(perfil: str) -> None:
     if perfil not in set(Perfil):
-        raise RegraUsuarioViolada("Função inválida.")
-    if perfil == Perfil.GERENTE:
-        if not marcas and not lojas:
-            raise RegraUsuarioViolada("Escolha pelo menos uma marca ou loja para o gerente.")
-        return tuple(sorted(set(marcas))), tuple(sorted(set(lojas)))
-    return (), ()  # só gerente tem marcas e lojas
+        raise RegraUsuarioViolada("Acesso inválido: escolha Usuário comum ou Admin.")
+
+
+def _ordenar(itens: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(sorted(set(itens)))
 
 
 class RepositorioUsuariosMemoria:
@@ -163,7 +162,8 @@ class RepositorioUsuariosMemoria:
         existente = self._buscar(email, email)
         if existente and existente.ativo:
             raise RegraUsuarioViolada(f"{email} já está cadastrado.")
-        marcas, lojas = _conferir_perfil(perfil, marcas, lojas)
+        _conferir_perfil(perfil)
+        marcas, lojas = _ordenar(marcas), _ordenar(lojas)
         if existente:  # tinha sido removido: volta com a função escolhida agora
             existente.ativo = True
             existente.perfil, existente.marcas, existente.lojas = perfil, marcas, lojas
@@ -184,20 +184,29 @@ class RepositorioUsuariosMemoria:
         self._registrar(por, email, "cadastrou", perfil, marcas, lojas)
         return r
 
-    def definir_perfil(
-        self,
-        usuario_id: int,
-        perfil: str,
-        marcas: tuple[str, ...],
-        lojas: tuple[str, ...],
-        por: str,
-        grupo_dev: str,
-    ) -> RegistroUsuario:
+    def _ativo(self, usuario_id: int) -> RegistroUsuario:
         r = self._usuarios.get(usuario_id)
         if r is None or not r.ativo:
             raise UsuarioNaoEncontrado
-        marcas, lojas = _conferir_perfil(perfil, marcas, lojas)
-        if (r.perfil, r.marcas, r.lojas) == (perfil, marcas, lojas):
+        return r
+
+    def definir_subfuncao(
+        self, usuario_id: int, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
+    ) -> RegistroUsuario:
+        r = self._ativo(usuario_id)
+        marcas, lojas = _ordenar(marcas), _ordenar(lojas)
+        if (r.marcas, r.lojas) == (marcas, lojas):
+            return r
+        r.marcas, r.lojas = marcas, lojas
+        self._registrar(por, r.login, "mudou_subfuncao", r.perfil, marcas, lojas)
+        return r
+
+    def definir_perfil(
+        self, usuario_id: int, perfil: str, por: str, grupo_dev: str
+    ) -> RegistroUsuario:
+        r = self._ativo(usuario_id)
+        _conferir_perfil(perfil)
+        if r.perfil == perfil:
             return r
         deixa_de_ser_admin = r.eh_admin(grupo_dev) and perfil != Perfil.ADMIN
         if deixa_de_ser_admin:
@@ -211,9 +220,7 @@ class RepositorioUsuariosMemoria:
             if not outros:
                 raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
         r.perfil = perfil
-        r.marcas = marcas
-        r.lojas = lojas
-        self._registrar(por, r.login, "mudou_perfil", perfil, marcas, lojas)
+        self._registrar(por, r.login, "mudou_perfil", perfil, (), ())
         return r
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
@@ -301,13 +308,12 @@ class RepositorioUsuariosSql:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
     def definir_perfil(
-        self,
-        usuario_id: int,
-        perfil: str,
-        marcas: tuple[str, ...],
-        lojas: tuple[str, ...],
-        por: str,
-        grupo_dev: str,
+        self, usuario_id: int, perfil: str, por: str, grupo_dev: str
+    ) -> RegistroUsuario:
+        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+
+    def definir_subfuncao(
+        self, usuario_id: int, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 

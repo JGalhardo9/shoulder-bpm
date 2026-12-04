@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api, type Pedido } from "../api";
@@ -92,7 +93,7 @@ export default function PedidoDetalhe() {
   return (
     <>
       <section className="cartao cartao-destaque cabecalho-pedido">
-        <Link to="/acompanhar" className="voltar">← Acompanhar</Link>
+        <Link to="/acompanhar" className="voltar"><ArrowLeft aria-hidden="true" /> Acompanhar</Link>
         <span className="codigo-processo">{pedido.processo} · aberto por {pedido.solicitante} em {quando(pedido.criada_em)}</span>
         <h1>{pedido.nome_processo}</h1>
         <p className="protocolo">Protocolo <strong>#{pedido.protocolo}</strong></p>
@@ -106,7 +107,7 @@ export default function PedidoDetalhe() {
       )}
       {decidido && (
         <p role="status" className="aviso aviso-ok">
-          Decisão registrada. <Link to="/tarefas">Voltar para Minhas tarefas</Link>
+          Decisão registrada. <Link to="/tarefas">Voltar para Pendências</Link>
         </p>
       )}
 

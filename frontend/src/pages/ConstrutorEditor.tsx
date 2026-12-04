@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, ListChecks, LoaderCircle, Trash2, TriangleAlert } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ErroComLocal, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
@@ -39,6 +39,8 @@ export default function ConstrutorEditor() {
   const [salvo, setSalvo] = useState<"salvo" | "salvando" | "erro">("salvo");
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string; onde?: string | null; item?: string | null } | null>(null);
   const [foco, setFoco] = useState<Foco>({ item: null, n: 0 });
+  /** Resultado do botão "Conferir fluxo" (null = ainda não conferido desde a última mudança). */
+  const [conferencia, setConferencia] = useState<ProblemaVerificacao[] | "conferindo" | null>(null);
   /** Leva a pessoa até onde está o problema: abre a aba e destaca o item. */
   const irPara = (onde: string | null | undefined, item: string | null | undefined) => {
     const destino = onde ? ABA_DE[onde] : undefined;
@@ -69,6 +71,7 @@ export default function ConstrutorEditor() {
   // salvamento automático do rascunho (espera a pessoa parar de mexer)
   const mudar = (p: Processo) => {
     setProcesso(p);
+    setConferencia(null);
     setSalvo("salvando");
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(async () => {
@@ -104,6 +107,24 @@ export default function ConstrutorEditor() {
       setAviso({ tipo: "ok", texto: `Versão ${r.versao_publicada} publicada. Pedidos novos já usam esta versão; os abertos terminam na anterior.` });
     } catch (e) {
       setAviso({ tipo: "erro", texto: (e as Error).message });
+    }
+  };
+
+  /** Salva na hora e confere só o desenho: funções, setas, decisões e procedures das automações. */
+  const conferirFluxo = async () => {
+    setConferencia("conferindo");
+    window.clearTimeout(timer.current);
+    try {
+      const r = await api.salvarRascunho(processo);
+      setProblemas(r.problemas);
+      setSalvo("salvo");
+      setConferencia(r.problemas.filter((p) => p.onde === "etapas"));
+    } catch (e) {
+      setConferencia(null);
+      setSalvo("erro");
+      const local = e instanceof ErroComLocal ? e : null;
+      setAviso({ tipo: "erro", texto: (e as Error).message, onde: local?.onde, item: local?.item });
+      if (local) irPara(local.onde, local.item);
     }
   };
 
@@ -147,7 +168,7 @@ export default function ConstrutorEditor() {
   return (
     <div className="construtor">
       <section className="cartao cabecalho-construtor">
-        <Link to="/admin/construtor" className="voltar">← Construtor</Link>
+        <Link to="/admin/construtor" className="voltar"><ArrowLeft aria-hidden="true" /> Construtor</Link>
         <div className="cabecalho-cartao">
           <div>
             <span className="codigo-processo">{processo.codigo} · {processo.area}</span>
@@ -219,6 +240,44 @@ export default function ConstrutorEditor() {
               <input value={processo.descricao} onChange={(e) => mudar({ ...processo, descricao: e.target.value })} />
             </label>
           </div>
+        </section>
+      )}
+
+      {aba === "etapas" && (
+        <section className="cartao flex flex-col gap-3" aria-label="Conferir o fluxo">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+              Terminou de desenhar? Confira se toda atividade tem uma função, se as decisões têm as duas saídas e se nada ficou solto.
+            </span>
+            <button type="button" onClick={() => void conferirFluxo()} disabled={conferencia === "conferindo"}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm transition-all hover:bg-primary/90 hover:shadow disabled:opacity-60">
+              {conferencia === "conferindo" ? <LoaderCircle className="size-4 animate-spin" /> : <ListChecks className="size-4" />}
+              Conferir fluxo
+            </button>
+          </div>
+          {Array.isArray(conferencia) && (conferencia.length === 0 ? (
+            <p role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+              <CircleCheck className="size-4 shrink-0" /> Tudo certo com o fluxo: toda atividade tem responsável, as decisões têm saída e nenhuma etapa ficou sem caminho.
+            </p>
+          ) : (
+            <div role="alert" className="flex flex-col gap-2">
+              <p className="m-0 text-sm font-medium text-amber-800">
+                {conferencia.length === 1 ? "Há 1 ponto para corrigir no fluxo" : `Há ${conferencia.length} pontos para corrigir no fluxo`}. Clique para ir até ele.
+              </p>
+              <ul className="flex flex-col gap-2">
+                {conferencia.map((p, i) => (
+                  <li key={i}>
+                    <button type="button" onClick={() => irPara(p.onde, p.item)}
+                      className="flex w-full items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-left text-sm transition-all hover:border-amber-400 hover:shadow-sm">
+                      <TriangleAlert className="size-4 shrink-0 text-amber-600" />
+                      <span className="min-w-0 flex-1 text-zinc-800">{p.mensagem}</span>
+                      <ArrowRight className="size-4 shrink-0 text-amber-700" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       )}
 

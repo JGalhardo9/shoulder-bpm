@@ -266,20 +266,23 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
     <div className="editor-form">
       {/* ---------- estrutura ---------- */}
       <section className="cartao coluna-estrutura" aria-label="Estrutura do formulário">
-        <h2>Estrutura</h2>
+        <div>
+          <h2>Estrutura</h2>
+          <p className="legenda" style={{ margin: "2px 0 0" }}>O formulário é dividido em <strong>abas</strong> (as etapas que a pessoa percorre) e cada aba em <strong>blocos</strong> (grupos de perguntas).</p>
+        </div>
         {passos.map((passo, pi) => (
           <motion.div key={k.passos[pi]} layout="position" transition={MOLA} className={`bloco-passo${classeArrasto({ tipo: "passo", passo: pi })}`} {...recebe({ tipo: "passo", passo: pi })}>
             <div className="linha-titulo">
               {passos.length > 1 && (
-                <span className="alca-arrasto" {...alca({ tipo: "passo", passo: pi }, `Arrastar passo ${pi + 1}`)}>
+                <span className="alca-arrasto" {...alca({ tipo: "passo", passo: pi }, `Arrastar aba ${pi + 1}`)}>
                   <GripVertical className="size-4" />
                 </span>
               )}
-              <span className="numero-passo">{pi + 1}</span>
-              <input aria-label={`Título do passo ${pi + 1}`} placeholder={`Passo ${pi + 1}`} value={passo.titulo}
+              <span className="rotulo-aba">Aba {pi + 1}</span>
+              <input className="titulo-aba-input" aria-label={`Título da aba ${pi + 1}`} placeholder="Título da aba (ex.: Dados do pedido)" value={passo.titulo}
                 onChange={(e) => alterar((p) => { p.formulario.passos[pi].titulo = e.target.value; })} />
               {passos.length > 1 && (
-                <button type="button" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover passo" aria-label={`Remover passo ${pi + 1}`}
+                <button type="button" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover aba" aria-label={`Remover aba ${pi + 1}`}
                   onClick={() => { k.passos.splice(pi, 1); k.secoes.splice(pi, 1); alterar((p) => p.formulario.passos.splice(pi, 1)); setSel(null); setPassoPrevia(0); }}>
                   <Trash2 className="size-4" />
                 </button>
@@ -290,16 +293,16 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                 {...recebe({ tipo: "secao", passo: pi, secao: si })}>
                 <div className="linha-titulo">
                   {passo.secoes.length > 1 && (
-                    <span className="alca-arrasto" {...alca({ tipo: "secao", passo: pi, secao: si }, `Arrastar seção ${si + 1} do passo ${pi + 1}`)}>
+                    <span className="alca-arrasto" {...alca({ tipo: "secao", passo: pi, secao: si }, `Arrastar bloco ${si + 1} da aba ${pi + 1}`)}>
                       <GripVertical className="size-3.5" />
                     </span>
                   )}
-                  <span className="numero-secao" title={`Seção ${si + 1} do passo ${pi + 1}`}>{si + 1}</span>
-                  <input className="titulo-secao-input" placeholder={`Seção ${si + 1}`} aria-label={`Título da seção ${si + 1}`}
+                  <span className="rotulo-bloco" title={`Bloco ${si + 1} da aba ${pi + 1}`}>Bloco {si + 1}</span>
+                  <input className="titulo-bloco-input" placeholder="Título do bloco (opcional)" aria-label={`Título do bloco ${si + 1}`}
                     value={secao.titulo ?? ""}
                     onChange={(e) => alterar((p) => { p.formulario.passos[pi].secoes[si].titulo = e.target.value || null; })} />
                   {passo.secoes.length > 1 && (
-                    <button type="button" className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover seção" aria-label={`Remover seção ${si + 1} do passo ${pi + 1}`}
+                    <button type="button" className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" title="Remover bloco" aria-label={`Remover bloco ${si + 1} da aba ${pi + 1}`}
                       onClick={() => { k.secoes[pi].splice(si, 1); alterar((p) => p.formulario.passos[pi].secoes.splice(si, 1)); setSel(null); }}>
                       <Trash2 className="size-3.5" />
                     </button>
@@ -333,15 +336,15 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                 </label>
               </motion.div>
             ))}
-            <button type="button" className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
+            <button type="button" className="inline-flex h-7 items-center gap-1 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
               alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: null, campos: [] }))}>
-              <Plus className="size-4" /> Adicionar seção
+              <Plus className="size-3.5" /> Adicionar bloco
             </button>
           </motion.div>
         ))}
-        <button type="button" className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border text-sm font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
+        <button type="button" className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border text-sm font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
           onClick={() => alterar((p) => p.formulario.passos.push({ titulo: "", secoes: [{ titulo: null, campos: [] }] }))}>
-          <Plus className="size-4" /> Adicionar passo
+          <Plus className="size-4" /> Adicionar aba
         </button>
       </section>
 
@@ -366,7 +369,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
           {passos.map((p, i) => (
             <button key={i} type="button" role="tab" aria-selected={i === passoPrevia}
               className={i === passoPrevia ? "ativa" : ""} onClick={() => setPassoPrevia(i)}>
-              {i + 1}. {p.titulo || `Passo ${i + 1}`}
+              {i + 1}. {p.titulo || `Aba ${i + 1}`}
             </button>
           ))}
         </div>
@@ -390,7 +393,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
             </div>
           );
         })}
-        {camposPrevia.every((s) => s.campos.length === 0) && <div className="vazio">Este passo ainda não tem campos.</div>}
+        {camposPrevia.every((s) => s.campos.length === 0) && <div className="vazio">Esta aba ainda não tem campos.</div>}
       </section>
     )}
     </div>

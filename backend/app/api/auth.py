@@ -13,6 +13,7 @@ from app.api.deps import (
     UsuarioDep,
     UsuarioLogado,
     iniciar_sessao,
+    registrar_saida,
 )
 from app.infra.okta import perfil_do_token
 from app.infra.usuarios import PerfilExterno
@@ -50,7 +51,8 @@ async def callback(request: Request, repo: RepoUsuariosDep, settings: SettingsDe
 
 
 @router.post("/auth/logout")
-def logout(request: Request) -> dict[str, bool]:
+def logout(request: Request, settings: SettingsDep) -> dict[str, bool]:
+    registrar_saida(request, "Okta" if settings.okta_configurado else "Login de desenvolvimento")
     request.session.clear()
     return {"ok": True}
 
@@ -75,7 +77,7 @@ def dev_login(
     admins = {a.strip().lower() for a in settings.dev_login_admins}
     grupos = (settings.grupo_dev,) if login in admins else ()
     perfil = PerfilExterno(login=login, nome=_nome_do_login(login), email=None, grupos=grupos)
-    return iniciar_sessao(request, perfil, repo, settings)
+    return iniciar_sessao(request, perfil, repo, settings, origem="Login de desenvolvimento")
 
 
 @router.get("/api/me")

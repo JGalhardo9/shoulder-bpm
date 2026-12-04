@@ -25,20 +25,25 @@ def _admin(i: int, login: str) -> RegistroUsuario:
 
 def test_cadastro_por_email_e_primeiro_login_herda_perfil() -> None:
     repo = RepositorioUsuariosMemoria()
-    repo.cadastrar("Maria.Souza@Empresa.com", "gerente", (), ("102", "101"), por="admin")
+    repo.cadastrar("Maria.Souza@Empresa.com", "usuario", (), ("102", "101"), por="admin")
     r = repo.sincronizar(_perfil("maria.souza@empresa.com"))
-    assert r.perfil == "gerente"
+    assert r.perfil == "usuario"
     assert r.lojas == ("101", "102")
     assert not r.eh_admin(DEV)
     assert len(repo.listar()) == 1
 
 
-def test_gerente_precisa_de_loja_e_so_gerente_tem_loja() -> None:
-    repo = RepositorioUsuariosMemoria()
-    with pytest.raises(RegraUsuarioViolada, match="pelo menos uma marca ou loja"):
-        repo.cadastrar("a@x.com", "gerente", (), (), por="admin")
-    r = repo.cadastrar("b@x.com", "usuario", (), ("101",), por="admin")
-    assert r.lojas == ()
+def test_acesso_so_usuario_comum_ou_admin_e_subfuncao_para_qualquer_um() -> None:
+    repo = RepositorioUsuariosMemoria([_admin(1, "ana")])
+    with pytest.raises(RegraUsuarioViolada, match="Acesso inválido"):
+        repo.cadastrar("a@x.com", "gerente", (), ("101",), por="ana")
+    r = repo.cadastrar("b@x.com", "usuario", (), ("101",), por="ana")
+    assert r.lojas == ("101",)
+    r = repo.definir_subfuncao(r.id, ("Oriba",), (), por="ana")
+    assert (r.marcas, r.lojas) == (("Oriba",), ())
+    repo.definir_perfil(r.id, "admin", por="ana", grupo_dev=DEV)
+    assert r.marcas == ("Oriba",)  # mudar o acesso não mexe nas lojas
+    assert repo.historico()[1].acao == "mudou_subfuncao"
 
 
 def test_cadastro_duplicado_e_perfil_invalido() -> None:
@@ -46,37 +51,37 @@ def test_cadastro_duplicado_e_perfil_invalido() -> None:
     repo.cadastrar("a@x.com", "usuario", (), (), por="admin")
     with pytest.raises(RegraUsuarioViolada, match="já está cadastrado"):
         repo.cadastrar("A@X.com", "usuario", (), (), por="admin")
-    with pytest.raises(RegraUsuarioViolada, match="Função inválida"):
+    with pytest.raises(RegraUsuarioViolada, match="Acesso inválido"):
         repo.cadastrar("c@x.com", "diretor", (), (), por="admin")
 
 
 def test_ninguem_tira_o_proprio_admin() -> None:
     repo = RepositorioUsuariosMemoria([_admin(1, "ana"), _admin(2, "bia")])
     with pytest.raises(RegraUsuarioViolada, match="próprio"):
-        repo.definir_perfil(1, "gerente", (), ("101",), por="ana", grupo_dev=DEV)
+        repo.definir_perfil(1, "usuario", por="ana", grupo_dev=DEV)
 
 
 def test_ultimo_admin_nao_sai() -> None:
     repo = RepositorioUsuariosMemoria([_admin(1, "ana"), RegistroUsuario(2, "bia", "Bia", None)])
     with pytest.raises(RegraUsuarioViolada, match="pelo menos um admin"):
-        repo.definir_perfil(1, "usuario", (), (), por="bia", grupo_dev=DEV)
+        repo.definir_perfil(1, "usuario", por="bia", grupo_dev=DEV)
 
 
 def test_admin_pelo_grupo_conta_e_nao_e_tirado_pela_tela() -> None:
     repo = RepositorioUsuariosMemoria([_admin(1, "ana"), RegistroUsuario(2, "bia", "Bia", None)])
     repo.sincronizar(_perfil("bia", (DEV,)))
-    repo.definir_perfil(1, "usuario", (), (), por="bia", grupo_dev=DEV)  # bia segue admin pelo AD
+    repo.definir_perfil(2, "admin", por="ana", grupo_dev=DEV)  # marcada também na tela
     with pytest.raises(RegraUsuarioViolada, match="grupo"):
-        repo.definir_perfil(2, "gerente", (), ("101",), por="ana", grupo_dev=DEV)
+        repo.definir_perfil(2, "usuario", por="ana", grupo_dev=DEV)  # segue admin pelo AD
 
 
 def test_historico_registra_quem_fez() -> None:
     repo = RepositorioUsuariosMemoria([_admin(1, "ana")])
     repo.cadastrar("bia@x.com", "usuario", (), (), por="ana")
-    repo.definir_perfil(2, "gerente", (), ("101",), por="ana", grupo_dev=DEV)
+    repo.definir_perfil(2, "admin", por="ana", grupo_dev=DEV)
     eventos = [(e.por, e.alvo, e.acao, e.perfil, e.lojas) for e in repo.historico()]
     assert eventos == [
-        ("ana", "bia@x.com", "mudou_perfil", "gerente", ("101",)),
+        ("ana", "bia@x.com", "mudou_perfil", "admin", ()),
         ("ana", "bia@x.com", "cadastrou", "usuario", ()),
     ]
 
@@ -101,28 +106,35 @@ def test_api_fluxo_completo(cliente: TestClient) -> None:
 
     r = cliente.post(
         "/api/admin/usuarios",
-        json={"email": "ger@empresa.com", "perfil": "gerente", "lojas": ["101"]},
+        json={"email": "ger@empresa.com", "lojas": ["101"], "funcoes": ["rh"]},
     )
     assert r.status_code == 201
     novo = r.json()
-    assert (novo["perfil"], novo["lojas"], novo["cadastrado_por"]) == ("gerente", ["101"], "admin")
+    assert (novo["perfil"], novo["lojas"], novo["funcoes"]) == ("usuario", ["101"], ["rh"])
+    assert novo["cadastrado_por"] == "admin"
 
     admin = next(u for u in cliente.get("/api/admin/usuarios").json() if u["login"] == "admin")
     assert admin["perfil"] == "admin" and admin["admin_pelo_grupo"]
 
-    # o gerente entra com o perfil e as lojas na sessão, mas não é admin
+    # a pessoa entra com o acesso e as lojas na sessão, mas não é admin
     _entrar(cliente, "ger@empresa.com")
     me = cliente.get("/api/me").json()
-    assert (me["perfil"], me["lojas"], me["eh_dev"]) == ("gerente", ["101"], False)
+    assert (me["perfil"], me["lojas"], me["eh_dev"]) == ("usuario", ["101"], False)
     assert cliente.get("/api/admin/usuarios").status_code == 403
 
     _entrar(cliente, "admin")
     r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"perfil": "admin"})
-    assert r.json()["perfil"] == "admin" and r.json()["lojas"] == []
+    assert r.json()["perfil"] == "admin" and r.json()["lojas"] == ["101"]
+    url = f"/api/admin/usuarios/{novo['id']}"
+    r = cliente.put(f"{url}/subfuncao", json={"marcas": ["Haight"], "lojas": ["101"]})
+    assert (r.json()["marcas"], r.json()["lojas"]) == (["Haight"], ["101"])
+    r = cliente.put(f"{url}/funcoes", json={"funcoes": ["compras"]})
+    assert r.json()["funcoes"] == ["compras"]
+    assert cliente.put(f"{url}/funcoes", json={"funcoes": ["nao_existe"]}).status_code == 422
     _entrar(cliente, "ger@empresa.com")
     r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"perfil": "usuario"})
     assert r.status_code == 409  # não pode tirar o próprio admin
-    assert len(cliente.get("/api/admin/usuarios/historico").json()) == 2
+    assert len(cliente.get("/api/admin/usuarios/historico").json()) == 3
 
 
 def test_api_validacoes(cliente: TestClient) -> None:
@@ -130,10 +142,9 @@ def test_api_validacoes(cliente: TestClient) -> None:
     url = "/api/admin/usuarios"
     assert cliente.post(url, json={"email": "nao-e-email"}).status_code == 422
     assert cliente.post(url, json={"email": "a@x.com", "perfil": "diretor"}).status_code == 422
-    r = cliente.post(url, json={"email": "a@x.com", "perfil": "gerente", "lojas": ["999"]})
+    r = cliente.post(url, json={"email": "a@x.com", "lojas": ["999"]})
     assert r.status_code == 422  # loja inexistente
-    r = cliente.post(url, json={"email": "a@x.com", "perfil": "gerente"})
-    assert r.status_code == 409 and "loja" in r.json()["detail"]
+    assert cliente.post(url, json={"email": "a@x.com", "perfil": "gerente"}).status_code == 422
     assert cliente.patch(f"{url}/999", json={"perfil": "admin"}).status_code == 404
 
 
@@ -146,7 +157,6 @@ def test_gerente_por_marca_cobre_todas_as_lojas_dela(cliente: TestClient) -> Non
         "/api/admin/usuarios",
         json={
             "email": "regional@empresa.com",
-            "perfil": "gerente",
             "marcas": ["Oriba"],
             "lojas": [oriba[0], "101"],  # a loja da Oriba é redundante e sai
         },
@@ -156,7 +166,7 @@ def test_gerente_por_marca_cobre_todas_as_lojas_dela(cliente: TestClient) -> Non
     assert (u["marcas"], u["lojas"], u["total_lojas"]) == (["Oriba"], ["101"], len(oriba) + 1)
     r = cliente.post(
         "/api/admin/usuarios",
-        json={"email": "x@empresa.com", "perfil": "gerente", "marcas": ["Zara"]},
+        json={"email": "x@empresa.com", "marcas": ["Zara"]},
     )
     assert r.status_code == 422
 
@@ -215,3 +225,53 @@ def test_api_remover_usuario_e_funcoes(cliente: TestClient) -> None:
     # função em uso num processo não é apagada; a que não está em uso, sim
     assert cliente.delete("/api/admin/funcoes/gerencia_comercial").status_code == 409
     assert cliente.delete("/api/admin/funcoes/gerencia_de_loja").status_code == 204
+
+
+def test_log_de_acessos(cliente: TestClient) -> None:
+    _entrar(cliente, "admin")
+    _entrar(cliente, "ana.ribeiro")
+    assert cliente.post("/auth/logout").status_code == 200
+    _entrar(cliente, "admin")
+    ana = next(u for u in cliente.get("/api/admin/usuarios").json() if u["login"] == "ana.ribeiro")
+    assert cliente.delete(f"/api/admin/usuarios/{ana['id']}").status_code == 204
+    assert cliente.post("/auth/dev-login", json={"login": "ana.ribeiro"}).status_code == 403
+    log = [(a["login"], a["resultado"]) for a in cliente.get("/api/admin/acessos").json()]
+    assert log[:4] == [
+        ("ana.ribeiro", "barrado"),
+        ("admin", "entrou"),
+        ("ana.ribeiro", "saiu"),
+        ("ana.ribeiro", "entrou"),
+    ]
+    _entrar(cliente, "carla.souza")
+    assert cliente.get("/api/admin/acessos").status_code == 403
+
+
+def test_subfuncoes_cadastrar_e_apagar_loja(cliente: TestClient) -> None:
+    _entrar(cliente, "admin")
+    url = "/api/admin/lojas"
+    r = cliente.post(url, json={"nome": "shoulder  outlet", "marca": "shoulder"})
+    assert r.status_code == 201
+    loja = r.json()
+    assert (loja["nome"], loja["marca"], loja["origem"]) == ("SHOULDER OUTLET", "Shoulder", "bpm")
+    assert loja["id"].startswith("BPM")  # o código é gerado sozinho
+    assert (
+        cliente.post(url, json={"nome": "Shoulder Outlet", "marca": "Shoulder"}).status_code == 409
+    )
+    # só as marcas que já existem
+    assert cliente.post(url, json={"nome": "Nova", "marca": "Nova Marca"}).status_code == 409
+
+    # quem tem a marca inteira ganha a loja nova
+    novo = cliente.post(
+        "/api/admin/usuarios", json={"email": "s@empresa.com", "marcas": ["Shoulder"]}
+    ).json()
+    assert novo["total_lojas"] == len(
+        [x for x in cliente.get(url).json() if x["marca"] == "Shoulder"]
+    )
+
+    # loja escolhida como avulsa não sai; as outras saem, inclusive as do sistema (só no BPM)
+    cliente.put(f"/api/admin/usuarios/{novo['id']}/subfuncao", json={"lojas": ["201"]})
+    assert cliente.delete(f"{url}/201").status_code == 409
+    assert cliente.delete(f"{url}/101").status_code == 204
+    assert "101" not in {x["id"] for x in cliente.get(url).json()}
+    assert cliente.delete(f"{url}/101").status_code == 404
+    assert cliente.delete(f"{url}/{loja['id']}").status_code == 204

@@ -10,11 +10,19 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, EmailStr
 
-from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, SettingsDep, UsuarioLogado, usuario_dev
-from app.api.processos import CatalogoDep, RepoDep
-from app.catalogo.simulado import CatalogoSimulado
+from app.api.deps import (
+    LogAcessosDep,
+    RepoFuncoesDep,
+    RepoUsuariosDep,
+    SettingsDep,
+    UsuarioLogado,
+    usuario_dev,
+)
+from app.api.processos import LojasDep, RepoDep
 from app.construtor.definicao import Processo
 from app.infra.funcoes import Funcao, FuncaoNaoEncontrada, RegraFuncaoViolada
+from app.infra.lojas import LojaNaoEncontrada, RegraLojaViolada
+from app.infra.lojas import RepositorioLojasMemoria as RepoLojas
 from app.infra.usuarios import RegistroUsuario, RegraUsuarioViolada, UsuarioNaoEncontrado
 
 router = APIRouter(prefix="/api/admin", tags=["administração"], dependencies=[Depends(usuario_dev)])
@@ -68,7 +76,7 @@ def areas() -> list[AreaAdmin]:
 # ---------- Usuários ----------
 
 DevDep = Annotated[UsuarioLogado, Depends(usuario_dev)]
-PerfilTela = Literal["usuario", "gerente", "admin"]
+PerfilTela = Literal["usuario", "admin"]
 
 
 class UsuarioAdmin(BaseModel):
@@ -79,9 +87,9 @@ class UsuarioAdmin(BaseModel):
     perfil: str  # efetivo: admin pelo grupo do AD conta como admin
     perfil_marcado: str  # o que foi escolhido na tela
     admin_pelo_grupo: bool
-    marcas: list[str]  # marcas inteiras
-    lojas: list[str]  # lojas avulsas
-    total_lojas: int  # lojas que o gerente cobre (marcas + avulsas)
+    marcas: list[str]  # subfunção: marcas inteiras
+    lojas: list[str]  # subfunção: lojas avulsas
+    total_lojas: int  # lojas a que a pessoa tem acesso (marcas + avulsas)
     funcoes: list[str] = []  # ids das funções de que a pessoa faz parte
     cadastrado_por: str | None
     criado_em: datetime
@@ -91,14 +99,31 @@ class UsuarioAdmin(BaseModel):
 class NovoUsuario(BaseModel):
     email: EmailStr
     perfil: PerfilTela = "usuario"
+    funcoes: list[str] = []
     marcas: list[str] = []
     lojas: list[str] = []
 
 
 class MudancaPerfil(BaseModel):
     perfil: PerfilTela
+
+
+class Subfuncao(BaseModel):
     marcas: list[str] = []
     lojas: list[str] = []
+
+
+class FuncoesDaPessoa(BaseModel):
+    funcoes: list[str] = []
+
+
+class AcessoSaida(BaseModel):
+    em: datetime
+    login: str
+    nome: str
+    resultado: str
+    origem: str
+    ip: str | None
 
 
 class EventoUsuarioSaida(BaseModel):
@@ -115,24 +140,31 @@ class Loja(BaseModel):
     id: str
     nome: str
     marca: str
+    origem: str = "sistema"  # "sistema" (procedure) ou "bpm" (cadastrada na tela)
+    criada_por: str | None = None
 
 
-def _todas_lojas(catalogo: CatalogoSimulado) -> list[Loja]:
+class NovaLoja(BaseModel):
+    nome: str
+    marca: str
+
+
+def _todas_lojas(lojas: RepoLojas) -> list[Loja]:
     return [
-        Loja(id=str(f["id"]), nome=str(f["rotulo"]), marca=str(f["marca"]))
-        for f in catalogo.listar("GER_LISTA_LOJAS", {})
+        Loja(id=x.id, nome=x.nome, marca=x.marca, origem=x.origem, criada_por=x.criada_por)
+        for x in lojas.listar()
     ]
 
 
 def lojas_do_gerente(
-    marcas: tuple[str, ...], lojas: tuple[str, ...], catalogo: CatalogoSimulado
+    marcas: tuple[str, ...], lojas: tuple[str, ...], catalogo: RepoLojas
 ) -> list[str]:
-    """Lojas cobertas: todas as das marcas (inclusive as que abrirem depois) + as avulsas."""
+    """Lojas da subfunção: todas as das marcas (inclusive as que abrirem depois) + as avulsas."""
     return sorted({x.id for x in _todas_lojas(catalogo) if x.marca in marcas} | set(lojas))
 
 
 def _conferir(
-    marcas: list[str], lojas: list[str], catalogo: CatalogoSimulado
+    marcas: list[str], lojas: list[str], catalogo: RepoLojas
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     todas = _todas_lojas(catalogo)
     if set(marcas) - {x.marca for x in todas}:
@@ -144,7 +176,7 @@ def _conferir(
     return tuple(marcas), tuple(x for x in lojas if marcas_lojas[x] not in marcas)
 
 
-def _saida(r: RegistroUsuario, grupo_dev: str, catalogo: CatalogoSimulado) -> UsuarioAdmin:
+def _saida(r: RegistroUsuario, grupo_dev: str, catalogo: RepoLojas) -> UsuarioAdmin:
     return UsuarioAdmin(
         id=r.id,
         login=r.login,
@@ -163,13 +195,38 @@ def _saida(r: RegistroUsuario, grupo_dev: str, catalogo: CatalogoSimulado) -> Us
 
 
 @router.get("/lojas")
-def lojas(catalogo: CatalogoDep) -> list[Loja]:
+def lojas(catalogo: LojasDep) -> list[Loja]:
     return _todas_lojas(catalogo)
+
+
+@router.post("/lojas", status_code=status.HTTP_201_CREATED)
+def criar_loja(dados: NovaLoja, eu: DevDep, catalogo: LojasDep) -> Loja:
+    try:
+        x = catalogo.criar(dados.nome, dados.marca, por=eu.login)
+    except RegraLojaViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    return Loja(id=x.id, nome=x.nome, marca=x.marca, origem=x.origem, criada_por=x.criada_por)
+
+
+@router.delete("/lojas/{codigo}", status_code=status.HTTP_204_NO_CONTENT)
+def apagar_loja(codigo: str, catalogo: LojasDep, repo: RepoUsuariosDep) -> None:
+    quem = [u.nome for u in repo.listar() if codigo in u.lojas]
+    if quem:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Esta loja está na subfunção de " + ", ".join(quem) + ". Tire dela antes de apagar.",
+        )
+    try:
+        catalogo.remover(codigo)
+    except LojaNaoEncontrada as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Loja não encontrada") from erro
+    except RegraLojaViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
 
 
 @router.get("/usuarios")
 def listar_usuarios(
-    repo: RepoUsuariosDep, settings: SettingsDep, catalogo: CatalogoDep, funcoes: RepoFuncoesDep
+    repo: RepoUsuariosDep, settings: SettingsDep, catalogo: LojasDep, funcoes: RepoFuncoesDep
 ) -> list[UsuarioAdmin]:
     todas = funcoes.listar()
     return [
@@ -180,20 +237,34 @@ def listar_usuarios(
     ]
 
 
+def _com_funcoes(saida: UsuarioAdmin, funcoes: RepoFuncoesDep) -> UsuarioAdmin:
+    ids = [f.id for f in funcoes.listar() if saida.login in f.membros]
+    return saida.model_copy(update={"funcoes": ids})
+
+
+def _conferir_funcoes(ids: list[str], funcoes: RepoFuncoesDep) -> tuple[str, ...]:
+    if any(funcoes.obter(f) is None for f in ids):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Função inexistente.")
+    return tuple(ids)
+
+
 @router.post("/usuarios", status_code=status.HTTP_201_CREATED)
 def cadastrar_usuario(
     dados: NovoUsuario,
     eu: DevDep,
     repo: RepoUsuariosDep,
     settings: SettingsDep,
-    catalogo: CatalogoDep,
+    catalogo: LojasDep,
+    funcoes: RepoFuncoesDep,
 ) -> UsuarioAdmin:
+    ids = _conferir_funcoes(dados.funcoes, funcoes)
     try:
         marcas, lojas_ = _conferir(dados.marcas, dados.lojas, catalogo)
         r = repo.cadastrar(str(dados.email), dados.perfil, marcas, lojas_, por=eu.login)
     except RegraUsuarioViolada as erro:
         raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
-    return _saida(r, settings.grupo_dev, catalogo)
+    funcoes.definir_da_pessoa(r.login, ids)
+    return _com_funcoes(_saida(r, settings.grupo_dev, catalogo), funcoes)
 
 
 @router.patch("/usuarios/{usuario_id}")
@@ -203,18 +274,52 @@ def mudar_perfil(
     eu: DevDep,
     repo: RepoUsuariosDep,
     settings: SettingsDep,
-    catalogo: CatalogoDep,
+    catalogo: LojasDep,
+    funcoes: RepoFuncoesDep,
 ) -> UsuarioAdmin:
     try:
-        marcas, lojas_ = _conferir(dados.marcas, dados.lojas, catalogo)
         r = repo.definir_perfil(
-            usuario_id, dados.perfil, marcas, lojas_, por=eu.login, grupo_dev=settings.grupo_dev
+            usuario_id, dados.perfil, por=eu.login, grupo_dev=settings.grupo_dev
         )
     except UsuarioNaoEncontrado as erro:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado") from erro
     except RegraUsuarioViolada as erro:
         raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
-    return _saida(r, settings.grupo_dev, catalogo)
+    return _com_funcoes(_saida(r, settings.grupo_dev, catalogo), funcoes)
+
+
+@router.put("/usuarios/{usuario_id}/subfuncao")
+def mudar_subfuncao(
+    usuario_id: int,
+    dados: Subfuncao,
+    eu: DevDep,
+    repo: RepoUsuariosDep,
+    settings: SettingsDep,
+    catalogo: LojasDep,
+    funcoes: RepoFuncoesDep,
+) -> UsuarioAdmin:
+    marcas, lojas_ = _conferir(dados.marcas, dados.lojas, catalogo)
+    try:
+        r = repo.definir_subfuncao(usuario_id, marcas, lojas_, por=eu.login)
+    except UsuarioNaoEncontrado as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado") from erro
+    return _com_funcoes(_saida(r, settings.grupo_dev, catalogo), funcoes)
+
+
+@router.put("/usuarios/{usuario_id}/funcoes")
+def mudar_funcoes(
+    usuario_id: int,
+    dados: FuncoesDaPessoa,
+    repo: RepoUsuariosDep,
+    settings: SettingsDep,
+    catalogo: LojasDep,
+    funcoes: RepoFuncoesDep,
+) -> UsuarioAdmin:
+    r = next((u for u in repo.listar() if u.id == usuario_id), None)
+    if r is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
+    funcoes.definir_da_pessoa(r.login, _conferir_funcoes(dados.funcoes, funcoes))
+    return _com_funcoes(_saida(r, settings.grupo_dev, catalogo), funcoes)
 
 
 @router.delete("/usuarios/{usuario_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -247,6 +352,16 @@ def historico_usuarios(repo: RepoUsuariosDep) -> list[EventoUsuarioSaida]:
             lojas=list(e.lojas),
         )
         for e in repo.historico()
+    ]
+
+
+@router.get("/acessos")
+def log_de_acessos(log: LogAcessosDep) -> list[AcessoSaida]:
+    return [
+        AcessoSaida(
+            em=a.em, login=a.login, nome=a.nome, resultado=a.resultado, origem=a.origem, ip=a.ip
+        )
+        for a in log.listar()
     ]
 
 

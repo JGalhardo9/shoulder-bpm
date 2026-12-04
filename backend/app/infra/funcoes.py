@@ -91,6 +91,17 @@ class RepositorioFuncoesMemoria:
         if self._funcoes.pop(funcao_id, None) is None:
             raise FuncaoNaoEncontrada
 
+    def definir_da_pessoa(self, login: str, funcao_ids: tuple[str, ...]) -> None:
+        """Coloca a pessoa exatamente nestas funções (e tira das outras)."""
+        if set(funcao_ids) - set(self._funcoes):
+            raise FuncaoNaoEncontrada
+        for f in self._funcoes.values():
+            fica = f.id in funcao_ids
+            if fica and login not in f.membros:
+                f.membros = tuple(sorted({*f.membros, login}))
+            elif not fica and login in f.membros:
+                f.membros = tuple(m for m in f.membros if m != login)
+
     def tirar_pessoa(self, login: str) -> None:
         """Quem perde o acesso sai de todas as funções."""
         for f in self._funcoes.values():

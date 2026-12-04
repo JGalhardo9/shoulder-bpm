@@ -68,13 +68,23 @@ export interface UsuarioAdmin {
   ultimo_login_em: string | null;
 }
 
-export type Perfil = "usuario" | "gerente" | "admin";
+/** Acesso ao sistema. "gerente" só aparece em registros antigos do histórico. */
+export type Perfil = "usuario" | "admin" | "gerente";
+
+export interface AcessoLog {
+  em: string;
+  login: string;
+  nome: string;
+  resultado: "entrou" | "saiu" | "barrado";
+  origem: string;
+  ip: string | null;
+}
 
 export interface EventoUsuario {
   em: string;
   por: string;
   alvo: string;
-  acao: "cadastrou" | "mudou_perfil" | "removeu";
+  acao: "cadastrou" | "mudou_perfil" | "mudou_subfuncao" | "removeu";
   perfil: Perfil;
   marcas: string[];
   lojas: string[];
@@ -101,6 +111,8 @@ export interface Loja {
   id: string;
   nome: string;
   marca: string;
+  origem?: "sistema" | "bpm";
+  criada_por?: string | null;
 }
 
 export interface ProcessoResumo {
@@ -402,16 +414,27 @@ export const api = {
   catalogo: () => requisicao<ProcedureCatalogo[]>("/api/admin/catalogo"),
   usuarios: () => requisicao<UsuarioAdmin[]>("/api/admin/usuarios"),
   historicoUsuarios: () => requisicao<EventoUsuario[]>("/api/admin/usuarios/historico"),
-  cadastrarUsuario: (email: string, perfil: Perfil, marcas: string[], lojas: string[]) =>
+  cadastrarUsuario: (email: string, perfil: Perfil, funcoes: string[], marcas: string[], lojas: string[]) =>
     requisicao<UsuarioAdmin>("/api/admin/usuarios", {
       method: "POST",
-      body: JSON.stringify({ email, perfil, marcas, lojas }),
+      body: JSON.stringify({ email, perfil, funcoes, marcas, lojas }),
     }),
-  mudarPerfil: (id: number, perfil: Perfil, marcas: string[], lojas: string[]) =>
+  mudarPerfil: (id: number, perfil: Perfil) =>
     requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ perfil, marcas, lojas }),
+      body: JSON.stringify({ perfil }),
     }),
+  mudarSubfuncao: (id: number, marcas: string[], lojas: string[]) =>
+    requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}/subfuncao`, {
+      method: "PUT",
+      body: JSON.stringify({ marcas, lojas }),
+    }),
+  mudarFuncoesDaPessoa: (id: number, funcoes: string[]) =>
+    requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}/funcoes`, {
+      method: "PUT",
+      body: JSON.stringify({ funcoes }),
+    }),
+  logAcessos: () => requisicao<AcessoLog[]>("/api/admin/acessos"),
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
   removerUsuario: (id: number) => semCorpo(`/api/admin/usuarios/${id}`, "DELETE"),
   funcoes: () => requisicao<Funcao[]>("/api/admin/funcoes"),
@@ -423,6 +446,9 @@ export const api = {
       body: JSON.stringify({ nome, membros }),
     }),
   apagarFuncao: (id: string) => semCorpo(`/api/admin/funcoes/${encodeURIComponent(id)}`, "DELETE"),
+  criarLoja: (nome: string, marca: string) =>
+    requisicao<Loja>("/api/admin/lojas", { method: "POST", body: JSON.stringify({ nome, marca }) }),
+  apagarLoja: (codigo: string) => semCorpo(`/api/admin/lojas/${encodeURIComponent(codigo)}`, "DELETE"),
   versoes: (codigo: string) =>
     requisicao<VersaoProcesso[]>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes`),
   versao: (codigo: string, versao: number) =>

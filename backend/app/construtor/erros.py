@@ -1,7 +1,7 @@
 """Traduz um erro de formato do rascunho numa mensagem clara, com o lugar onde ele está.
 
 O Pydantic diz, por exemplo, `formulario.passos.0.secoes.1.campos.2.id: String should match
-pattern`. Quem monta o processo precisa ler "Formulário › Passo 1 › Seção 2: o componente
+pattern`. Quem monta o processo precisa ler "Formulário › Aba 1 › Bloco 2: o componente
 “CPF” tem uma informação inválida" e ser levado até ele.
 """
 
@@ -87,11 +87,11 @@ def explicar(erros: Sequence[ErrorDetails], corpo: dict[str, Any]) -> ErroDeForm
         if "passos" in partes:
             i = partes.index("passos")
             if i + 1 < len(partes):
-                lugar.append(f"Passo {int(partes[i + 1]) + 1}")
+                lugar.append(f"Aba {int(partes[i + 1]) + 1}")
         if "secoes" in partes:
             i = partes.index("secoes")
             if i + 1 < len(partes):
-                lugar.append(f"Seção {int(partes[i + 1]) + 1}")
+                lugar.append(f"Bloco {int(partes[i + 1]) + 1}")
         if "campos" in partes:
             i = partes.index("campos")
             campo = _pegar(corpo, partes[: i + 2]) or {}

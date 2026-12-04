@@ -26,9 +26,11 @@ const formatoData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeS
 const quando = (iso: string | null) => (iso ? formatoData.format(new Date(iso)) : "Nunca entrou");
 
 /** Acesso ao sistema (o que a pessoa pode fazer). As funções (papéis nos processos) ficam na outra aba. */
-const ACESSO: Record<Perfil, string> = { usuario: "Usuário comum", gerente: "Gerente de loja", admin: "Admin" };
-type Filtro = "todos" | Perfil;
-type Aba = "pessoas" | "funcoes";
+const ACESSO: Record<Perfil, string> = { usuario: "Usuário comum", gerente: "Usuário comum", admin: "Admin" };
+/** "todos", "sem_funcao" ou o id de uma função. */
+type Filtro = string;
+const SEM_FUNCAO = "__sem_funcao";
+type Aba = "pessoas" | "funcoes" | "subfuncoes";
 type Cobertura = { marcas: string[]; lojas: string[] };
 
 // ---------------- escolha de marcas e lojas ----------------
@@ -93,7 +95,32 @@ function EscolhaCobertura({ lojas, valor, aoMudar }: { lojas: Loja[]; valor: Cob
   );
 }
 
+// ---------------- células da tabela ----------------
+
+/** Funções ou lojas já escolhidas: a célula inteira abre a edição. */
+const CELULA_EDITAVEL =
+  "-mx-1.5 -my-1 flex flex-wrap items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-primary/5 hover:ring-1 hover:ring-primary/20";
+
+/** Ainda vazio: botão discreto em pílula, que ganha cor ao passar o mouse. */
+function BotaoAdicionar({ rotulo, aoClicar, aria }: { rotulo: string; aoClicar: () => void; aria: string }) {
+  return (
+    <button
+      type="button"
+      onClick={aoClicar}
+      aria-label={aria}
+      className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-zinc-300 bg-white px-3 text-xs font-medium text-muted-foreground transition-all hover:border-primary hover:bg-primary/5 hover:text-primary"
+    >
+      <span className="inline-flex size-4 items-center justify-center rounded-full bg-zinc-100 transition-colors">
+        <Plus className="size-3" strokeWidth={2.5} />
+      </span>
+      {rotulo}
+    </button>
+  );
+}
+
 // ---------------- tela ----------------
+
+type Edicao = { usuario: UsuarioAdmin; funcoes: string[] } & Cobertura;
 
 export default function Usuarios({ eu }: { eu: Usuario }) {
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[] | null>(null);
@@ -104,16 +131,19 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [novoAberto, setNovoAberto] = useState(false);
-  const [novo, setNovo] = useState<{ email: string; perfil: Perfil } & Cobertura>({ email: "", perfil: "usuario", marcas: [], lojas: [] });
-  const [editando, setEditando] = useState<({ usuario: UsuarioAdmin } & Cobertura) | null>(null);
+  const vazioNovo = { email: "", perfil: "usuario" as Perfil, funcoes: [] as string[], marcas: [] as string[], lojas: [] as string[] };
+  const [novo, setNovo] = useState(vazioNovo);
+  const [editando, setEditando] = useState<Edicao | null>(null);
   const [funcaoAberta, setFuncaoAberta] = useState<{ funcao: Funcao | null } | null>(null);
   const [removendo, setRemovendo] = useState<UsuarioAdmin | null>(null);
   const [apagandoFuncao, setApagandoFuncao] = useState<Funcao | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [lojaNova, setLojaNova] = useState(false);
 
   const nomeLoja = (id: string) => lojas.find((l) => l.id === id)?.nome ?? id;
   const nomeFuncao = (id: string) => funcoes.find((f) => f.id === id)?.nome ?? id;
   const nomePessoa = (login: string) => usuarios?.find((u) => u.login === login)?.nome ?? login;
+  const opcoesFuncoes = funcoes.map((f) => ({ valor: f.id, rotulo: f.nome }));
 
   const carregar = useCallback(async () => {
     const [u, h, f] = await Promise.all([api.usuarios(), api.historicoUsuarios(), api.funcoes()]);
@@ -122,10 +152,14 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
     setFuncoes(f);
   }, []);
 
-  useEffect(() => {
+  const carregarLojas = useCallback(() => {
     api.lojas().then(setLojas).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    carregarLojas();
     carregar().catch((e: Error) => toast.error(e.message));
-  }, [carregar]);
+  }, [carregar, carregarLojas]);
 
   const executar = async (acao: () => Promise<string>) => {
     setOcupado(true);
@@ -143,37 +177,35 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
 
   const cadastrar = async (e: FormEvent) => {
     e.preventDefault();
-    const ger = novo.perfil === "gerente";
-    if (ger && !novo.marcas.length && !novo.lojas.length) {
-      toast.error("Escolha pelo menos uma marca ou loja para o gerente.");
-      return;
-    }
     const ok = await executar(async () => {
-      const u = await api.cadastrarUsuario(novo.email.trim(), novo.perfil, ger ? novo.marcas : [], ger ? novo.lojas : []);
+      const u = await api.cadastrarUsuario(novo.email.trim(), novo.perfil, novo.funcoes, novo.marcas, novo.lojas);
       return `${u.login} cadastrado como ${ACESSO[u.perfil].toLowerCase()}.`;
     });
     if (ok) {
-      setNovo({ email: "", perfil: "usuario", marcas: [], lojas: [] });
+      setNovo(vazioNovo);
       setNovoAberto(false);
     }
   };
 
   const mudarAcesso = (u: UsuarioAdmin, perfil: Perfil) => {
-    if (perfil === "gerente") {
-      setEditando({ usuario: u, marcas: u.marcas, lojas: u.lojas });
-      return;
-    }
     void executar(async () => {
-      const r = await api.mudarPerfil(u.id, perfil, [], []);
+      const r = await api.mudarPerfil(u.id, perfil);
       return `${r.nome} agora é ${ACESSO[r.perfil].toLowerCase()}.`;
     });
   };
 
-  const salvarLojas = async () => {
+  const abrirEdicao = (u: UsuarioAdmin) => setEditando({ usuario: u, funcoes: u.funcoes, marcas: u.marcas, lojas: u.lojas });
+
+  const salvarEdicao = async () => {
     if (!editando) return;
+    const { usuario: u } = editando;
+    const mesmo = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
     const ok = await executar(async () => {
-      const r = await api.mudarPerfil(editando.usuario.id, "gerente", editando.marcas, editando.lojas);
-      return `${r.nome} agora é gerente de ${r.total_lojas} loja${r.total_lojas === 1 ? "" : "s"}.`;
+      if (!mesmo(u.funcoes, editando.funcoes)) await api.mudarFuncoesDaPessoa(u.id, editando.funcoes);
+      if (!mesmo(u.marcas, editando.marcas) || !mesmo(u.lojas, editando.lojas)) {
+        await api.mudarSubfuncao(u.id, editando.marcas, editando.lojas);
+      }
+      return `Funções e subfunção de ${u.nome} salvas.`;
     });
     if (ok) setEditando(null);
   };
@@ -198,17 +230,22 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
     if (ok) setApagandoFuncao(null);
   };
 
-  const contagem = (f: Filtro) => (usuarios ?? []).filter((u) => f === "todos" || u.perfil === f).length;
+  const passaNoFiltro = (u: UsuarioAdmin, f: Filtro) =>
+    f === "todos" || (f === SEM_FUNCAO ? u.funcoes.length === 0 : u.funcoes.includes(f));
+  const contagem = (f: Filtro) => (usuarios ?? []).filter((u) => passaNoFiltro(u, f)).length;
   const visiveis = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     return (usuarios ?? []).filter(
-      (u) => (filtro === "todos" || u.perfil === filtro) && (!termo || `${u.nome} ${u.login} ${u.email ?? ""}`.toLowerCase().includes(termo)),
+      (u) => passaNoFiltro(u, filtro) && (!termo || `${u.nome} ${u.login} ${u.email ?? ""}`.toLowerCase().includes(termo)),
     );
   }, [usuarios, filtro, busca]);
 
+  const cobertura = (marcas: string[], lojasAvulsas: string[]) =>
+    [...marcas.map((m) => `${m} (todas)`), ...lojasAvulsas.map(nomeLoja)].join(", ");
   const textoEvento = (h: EventoUsuario) => {
     if (h.acao === "removeu") return "removeu o acesso de";
-    const cob = [...h.marcas.map((m) => `${m} (todas)`), ...h.lojas.map(nomeLoja)].join(", ");
+    if (h.acao === "mudou_subfuncao") return `definiu a subfunção (${cobertura(h.marcas, h.lojas) || "nenhuma loja"}) de`;
+    const cob = cobertura(h.marcas, h.lojas);
     return `${h.acao === "cadastrou" ? "cadastrou como" : "definiu como"} ${ACESSO[h.perfil].toLowerCase()}${cob ? ` (${cob})` : ""}`;
   };
 
@@ -225,6 +262,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
               opcoes={[
                 { valor: "pessoas", rotulo: "Pessoas", contagem: usuarios?.length },
                 { valor: "funcoes", rotulo: "Funções", contagem: funcoes.length },
+                { valor: "subfuncoes", rotulo: "Subfunções", contagem: lojas.length },
               ]}
             />
           </div>
@@ -232,12 +270,21 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
             <Button onClick={() => setNovoAberto(true)}>
               <UserPlus /> Adicionar usuário
             </Button>
-          ) : (
+          ) : aba === "funcoes" ? (
             <Button onClick={() => setFuncaoAberta({ funcao: null })}>
               <Plus /> Nova função
             </Button>
+          ) : (
+            <Button onClick={() => setLojaNova(true)}>
+              <Plus /> Nova subfunção
+            </Button>
           )}
         </div>
+
+        {aba === "subfuncoes" && (
+          <ListaSubfuncoes lojas={lojas} usuarios={usuarios ?? []} novaAberta={lojaNova}
+            aoFecharNova={() => setLojaNova(false)} aoMudar={() => { carregarLojas(); void carregar(); }} />
+        )}
 
         {aba === "funcoes" && (
           <ListaFuncoes funcoes={funcoes} nomePessoa={nomePessoa}
@@ -249,14 +296,13 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
             <Card className="gap-5 p-0">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
                 <Segmentado<Filtro>
-                  rotulo="Filtrar por acesso"
+                  rotulo="Filtrar por função"
                   valor={filtro}
                   aoMudar={setFiltro}
                   opcoes={[
                     { valor: "todos", rotulo: "Todos", contagem: contagem("todos") },
-                    { valor: "admin", rotulo: "Admins", contagem: contagem("admin") },
-                    { valor: "gerente", rotulo: "Gerentes", contagem: contagem("gerente") },
-                    { valor: "usuario", rotulo: "Usuários comuns", contagem: contagem("usuario") },
+                    ...funcoes.map((f) => ({ valor: f.id, rotulo: f.nome, contagem: contagem(f.id) })),
+                    { valor: SEM_FUNCAO, rotulo: "Sem função", contagem: contagem(SEM_FUNCAO) },
                   ]}
                 />
                 <div className="relative w-full sm:w-72">
@@ -270,10 +316,10 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                   <thead>
                     <tr className="text-left text-[11px] tracking-wider text-muted-foreground uppercase">
                       <th scope="col" className="px-4 py-2 font-semibold">Usuário</th>
-                      <th scope="col" className="px-4 py-2 font-semibold">Último acesso</th>
                       <th scope="col" className="px-4 py-2 font-semibold">Acesso</th>
-                      <th scope="col" className="px-4 py-2 font-semibold">Lojas</th>
                       <th scope="col" className="px-4 py-2 font-semibold">Funções</th>
+                      <th scope="col" className="px-4 py-2 font-semibold">Subfunção</th>
+                      <th scope="col" className="px-4 py-2 font-semibold">Última entrada</th>
                       <th scope="col" className="w-12 px-2 py-2"><span className="sr-only">Ações</span></th>
                     </tr>
                   </thead>
@@ -282,10 +328,10 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                       Array.from({ length: 4 }, (_, i) => (
                         <tr key={i}>
                           <td className="px-4 py-3"><div className="flex items-center gap-3"><Skeleton className="size-9" /><div className="flex flex-col gap-1.5"><Skeleton className="h-3.5 w-32" /><Skeleton className="h-3 w-44" /></div></div></td>
-                          <td className="px-4 py-3"><Skeleton className="h-3.5 w-24" /></td>
                           <td className="px-4 py-3"><Skeleton className="h-9 w-40" /></td>
-                          <td className="px-4 py-3"><Skeleton className="h-5 w-28" /></td>
                           <td className="px-4 py-3"><Skeleton className="h-5 w-24" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-5 w-28" /></td>
+                          <td className="px-4 py-3"><Skeleton className="h-3.5 w-24" /></td>
                           <td />
                         </tr>
                       ))}
@@ -311,54 +357,47 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-muted-foreground">{quando(u.ultimo_login_em)}</td>
                           <td className="px-4 py-3">
                             {u.admin_pelo_grupo ? (
                               <Dica texto="Admin pelo grupo do AD: só pode ser tirado no AD" lado="top">
-                                <span><Badge variant="forte">Admin · AD</Badge></span>
+                                <span><Badge variant="forte">Admin</Badge></span>
                               </Dica>
                             ) : (
-                              <Select value={u.perfil_marcado} onValueChange={(v) => mudarAcesso(u, v as Perfil)} disabled={ocupado}>
-                                <SelectTrigger aria-label={`Acesso de ${u.nome}`} className="h-9 w-44 transition-colors hover:border-primary">
+                              <Select value={u.perfil_marcado === "admin" ? "admin" : "usuario"} onValueChange={(v) => mudarAcesso(u, v as Perfil)} disabled={ocupado}>
+                                <SelectTrigger aria-label={`Acesso de ${u.nome}`} className="h-9 w-48 transition-colors hover:border-primary">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
                                   <SelectItem value="usuario">Usuário comum</SelectItem>
-                                  <SelectItem value="gerente">Gerente de loja</SelectItem>
                                   <SelectItem value="admin">Admin</SelectItem>
                                 </SelectContent>
                               </Select>
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            {u.perfil === "gerente" ? (
-                              <button
-                                type="button"
-                                onClick={() => setEditando({ usuario: u, marcas: u.marcas, lojas: u.lojas })}
-                                className="group/lojas flex flex-wrap items-center gap-1.5 text-left"
-                                aria-label={`Editar lojas de ${u.nome}`}
-                              >
-                                {u.marcas.map((m) => <Badge key={m} variant="forte">{m} · todas</Badge>)}
-                                {u.lojas.length > 0 && (
-                                  <Dica texto={u.lojas.map(nomeLoja).join(", ")} lado="top">
-                                    <span><Badge>+{u.lojas.length} avulsa{u.lojas.length === 1 ? "" : "s"}</Badge></span>
-                                  </Dica>
-                                )}
-                                <span className="text-xs text-muted-foreground transition-colors group-hover/lojas:text-foreground group-hover/lojas:underline">
-                                  {u.total_lojas} lojas · editar
-                                </span>
+                            {u.funcoes.length ? (
+                              <button type="button" onClick={() => abrirEdicao(u)} aria-label={`Editar funções de ${u.nome}`} className={CELULA_EDITAVEL}>
+                                {u.funcoes.map((f) => <Badge key={f}>{nomeFuncao(f)}</Badge>)}
                               </button>
                             ) : (
-                              <span className="text-muted-foreground">—</span>
+                              <BotaoAdicionar rotulo="Adicionar funções" aoClicar={() => abrirEdicao(u)} aria={`Adicionar funções de ${u.nome}`} />
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <div className="flex flex-wrap gap-1.5">
-                              {u.funcoes.length
-                                ? u.funcoes.map((f) => <Badge key={f}>{nomeFuncao(f)}</Badge>)
-                                : <span className="text-muted-foreground">—</span>}
-                            </div>
+                            {u.marcas.length || u.lojas.length ? (
+                              <button type="button" onClick={() => abrirEdicao(u)} aria-label={`Editar lojas de ${u.nome}`} className={CELULA_EDITAVEL}>
+                                {u.marcas.map((m) => <Badge key={m} variant="forte">{m} · todas</Badge>)}
+                                {u.lojas.length > 0 && (
+                                  <Dica texto={u.lojas.map(nomeLoja).join(", ")} lado="top">
+                                    <span><Badge>Lojas avulsas</Badge></span>
+                                  </Dica>
+                                )}
+                              </button>
+                            ) : (
+                              <BotaoAdicionar rotulo="Adicionar lojas" aoClicar={() => abrirEdicao(u)} aria={`Adicionar lojas de ${u.nome}`} />
+                            )}
                           </td>
+                          <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">{quando(u.ultimo_login_em)}</td>
                           <td className="px-2 py-3 text-right">
                             {u.login !== eu.login && !u.admin_pelo_grupo && (
                               <Dica texto="Remover acesso" lado="left">
@@ -409,7 +448,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
 
       {/* ---------- adicionar usuário ---------- */}
       <Dialog open={novoAberto} onOpenChange={setNovoAberto}>
-        <DialogContent titulo="Adicionar usuário" className="max-w-xl">
+        <DialogContent titulo="Adicionar usuário" className="max-h-[90vh] max-w-xl overflow-y-auto">
           <form onSubmit={cadastrar} className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <Label htmlFor="novo-email">E-mail</Label>
@@ -424,18 +463,19 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                 aoMudar={(p) => setNovo({ ...novo, perfil: p })}
                 opcoes={[
                   { valor: "usuario", rotulo: "Usuário comum" },
-                  { valor: "gerente", rotulo: "Gerente de loja" },
                   { valor: "admin", rotulo: "Admin" },
                 ]}
               />
             </div>
-            <AnimatePresence initial={false}>
-              {novo.perfil === "gerente" && (
-                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-                  <EscolhaCobertura lojas={lojas} valor={novo} aoMudar={(c) => setNovo({ ...novo, ...c })} />
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <div className="flex flex-col gap-2">
+              <Label>Funções</Label>
+              <SelecaoMultipla placeholder="Escolher funções…" vazio="Nenhuma função cadastrada."
+                opcoes={opcoesFuncoes} valores={novo.funcoes} aoMudar={(v) => setNovo({ ...novo, funcoes: v })} />
+            </div>
+            <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
+              <span className="text-sm font-semibold">Subfunção <span className="font-normal text-muted-foreground">(lojas a que a pessoa tem acesso)</span></span>
+              <EscolhaCobertura lojas={lojas} valor={novo} aoMudar={(c) => setNovo({ ...novo, ...c })} />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="ghost" onClick={() => setNovoAberto(false)}>Cancelar</Button>
               <Button type="submit" disabled={ocupado}>Adicionar</Button>
@@ -444,16 +484,22 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
         </DialogContent>
       </Dialog>
 
-      {/* ---------- lojas do gerente (painel lateral) ---------- */}
+      {/* ---------- funções e subfunção da pessoa (painel lateral) ---------- */}
       <Dialog open={editando !== null} onOpenChange={(v) => !v && setEditando(null)}>
         {editando && (
-          <SheetContent titulo={`Lojas de ${editando.usuario.nome}`}>
-            <EscolhaCobertura lojas={lojas} valor={editando} aoMudar={(c) => setEditando({ ...editando, ...c })} />
+          <SheetContent titulo={`Funções e subfunção de ${editando.usuario.nome}`}>
+            <div className="flex flex-col gap-2">
+              <Label>Funções</Label>
+              <SelecaoMultipla placeholder="Escolher funções…" vazio="Nenhuma função cadastrada."
+                opcoes={opcoesFuncoes} valores={editando.funcoes} aoMudar={(v) => setEditando({ ...editando, funcoes: v })} />
+            </div>
+            <div className="flex flex-col gap-3">
+              <span className="text-sm font-semibold">Subfunção <span className="font-normal text-muted-foreground">(lojas a que a pessoa tem acesso)</span></span>
+              <EscolhaCobertura lojas={lojas} valor={editando} aoMudar={(c) => setEditando({ ...editando, ...c })} />
+            </div>
             <div className="mt-auto flex justify-end gap-2 border-t border-border pt-4">
               <Button variant="ghost" onClick={() => setEditando(null)}>Cancelar</Button>
-              <Button variant="forte" disabled={ocupado || (!editando.marcas.length && !editando.lojas.length)} onClick={salvarLojas}>
-                Salvar como gerente
-              </Button>
+              <Button variant="forte" disabled={ocupado} onClick={salvarEdicao}>Salvar</Button>
             </div>
           </SheetContent>
         )}
@@ -493,6 +539,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
     </TooltipProvider>
   );
 }
+
 
 // ---------------- funções ----------------
 
@@ -552,5 +599,132 @@ function ListaFuncoes({ funcoes, nomePessoa, aoEditar, aoApagar }: {
         ))}
       </AnimatePresence>
     </div>
+  );
+}
+
+// ---------------- subfunções (lojas por marca) ----------------
+
+function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }: {
+  lojas: Loja[];
+  usuarios: UsuarioAdmin[];
+  novaAberta: boolean;
+  aoFecharNova: () => void;
+  aoMudar: () => void;
+}) {
+  const [nova, setNova] = useState({ nome: "", marca: "" });
+  const [apagando, setApagando] = useState<Loja | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const marcas = [...new Set(lojas.map((l) => l.marca))];
+  /** Quantas pessoas têm acesso à loja (pela marca inteira ou avulsa). */
+  const pessoas = (l: Loja) => usuarios.filter((u) => u.marcas.includes(l.marca) || u.lojas.includes(l.id)).length;
+
+  const criar = async (e: FormEvent) => {
+    e.preventDefault();
+    setOcupado(true);
+    try {
+      const l = await api.criarLoja(nova.nome.trim(), nova.marca);
+      toast.success(`Loja ${l.nome} adicionada em ${l.marca}.`);
+      setNova({ nome: "", marca: "" });
+      aoFecharNova();
+      aoMudar();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const apagar = async () => {
+    if (!apagando) return;
+    setOcupado(true);
+    try {
+      await api.apagarLoja(apagando.id);
+      toast.success(`Loja ${apagando.nome} apagada.`);
+      setApagando(null);
+      aoMudar();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        {marcas.map((m, i) => {
+          const daMarca = lojas.filter((l) => l.marca === m);
+          return (
+            <motion.div key={m} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i * 0.05, 0.3) } }}>
+              <Card className="h-full gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-lg font-semibold">{m}</h3>
+                  <span className="text-xs text-muted-foreground">{daMarca.length} loja{daMarca.length === 1 ? "" : "s"}</span>
+                </div>
+                <ul className="flex flex-col">
+                  {daMarca.map((l) => {
+                    const n = pessoas(l);
+                    return (
+                      <li key={l.id} className="group flex items-center gap-3 border-t border-border/70 py-2 text-sm first:border-t-0">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{l.nome}</span>
+                          {l.origem === "bpm" && <span className="block text-xs text-primary">Criada no BPM</span>}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{n ? `${n} pessoa${n === 1 ? "" : "s"}` : ""}</span>
+                          <Dica texto="Apagar loja" lado="left">
+                            <Button variant="ghost" size="icon" aria-label={`Apagar ${l.nome}`}
+                              className="size-7 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setApagando(l)}>
+                              <Trash2 />
+                            </Button>
+                          </Dica>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      <Dialog open={novaAberta} onOpenChange={(v) => !v && aoFecharNova()}>
+        <DialogContent titulo="Nova subfunção" className="max-w-lg">
+          <form onSubmit={criar} className="flex flex-col gap-5">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="loja-nome">Nome da loja</Label>
+              <Input id="loja-nome" required autoFocus maxLength={80} placeholder="Ex.: Shoulder Iguatemi"
+                value={nova.nome} onChange={(e) => setNova({ ...nova, nome: e.target.value })} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label>Marca</Label>
+              <div className="flex flex-wrap gap-2">
+                {marcas.map((m) => (
+                  <button key={m} type="button" aria-pressed={nova.marca === m} onClick={() => setNova({ ...nova, marca: m })}
+                    className={cn("h-9 rounded-full border px-4 text-sm font-medium transition-colors",
+                      nova.marca === m ? "border-primary bg-primary/5 text-primary" : "border-border bg-card hover:border-primary/50")}>
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={aoFecharNova}>Cancelar</Button>
+              <Button type="submit" disabled={ocupado || !nova.marca}>Adicionar loja</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Confirmacao
+        aberto={apagando !== null}
+        titulo={`Apagar a loja ${apagando?.nome ?? ""}?`}
+        texto="Ela sai da lista e das subfunções de quem tem a marca inteira. Só dá para apagar se ninguém tiver a loja escolhida como avulsa. Nada muda no sistema da empresa."
+        botao="Apagar loja"
+        ocupado={ocupado}
+        aoConfirmar={apagar}
+        aoFechar={() => setApagando(null)}
+      />
+    </>
   );
 }
