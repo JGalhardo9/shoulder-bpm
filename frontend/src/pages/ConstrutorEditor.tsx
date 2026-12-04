@@ -13,6 +13,7 @@ import { Card, Input, Label } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SeloSigla } from "./visual";
+import { CampoArea } from "../construtor/CampoArea";
 
 type Aba = "comecar" | "etapas" | "formulario" | "exportar" | "publicar" | "versoes";
 const ABAS: { id: Aba; titulo: string }[] = [
@@ -37,6 +38,7 @@ export default function ConstrutorEditor() {
   const [catalogo, setCatalogo] = useState<ProcedureCatalogo[]>([]);
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
+  const [areas, setAreas] = useState<string[]>([]); // áreas dos outros processos, para sugerir
   const [recarga, setRecarga] = useState(0); // muda quando o rascunho é trocado por inteiro
   const [apagando, setApagando] = useState(false);
   const navegar = useNavigate();
@@ -68,6 +70,7 @@ export default function ConstrutorEditor() {
   useEffect(() => {
     api.usuarios().then(setUsuarios).catch(() => undefined);
     api.funcoes().then(setFuncoes).catch(() => undefined);
+    api.construtorProcessos().then((ps) => setAreas(ps.map((p) => p.area))).catch(() => undefined);
   }, []);
   const recarregarFuncoes = () => {
     api.funcoes().then(setFuncoes).catch(() => undefined);
@@ -271,7 +274,7 @@ export default function ConstrutorEditor() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="processo-area">Área</Label>
-              <Input id="processo-area" value={processo.area} onChange={(e) => mudar({ ...processo, area: e.target.value })} />
+              <CampoArea id="processo-area" valor={processo.area} areas={areas} aoMudar={(area) => mudar({ ...processo, area })} />
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-3">
               <Label htmlFor="processo-descricao">Descrição <span className="font-normal text-muted-foreground">(aparece no cartão do processo)</span></Label>

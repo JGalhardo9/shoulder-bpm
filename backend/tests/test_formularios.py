@@ -1,6 +1,8 @@
 import pytest
+from pydantic import ValidationError
 
 from app.formularios.condicoes import CondicaoInvalida, avaliar, campos_citados, validar
+from app.formularios.esquema import Campo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
 
@@ -94,3 +96,49 @@ def test_tic01_campo_escondido_nao_e_cobrado_nem_guardado() -> None:
 
 def test_tic01_opcao_invalida() -> None:
     assert "desconto" in validar_respostas(FORM, {**COMPLETO, "desconto": "talvez"})
+
+
+@pytest.mark.parametrize("largura", [1, 2, 3, 4])
+def test_larguras_aceitas(largura: int) -> None:
+    # 1 = 1/3, 2 = 2/3, 3 = inteira e 4 = 1/2
+    assert Campo(id="nome", tipo="texto", rotulo="Nome", largura=largura).largura == largura
+
+
+@pytest.mark.parametrize("largura", [0, 5])
+def test_largura_fora_das_opcoes_e_recusada(largura: int) -> None:
+    with pytest.raises(ValidationError):
+        Campo(id="nome", tipo="texto", rotulo="Nome", largura=largura)
+
+
+def test_valor_por_condicao_usa_a_primeira_regra_que_bate() -> None:
+    from app.formularios.condicoes import valor_por_condicao
+
+    regras = [
+        ({"campo": "cor", "op": "=", "valor": "verde"}, "120"),
+        ({"campo": "cor", "op": "=", "valor": "azul"}, "100"),
+    ]
+    assert valor_por_condicao(regras, {"cor": "verde"}) == (True, "120")
+    assert valor_por_condicao(regras, {"cor": "azul"}) == (True, "100")
+    assert valor_por_condicao(regras, {"cor": "rosa"}) == (False, None)
+
+
+def test_campo_aceita_valores_por_condicao() -> None:
+    c = Campo.model_validate(
+        {
+            "id": "preco",
+            "tipo": "escolha_unica",
+            "rotulo": "Preço",
+            "opcoes": [{"valor": "100", "rotulo": "100 reais"}],
+            "valoresPorCondicao": [
+                {"se": {"campo": "cor", "op": "=", "valor": "azul"}, "valor": "100"}
+            ],
+        }
+    )
+    assert c.valores_por_condicao[0].valor == "100"
+
+
+def test_igual_em_escolha_multipla_e_ter_a_opcao_marcada() -> None:
+    cond = {"campo": "cor", "op": "=", "valor": "azul"}
+    assert avaliar(cond, {"cor": ["azul", "rosa"]})
+    assert not avaliar(cond, {"cor": ["rosa"]})
+    assert avaliar({"campo": "cor", "op": "!=", "valor": "azul"}, {"cor": ["rosa"]})

@@ -18,8 +18,9 @@ function comparar(fn: (a: number, b: number) => boolean) {
 }
 
 const OPERADORES: Record<string, (a: unknown, b: unknown) => boolean> = {
-  "=": (a, b) => a === b,
-  "!=": (a, b) => a !== b,
+  // resposta de escolha múltipla é uma lista: "=" quer dizer "tem essa opção marcada"
+  "=": (a, b) => (Array.isArray(a) ? a.includes(b) : a === b),
+  "!=": (a, b) => (Array.isArray(a) ? !a.includes(b) : a !== b),
   ">": comparar((a, b) => a > b),
   ">=": comparar((a, b) => a >= b),
   "<": comparar((a, b) => a < b),
@@ -61,6 +62,42 @@ export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, stri
     }
   }
   return erros;
+}
+
+/** Campos citados numa condição. */
+export function camposCitados(c: Condicao | null | undefined): string[] {
+  if (!c) return [];
+  if ("e" in c) return c.e.flatMap(camposCitados);
+  if ("ou" in c) return c.ou.flatMap(camposCitados);
+  if ("nao" in c) return camposCitados(c.nao);
+  return [c.campo];
+}
+
+/** Primeira regra de valor automático cuja condição bate (ou nenhuma). */
+export const regraQueBate = (c: Campo, r: Respostas) => (c.valoresPorCondicao ?? []).find((x) => avaliar(x.se, r));
+
+/**
+ * Depois que `mudou` mudou, dá aos componentes com "valor por condição" que dependem dele
+ * o valor da primeira regra que bater (ou limpa, se nenhuma bater). Repete em cadeia.
+ */
+export function aplicarValores(campos: Campo[], r: Respostas, mudou: string[]): Respostas {
+  const novo = { ...r };
+  let fila = [...mudou];
+  for (let volta = 0; fila.length && volta < 10; volta++) {
+    const agora = new Set(fila);
+    fila = [];
+    for (const c of campos) {
+      const regras = c.valoresPorCondicao ?? [];
+      if (!regras.length || !regras.some((x) => camposCitados(x.se).some((id) => agora.has(id)))) continue;
+      const regra = regraQueBate(c, novo);
+      const valor = regra ? regra.valor : null;
+      if (novo[c.id] !== valor) {
+        novo[c.id] = valor;
+        fila.push(c.id);
+      }
+    }
+  }
+  return novo;
 }
 
 export { vazio };

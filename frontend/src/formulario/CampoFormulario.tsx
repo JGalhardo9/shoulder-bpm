@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Campo, type OpcaoLista, type RespostaConsulta } from "../api";
-import type { Respostas } from "./condicoes";
+import { regraQueBate, type Respostas } from "./condicoes";
 import { Anexos, Tabela } from "./Tabela";
 
 interface Props {
@@ -164,11 +164,14 @@ export default function CampoFormulario(props: Props) {
   if (campo.tipo === "escolha_unica" || campo.tipo === "escolha_multipla") {
     const multipla = campo.tipo === "escolha_multipla";
     const marcados = multipla ? ((valor as string[]) ?? []) : [];
+    // valor automático: com uma regra atendida, só a opção escolhida por ela aparece
+    const regra = multipla ? undefined : regraQueBate(campo, respostas);
+    const opcoes = regra ? campo.opcoes.filter((o) => o.valor === regra.valor) : campo.opcoes;
     return (
       <fieldset className={classe} aria-describedby={descricao}>
         <legend>{rotulo}</legend>
         <div className="opcoes">
-          {campo.opcoes.map((o) => (
+          {opcoes.map((o) => (
             <label key={o.valor} className="opcao">
               <input
                 type={multipla ? "checkbox" : "radio"}

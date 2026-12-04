@@ -42,6 +42,13 @@ class FonteLista(Modelo):
     preenche: dict[str, str] = {}
 
 
+class ValorCondicional(Modelo):
+    """Regra de valor automático: quando `se` for verdadeira, o componente recebe `valor`."""
+
+    se: dict[str, Any]
+    valor: Any
+
+
 class Campo(Modelo):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,59}$")
     tipo: TipoCampo
@@ -54,7 +61,11 @@ class Campo(Modelo):
     opcoes: list[Opcao] = []
     lista: FonteLista | None = None
     mostrar_quando: dict[str, Any] | None = None
-    largura: int = Field(default=1, ge=1, le=3)  # colunas de 3 na tela larga
+    # valor que depende de outra resposta (ex.: Cor = verde -> 120 reais); vale a primeira que bater
+    valores_por_condicao: list[ValorCondicional] = []
+    # largura na tela larga: 1 = 1/3, 4 = 1/2, 2 = 2/3, 3 = inteira
+    # (o 4 veio depois, por isso fora de ordem)
+    largura: int = Field(default=1, ge=1, le=4)
     texto: str | None = None  # conteúdo do campo informativo
     colunas: list["Campo"] = []  # campo do tipo tabela: colunas de cada linha
 

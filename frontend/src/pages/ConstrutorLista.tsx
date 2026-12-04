@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, type ProcessoNoConstrutor } from "../api";
 import { Card, Input, Label, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
+import { CampoArea } from "../construtor/CampoArea";
 import { quando } from "./formatos";
 import { CabecalhoPagina, SeloSigla, Vazio } from "./visual";
 
@@ -49,7 +50,8 @@ export default function ConstrutorLista() {
           </div>
           <div className="flex w-44 flex-col gap-1.5">
             <Label htmlFor="novo-area">Área</Label>
-            <Input id="novo-area" required placeholder="RH" value={novo.area} onChange={(e) => setNovo({ ...novo, area: e.target.value })} />
+            <CampoArea id="novo-area" required placeholder="RH" valor={novo.area} areas={(processos ?? []).map((p) => p.area)}
+              aoMudar={(area) => setNovo({ ...novo, area })} />
           </div>
           <Button type="submit"><Plus /> Criar</Button>
         </form>

@@ -7,7 +7,7 @@ Formato:
     {"nao": cond}
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 Respostas = Mapping[str, Any]
@@ -46,8 +46,9 @@ def _contem(a: Any, b: Any) -> bool:
 
 
 OPERADORES: dict[str, Callable[[Any, Any], bool]] = {
-    "=": lambda a, b: a == b,
-    "!=": lambda a, b: a != b,
+    # resposta de escolha múltipla é uma lista: "=" quer dizer "tem essa opção marcada"
+    "=": lambda a, b: b in a if isinstance(a, list) else a == b,
+    "!=": lambda a, b: b not in a if isinstance(a, list) else a != b,
     ">": _comparar(lambda a, b: a > b),
     ">=": _comparar(lambda a, b: a >= b),
     "<": _comparar(lambda a, b: a < b),
@@ -100,3 +101,13 @@ def validar(condicao: Mapping[str, Any] | None) -> None:
         return
     if condicao.get("op") not in OPERADORES or "campo" not in condicao:
         raise CondicaoInvalida(f"Condição inválida: {dict(condicao)}")
+
+
+def valor_por_condicao(
+    regras: Sequence[tuple[Mapping[str, Any], Any]], respostas: Respostas
+) -> tuple[bool, Any]:
+    """Valor da primeira regra cuja condição bate: (achou, valor)."""
+    for se, valor in regras:
+        if avaliar(se, respostas):
+            return True, valor
+    return False, None

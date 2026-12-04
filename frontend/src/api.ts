@@ -143,6 +143,8 @@ export interface Campo {
   opcoes: { valor: string; rotulo: string }[];
   lista: { procedure: string; parametros: Record<string, string>; preenche: Record<string, string> } | null;
   mostrarQuando: Condicao | null;
+  /** Valor que depende de outra resposta (ex.: Cor = verde → 120 reais); vale a primeira regra que bater. */
+  valoresPorCondicao?: { se: Condicao; valor: unknown }[];
   largura: number;
   texto: string | null;
   colunas: Campo[];

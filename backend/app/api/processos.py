@@ -16,6 +16,7 @@ from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLog
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo
 from app.exportacao.comandos import DadosPedido, ExportadorSimulado, montar
+from app.formularios.condicoes import valor_por_condicao
 from app.formularios.esquema import Campo, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
@@ -299,6 +300,15 @@ def enviar_solicitacao(
     for c in form.campos():  # somente leitura: o servidor decide o valor
         if c.somente_leitura:
             respostas[c.id] = _valor_sistema(c.padrao, usuario)  # sem padrão: vem da lista
+    # valor que depende de outra resposta: o servidor refaz a conta (na escolha única,
+    # com uma regra atendida só a opção dela aparece na tela, então ela também manda)
+    for c in form.campos():
+        if c.valores_por_condicao and (c.somente_leitura or c.tipo == TipoCampo.ESCOLHA_UNICA):
+            achou, valor = valor_por_condicao(
+                [(r.se, r.valor) for r in c.valores_por_condicao], respostas
+            )
+            if achou:
+                respostas[c.id] = valor
 
     erros = _conferir_listas(form, respostas, catalogo)
     erros |= {k: v for k, v in validar_respostas(form, respostas).items() if k not in erros}

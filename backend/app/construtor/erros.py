@@ -20,6 +20,7 @@ _INFO_CAMPO = {
     "opcoes": "as opções",
     "lista": "a procedure",
     "mostrarQuando": "a condição para aparecer",
+    "valoresPorCondicao": "o valor que depende de outra resposta",
     "colunas": "as colunas",
 }
 

@@ -90,6 +90,21 @@ def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: E
                 erro(c.id, f"A condição de {nome} usa um campo que foi apagado (“{citado}”).")
             if c.id in campos_citados(c.mostrar_quando):
                 erro(c.id, f"A condição de {nome} depende do próprio campo.")
+    for n, regra in enumerate(c.valores_por_condicao, start=1):
+        try:
+            validar(regra.se)
+        except CondicaoInvalida:
+            erro(c.id, f"A regra {n} do valor de {nome} é inválida.")
+            continue
+        citados = campos_citados(regra.se)
+        if not citados:
+            erro(c.id, f"A regra {n} do valor de {nome} não diz de qual resposta depende.")
+        for citado in citados - existentes:
+            erro(c.id, f"A regra {n} do valor de {nome} usa um campo que foi apagado (“{citado}”).")
+        if c.id in citados:
+            erro(c.id, f"A regra {n} do valor de {nome} depende do próprio componente.")
+        if c.tipo == TipoCampo.ESCOLHA_UNICA and regra.valor not in {o.valor for o in c.opcoes}:
+            erro(c.id, f"A regra {n} de {nome} escolhe um valor que não está nas opções.")
     if c.tipo in (TipoCampo.ESCOLHA_UNICA, TipoCampo.ESCOLHA_MULTIPLA) and not c.opcoes:
         erro(c.id, f"O campo {nome} não tem opções.")
     if c.tipo == TipoCampo.TABELA and not c.colunas:

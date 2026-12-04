@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowUp, Eye, GripVertical, PencilRuler, Plus, Trash2, X } from "lucide-react";
+import { Eye, GripVertical, PencilRuler, Plus, Trash2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { Foco } from "../pages/ConstrutorEditor";
 import { Segmentado } from "@/components/ui/escolhas";
 import { api, type Campo, type Condicao, type ProcedureCatalogo, type Processo, type TipoCampo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
-import { visivel, type Respostas } from "../formulario/condicoes";
+import { aplicarValores, visivel, type Respostas } from "../formulario/condicoes";
 import { LigacaoParametros } from "./LigacaoParametros";
 import { idUnico, ligarParametros, slug, todosCampos } from "./util";
 
@@ -27,7 +27,7 @@ const ROTULO_TIPO = Object.fromEntries(TIPOS.map((t) => [t.tipo, t.rotulo]));
 
 type Caminho = { passo: number; secao: number; campo: number };
 /** O que está sendo arrastado na estrutura: um passo inteiro ou uma seção (só troca dentro do passo). */
-type Arrasto = { tipo: "passo"; passo: number } | { tipo: "secao"; passo: number; secao: number };
+type Arrasto = { tipo: "passo"; passo: number } | { tipo: "secao"; passo: number; secao: number } | ({ tipo: "campo" } & Caminho);
 
 /** Tira o item de `de` e coloca na posição `para`. */
 function moverItem<T>(lista: T[], de: number, para: number) {
@@ -71,6 +71,8 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
   const passos = processo.formulario.passos;
   const [arrasto, setArrasto] = useState<Arrasto | null>(null);
   const [alvo, setAlvo] = useState<Arrasto | null>(null);
+  /** Onde o componente arrastado vai cair: bloco e posição (antes do componente de índice `campo`). */
+  const [destinoCampo, setDestinoCampo] = useState<Caminho | null>(null);
 
   // chaves estáveis de passos e seções, para animar a troca de lugar (passos e seções não têm id)
   const chaves = useRef<{ passos: string[]; secoes: string[][]; n: number }>({ passos: [], secoes: [], n: 0 });
@@ -152,23 +154,28 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
     });
   };
 
-  const mover = (c: Caminho, delta: number) =>
+  /** Leva o componente de `de` para a posição `para` (pode ser outro bloco ou outra aba). */
+  const moverCampo = (de: Caminho, para: Caminho) => {
+    const mesmoBloco = de.passo === para.passo && de.secao === para.secao;
+    const posicao = mesmoBloco && de.campo < para.campo ? para.campo - 1 : para.campo;
+    if (mesmoBloco && posicao === de.campo) return;
     alterar((p) => {
-      const lista = p.formulario.passos[c.passo].secoes[c.secao].campos;
-      const alvo = c.campo + delta;
-      if (alvo < 0 || alvo >= lista.length) return;
-      [lista[c.campo], lista[alvo]] = [lista[alvo], lista[c.campo]];
-      setSel({ ...c, campo: alvo });
+      const [campo] = p.formulario.passos[de.passo].secoes[de.secao].campos.splice(de.campo, 1);
+      p.formulario.passos[para.passo].secoes[para.secao].campos.splice(posicao, 0, campo);
     });
+    setSel({ passo: para.passo, secao: para.secao, campo: posicao });
+    setPassoPrevia(para.passo);
+  };
 
   const remover = (c: Caminho) => {
     alterar((p) => p.formulario.passos[c.passo].secoes[c.secao].campos.splice(c.campo, 1));
     setSel(null);
   };
 
-  const adicionarCampo = (passo: number, secao: number, tipo: TipoCampo) => {
+  /** Componente novo nasce como texto curto; o tipo é escolhido depois, no painel "Componente". */
+  const adicionarCampo = (passo: number, secao: number) => {
     const campos = passos[passo].secoes[secao].campos;
-    const campo = novoCampo(tipo, ids);
+    const campo = { ...novoCampo("texto", ids), id: idUnico(slug("Novo componente"), ids), rotulo: "Novo componente" };
     setIdsNovos((s) => new Set(s).add(campo.id));
     alterar((p) => p.formulario.passos[passo].secoes[secao].campos.push(campo));
     setSel({ passo, secao, campo: campos.length });
@@ -181,7 +188,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
   const ehAlvo = (a: Arrasto) =>
     alvo !== null && alvo.tipo === a.tipo && alvo.passo === a.passo
     && (a.tipo === "passo" || (alvo.tipo === "secao" && alvo.secao === a.secao));
-  const fimArrasto = () => { setArrasto(null); setAlvo(null); };
+  const fimArrasto = () => { setArrasto(null); setAlvo(null); setDestinoCampo(null); };
   const soltar = (a: Arrasto) => {
     if (!arrasto || !aceita(a)) return fimArrasto();
     alterar((p) => {
@@ -201,6 +208,15 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
   /** Eventos de quem recebe o arrasto (passo ou seção). */
   const recebe = (a: Arrasto) => ({
     onDragOver: (e: React.DragEvent) => {
+      if (arrasto?.tipo === "campo" && a.tipo === "secao") { // componente sobre o bloco (fora da lista): vai para o fim
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        const fim = passos[a.passo].secoes[a.secao].campos.length;
+        if (destinoCampo?.passo !== a.passo || destinoCampo.secao !== a.secao || destinoCampo.campo !== fim)
+          setDestinoCampo({ passo: a.passo, secao: a.secao, campo: fim });
+        return;
+      }
       if (!arrasto || arrasto.tipo !== a.tipo) return; // deixa o passo de fora tratar
       e.stopPropagation();
       if (!aceita(a)) return;
@@ -209,6 +225,12 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
       if (!ehAlvo(a)) setAlvo(a);
     },
     onDrop: (e: React.DragEvent) => {
+      if (arrasto?.tipo === "campo" && a.tipo === "secao") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (destinoCampo) moverCampo(arrasto, destinoCampo);
+        return fimArrasto();
+      }
       if (!arrasto || arrasto.tipo !== a.tipo) return;
       e.preventDefault();
       e.stopPropagation();
@@ -224,7 +246,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
       e.stopPropagation();
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("text/plain", rotulo);
-      const bloco = e.currentTarget.closest(a.tipo === "passo" ? ".bloco-passo" : ".bloco-secao");
+      const bloco = e.currentTarget.closest(a.tipo === "passo" ? ".bloco-passo" : a.tipo === "secao" ? ".bloco-secao" : "li");
       if (bloco) e.dataTransfer.setDragImage(bloco, 16, 16);
       setArrasto(a);
     },
@@ -251,7 +273,8 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
       .filter((c) => c.padrao !== null && c.padrao !== undefined && c.padrao !== "")
       .map((c) => [c.id, typeof c.padrao === "string" ? (sistema[c.padrao] ?? c.padrao) : c.padrao]),
   );
-  const respostasVisao: Respostas = { ...padroes, ...respostasPrevia };
+  // regras de valor automático que dependem de respostas que já vêm marcadas
+  const respostasVisao: Respostas = aplicarValores(todosCampos(processo), { ...padroes, ...respostasPrevia }, Object.keys(padroes));
 
   return (
     <div className="flex flex-col gap-4">
@@ -309,28 +332,53 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                   {secao.campos.map((c, ci) => {
                     const caminho = { passo: pi, secao: si, campo: ci };
                     const ativo = sel?.passo === pi && sel.secao === si && sel.campo === ci;
+                    const origem = arrasto?.tipo === "campo" && arrasto.passo === pi && arrasto.secao === si && arrasto.campo === ci;
+                    const linhaAntes = destinoCampo?.passo === pi && destinoCampo.secao === si && destinoCampo.campo === ci;
+                    const linhaDepois = destinoCampo?.passo === pi && destinoCampo.secao === si && destinoCampo.campo === ci + 1 && ci === secao.campos.length - 1;
                     return (
-                      <motion.li key={c.id} data-campo={c.id} layout="position" transition={{ type: "spring", stiffness: 500, damping: 38 }} className={`${ativo ? "ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}`}>
+                      <motion.li key={c.id} data-campo={c.id} layout="position" transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                        className={`relative${ativo ? " ativo" : ""}${idsComProblema.has(c.id) ? " com-problema" : ""}${origem ? " arrastando" : ""}`}
+                        style={{ overflow: "visible" }}
+                        onDragOver={(e) => {
+                          if (arrasto?.tipo !== "campo") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          e.dataTransfer.dropEffect = "move";
+                          const caixa = e.currentTarget.getBoundingClientRect();
+                          const pos = e.clientY < caixa.top + caixa.height / 2 ? ci : ci + 1;
+                          if (destinoCampo?.passo !== pi || destinoCampo.secao !== si || destinoCampo.campo !== pos)
+                            setDestinoCampo({ passo: pi, secao: si, campo: pos });
+                        }}
+                        onDrop={(e) => {
+                          if (arrasto?.tipo !== "campo") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (destinoCampo) moverCampo(arrasto, destinoCampo);
+                          fimArrasto();
+                        }}>
+                        {linhaAntes && <span aria-hidden="true" className="pointer-events-none absolute -top-[5px] right-1 left-1 h-0.5 rounded-full bg-primary" />}
+                        {linhaDepois && <span aria-hidden="true" className="pointer-events-none absolute right-1 -bottom-[5px] left-1 h-0.5 rounded-full bg-primary" />}
+                        <span className="alca-arrasto self-center" {...alca({ tipo: "campo", ...caminho }, `Arrastar ${c.rotulo}`)}>
+                          <GripVertical className="size-3.5" />
+                        </span>
                         <button type="button" className="item-campo" onClick={() => { setSel(caminho); setPassoPrevia(pi); }}>
                           <span>{c.rotulo}{c.obrigatorio && " *"}</span>
                           <span className="legenda">{ROTULO_TIPO[c.tipo]}{c.mostrarQuando ? " · condicional" : ""}</span>
                         </button>
                         <span className="acoes-item">
-                          <button type="button" aria-label="Subir" onClick={() => mover(caminho, -1)}><ArrowUp className="size-3.5" /></button>
-                          <button type="button" aria-label="Descer" onClick={() => mover(caminho, 1)}><ArrowDown className="size-3.5" /></button>
                           <button type="button" aria-label={`Remover ${c.rotulo}`} onClick={() => remover(caminho)}><X className="size-3.5" /></button>
                         </span>
                       </motion.li>
                     );
                   })}
+                  {secao.campos.length === 0 && destinoCampo?.passo === pi && destinoCampo.secao === si && (
+                    <li aria-hidden="true" className="h-10 rounded-lg border-2 border-dashed border-primary/50 bg-primary/5" />
+                  )}
                 </ul>
-                <label className="adicionar-campo">
-                  <span className="visualmente-oculto">Adicionar componente</span>
-                  <select value="" onChange={(e) => e.target.value && adicionarCampo(pi, si, e.target.value as TipoCampo)}>
-                    <option value="">+ Adicionar componente</option>
-                    {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
-                  </select>
-                </label>
+                <button type="button" onClick={() => adicionarCampo(pi, si)}
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-card text-[13px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+                  <Plus className="size-3.5" /> Adicionar componente
+                </button>
               </motion.div>
             ))}
             <button type="button" className="inline-flex h-7 items-center gap-1 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
@@ -381,9 +429,10 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                   <CampoFormulario key={c.id} codigo={processo.codigo} campo={c} respostas={respostasVisao}
                     buscarOpcoes={buscarOpcoes} buscarConsulta={(campo, v) => api.consultaPrevia(processo.codigo, campo, v)}
                     aoMudar={(id, valor, extras) => setRespostasPrevia((r) => {
-                      const novo = { ...r, [id]: valor };
-                      if (c.lista && extras) for (const [col, dest] of Object.entries(c.lista.preenche)) novo[dest] = extras[col] ?? "";
-                      return novo;
+                      const novo = { ...padroes, ...r, [id]: valor };
+                      const mudaram = [id];
+                      if (c.lista && extras) for (const [col, dest] of Object.entries(c.lista.preenche)) { novo[dest] = extras[col] ?? ""; mudaram.push(dest); }
+                      return aplicarValores(todosCampos(processo), novo, mudaram);
                     })} />
                 ))}
               </div>
@@ -404,12 +453,8 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
   aoMudar: (m: Partial<Campo>) => void;
 }) {
   const outros = todosCampos(processo).filter((c) => c.id !== campo.id && c.tipo !== "informativo");
-  const cond = campo.mostrarQuando && "campo" in campo.mostrarQuando ? campo.mostrarQuando : null;
-  const composta = campo.mostrarQuando && !cond;
   const procsLista = catalogo.filter((p) => p.tipo === "lista");
   const proc = catalogo.find((p) => p.nome === campo.lista?.procedure);
-  const condicional = Boolean(campo.mostrarQuando);
-  const campoCond = cond ? outros.find((c) => c.id === cond.campo) : undefined;
 
   return (
     <div className="propriedades">
@@ -424,7 +469,9 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
             const tipo = e.target.value as TipoCampo;
             const base = novoCampo(tipo, new Set());
             aoMudar({ tipo, opcoes: campo.opcoes.length ? campo.opcoes : base.opcoes, lista: campo.lista ?? base.lista,
-              colunas: campo.colunas.length ? campo.colunas : base.colunas, texto: campo.texto ?? base.texto });
+              colunas: campo.colunas.length ? campo.colunas : base.colunas, texto: campo.texto ?? base.texto,
+              // tabela e texto informativo ocupam a linha inteira (se ainda estava no tamanho padrão)
+              largura: base.largura === 3 && campo.largura === 1 ? 3 : campo.largura });
           }}>
             {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
           </select>
@@ -432,7 +479,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
         <label className="campo">
           Largura
           <select value={campo.largura} onChange={(e) => aoMudar({ largura: Number(e.target.value) })}>
-            <option value={1}>1/3</option><option value={2}>2/3</option><option value={3}>Inteira</option>
+            <option value={1}>1/3</option><option value={4}>1/2</option><option value={2}>2/3</option><option value={3}>Inteira</option>
           </select>
         </label>
       </div>
@@ -589,39 +636,11 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
         </fieldset>
       )}
 
-      <fieldset className="grupo-campos">
-        <legend>Mostrar só quando</legend>
-        {composta ? (
-          <p className="legenda">Condição composta (vários campos). Mantida como está.</p>
-        ) : (
-          <>
-            <label className="opcao">
-              <input type="checkbox" checked={condicional} onChange={(e) =>
-                aoMudar({ mostrarQuando: e.target.checked ? ({ campo: outros[0]?.id ?? "", op: "=", valor: "" } as Condicao) : null })} />
-              Este campo depende de outra resposta
-            </label>
-            {cond && (
-              <div className="linha-condicao">
-                <select aria-label="Campo da condição" value={cond.campo}
-                  onChange={(e) => aoMudar({ mostrarQuando: { ...cond, campo: e.target.value } })}>
-                  {outros.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
-                </select>
-                <select aria-label="Operação" value={cond.op} onChange={(e) => aoMudar({ mostrarQuando: { ...cond, op: e.target.value } })}>
-                  <option value="=">=</option><option value="!=">≠</option><option value="preenchido">preenchido</option>
-                </select>
-                {cond.op !== "preenchido" && (campoCond?.opcoes.length ? (
-                  <select aria-label="Valor" value={String(cond.valor ?? "")} onChange={(e) => aoMudar({ mostrarQuando: { ...cond, valor: e.target.value } })}>
-                    <option value="">—</option>
-                    {campoCond.opcoes.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
-                  </select>
-                ) : (
-                  <input aria-label="Valor" value={String(cond.valor ?? "")} onChange={(e) => aoMudar({ mostrarQuando: { ...cond, valor: e.target.value } })} />
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </fieldset>
+      <h3 className="mt-1 text-sm font-semibold text-foreground">Condições</h3>
+      <EditorCondicoes valor={campo.mostrarQuando} outros={outros} aoMudar={(c) => aoMudar({ mostrarQuando: c })} />
+      {TIPOS_COM_VALOR.has(campo.tipo) && (
+        <EditorValores campo={campo} outros={outros} aoMudar={(v) => aoMudar({ valoresPorCondicao: v })} />
+      )}
     </div>
   );
 }
@@ -746,5 +765,198 @@ function AdicionarPreenche({ campos, aoAdicionar }: {
         Adicionar
       </button>
     </div>
+  );
+}
+
+// ---------------- condições para o componente aparecer ----------------
+
+type Simples = { campo: string; op: string; valor?: unknown };
+const OPERACOES = [
+  { op: "=", rotulo: "=" },
+  { op: "!=", rotulo: "≠" },
+  { op: "preenchido", rotulo: "preenchido" },
+  { op: "vazio", rotulo: "não preenchido" },
+];
+const SEM_VALOR = new Set(["preenchido", "vazio"]);
+
+/** Lê a condição gravada como uma lista simples ligada por E ou OU (null = formato que a tela não monta). */
+function lerCondicoes(c: Condicao | null): { ligacao: "e" | "ou"; itens: Simples[] } | null {
+  if (!c) return { ligacao: "e", itens: [] };
+  if ("campo" in c) return { ligacao: "e", itens: [c] };
+  const ligacao = "e" in c ? "e" : "ou" in c ? "ou" : null;
+  if (!ligacao) return null;
+  const lista = "e" in c ? c.e : "ou" in c ? c.ou : [];
+  return lista.every((x) => "campo" in x) ? { ligacao, itens: lista as Simples[] } : null;
+}
+
+function montarCondicao(ligacao: "e" | "ou", itens: Simples[]): Condicao | null {
+  if (itens.length === 0) return null;
+  if (itens.length === 1) return itens[0];
+  return ligacao === "e" ? { e: itens } : { ou: itens };
+}
+
+function EditorCondicoes({ valor, outros, aoMudar }: {
+  valor: Condicao | null;
+  outros: Campo[];
+  aoMudar: (c: Condicao | null) => void;
+}) {
+  const lida = lerCondicoes(valor);
+  if (!lida) {
+    return (
+      <fieldset className="grupo-campos">
+        <legend>Mostrar só quando</legend>
+        <p className="legenda">Condição composta, montada fora desta tela. Mantida como está.</p>
+      </fieldset>
+    );
+  }
+  const { ligacao, itens } = lida;
+  const nova = (): Simples => ({ campo: outros[0]?.id ?? "", op: "=", valor: "" });
+  const salvar = (l: "e" | "ou", lista: Simples[]) => aoMudar(montarCondicao(l, lista));
+  const mudarItem = (i: number, m: Partial<Simples>) => salvar(ligacao, itens.map((x, j) => (j === i ? { ...x, ...m } : x)));
+
+  return (
+    <fieldset className="grupo-campos">
+      <legend>Mostrar só quando</legend>
+      <label className="opcao">
+        <input type="checkbox" checked={itens.length > 0} onChange={(e) => salvar(ligacao, e.target.checked ? [nova()] : [])} />
+        Este componente depende de outra resposta
+      </label>
+      {itens.map((cond, i) => {
+        const campoCond = outros.find((c) => c.id === cond.campo);
+        return (
+          <div key={i} className="flex flex-col gap-2">
+            {i > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="h-px flex-1 bg-border" />
+                <Segmentado<"e" | "ou"> rotulo="Como juntar as condições" valor={ligacao} aoMudar={(l) => salvar(l, itens)}
+                  opcoes={[{ valor: "e", rotulo: "E" }, { valor: "ou", rotulo: "OU" }]} />
+                <span className="h-px flex-1 bg-border" />
+              </div>
+            )}
+            <div className="linha-condicao flex items-center gap-1.5">
+              <select aria-label={`Campo da condição ${i + 1}`} className="min-w-0 flex-1" value={cond.campo}
+                onChange={(e) => mudarItem(i, { campo: e.target.value, valor: "" })}>
+                {outros.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
+              </select>
+              <select aria-label={`Operação da condição ${i + 1}`} className="w-auto shrink-0" value={cond.op}
+                onChange={(e) => mudarItem(i, SEM_VALOR.has(e.target.value) ? { op: e.target.value, valor: undefined } : { op: e.target.value })}>
+                {OPERACOES.map((o) => <option key={o.op} value={o.op}>{o.rotulo}</option>)}
+              </select>
+              {!SEM_VALOR.has(cond.op) && (campoCond?.opcoes.length ? (
+                <select aria-label={`Valor da condição ${i + 1}`} className="min-w-0 flex-1" value={String(cond.valor ?? "")}
+                  onChange={(e) => mudarItem(i, { valor: e.target.value })}>
+                  <option value="">—</option>
+                  {campoCond.opcoes.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+                </select>
+              ) : (
+                <input aria-label={`Valor da condição ${i + 1}`} className="min-w-0 flex-1" value={String(cond.valor ?? "")}
+                  onChange={(e) => mudarItem(i, { valor: e.target.value })} />
+              ))}
+              <button type="button" aria-label={`Remover condição ${i + 1}`} title="Remover condição"
+                onClick={() => salvar(ligacao, itens.filter((_, j) => j !== i))}
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {itens.length > 0 && (
+        <button type="button" onClick={() => salvar(ligacao, [...itens, nova()])}
+          className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+          <Plus className="size-3.5" /> Adicionar condição
+        </button>
+      )}
+    </fieldset>
+  );
+}
+
+// ---------------- valor que depende de outra resposta ----------------
+
+const TIPOS_COM_VALOR = new Set<TipoCampo>(["texto", "texto_longo", "numero", "data", "escolha_unica"]);
+type Regra = { se: Condicao; valor: unknown };
+
+/** Ex.: Cor = verde → 120 reais; Cor = azul → 100 reais. Vale a primeira regra que bater. */
+function EditorValores({ campo, outros, aoMudar }: {
+  campo: Campo;
+  outros: Campo[];
+  aoMudar: (v: Regra[]) => void;
+}) {
+  const regras = campo.valoresPorCondicao ?? [];
+  const nova = (): Regra => ({ se: { campo: outros[0]?.id ?? "", op: "=", valor: "" }, valor: "" });
+  const mudar = (i: number, r: Regra) => aoMudar(regras.map((x, j) => (j === i ? r : x)));
+
+  return (
+    <fieldset className="grupo-campos">
+      <legend>Valor automático</legend>
+      <label className="opcao">
+        <input type="checkbox" checked={regras.length > 0} onChange={(e) => aoMudar(e.target.checked ? [nova()] : [])} />
+        O valor depende de outra resposta
+      </label>
+      {regras.map((regra, i) => {
+        if (!("campo" in regra.se)) {
+          return <p key={i} className="legenda">Regra {i + 1}: condição composta, montada fora desta tela. Mantida como está.</p>;
+        }
+        const cond = regra.se;
+        const campoCond = outros.find((c) => c.id === cond.campo);
+        return (
+          <div key={i} className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-2">
+            <div className="flex items-center gap-1.5">
+              <span className="w-6 shrink-0 text-xs font-medium text-muted-foreground">Se</span>
+              <select aria-label={`Campo da regra ${i + 1}`} className="min-w-0 flex-1" value={cond.campo}
+                onChange={(e) => mudar(i, { ...regra, se: { campo: e.target.value, op: cond.op, valor: SEM_VALOR.has(cond.op) ? undefined : "" } })}>
+                {outros.map((c) => <option key={c.id} value={c.id}>{c.rotulo}</option>)}
+              </select>
+              <select aria-label={`Operação da regra ${i + 1}`} className="w-auto shrink-0" value={cond.op}
+                onChange={(e) => mudar(i, { ...regra, se: SEM_VALOR.has(e.target.value) ? { campo: cond.campo, op: e.target.value } : { ...cond, op: e.target.value } })}>
+                {OPERACOES.map((o) => <option key={o.op} value={o.op}>{o.rotulo}</option>)}
+              </select>
+              {!SEM_VALOR.has(cond.op) && (campoCond?.opcoes.length ? (
+                <select aria-label={`Valor da regra ${i + 1}`} className="min-w-0 flex-1" value={String(cond.valor ?? "")}
+                  onChange={(e) => mudar(i, { ...regra, se: { ...cond, valor: e.target.value } })}>
+                  <option value="">—</option>
+                  {campoCond.opcoes.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+                </select>
+              ) : (
+                <input aria-label={`Valor da regra ${i + 1}`} className="min-w-0 flex-1" value={String(cond.valor ?? "")}
+                  onChange={(e) => mudar(i, { ...regra, se: { ...cond, valor: e.target.value } })} />
+              ))}
+              <button type="button" aria-label={`Remover regra ${i + 1}`} title="Remover regra"
+                onClick={() => aoMudar(regras.filter((_, j) => j !== i))}
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-6 shrink-0 text-xs font-medium text-muted-foreground">=</span>
+              {campo.tipo === "escolha_unica" ? (
+                <select aria-label={`Valor do componente na regra ${i + 1}`} className="min-w-0 flex-1" value={String(regra.valor ?? "")}
+                  onChange={(e) => mudar(i, { ...regra, valor: e.target.value })}>
+                  <option value="">—</option>
+                  {campo.opcoes.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+                </select>
+              ) : (
+                <input aria-label={`Valor do componente na regra ${i + 1}`} className="min-w-0 flex-1"
+                  type={campo.tipo === "numero" ? "number" : campo.tipo === "data" ? "date" : "text"}
+                  value={String(regra.valor ?? "")}
+                  onChange={(e) => mudar(i, { ...regra, valor: campo.tipo === "numero" && e.target.value !== "" ? Number(e.target.value) : e.target.value })} />
+              )}
+              <span className="w-8 shrink-0" />
+            </div>
+          </div>
+        );
+      })}
+      {regras.length > 0 && (
+        <>
+          <button type="button" onClick={() => aoMudar([...regras, nova()])}
+            className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+            <Plus className="size-3.5" /> Adicionar regra
+          </button>
+          <p className="legenda">Vale a primeira regra que bater; se nenhuma bater, o componente fica vazio.
+            {campo.tipo === "escolha_unica" && " Com uma regra atendida, só a opção dela aparece."}
+            {!campo.somenteLeitura && " Marque “Somente leitura” para a pessoa não trocar o valor."}</p>
+        </>
+      )}
+    </fieldset>
   );
 }

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ErrosDeCampo, type Campo, type Processo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
-import { errosDoPasso, visivel, vazio, type Respostas } from "../formulario/condicoes";
+import { aplicarValores, errosDoPasso, visivel, vazio, type Respostas } from "../formulario/condicoes";
 import { Card, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -72,7 +72,10 @@ export default function Preencher() {
           p.formulario.passos.flatMap((ps) => ps.secoes.flatMap((s) => s.campos))
             .filter((c) => c.somenteLeitura).map((c) => [c.id, c.padrao]),
         );
-        setRespostas({ ...iniciais, ...(rascunho ?? {}), ...somenteLeitura });
+        const todos = p.formulario.passos.flatMap((ps) => ps.secoes.flatMap((s) => s.campos));
+        const respostas = { ...iniciais, ...(rascunho ?? {}), ...somenteLeitura };
+        // regras de valor automático que dependem de respostas que já vêm preenchidas
+        setRespostas(aplicarValores(todos, respostas, Object.keys(respostas)));
         setProcesso(p);
       })
       .catch(() => setErroGeral("Processo não encontrado."));
@@ -103,11 +106,16 @@ export default function Preencher() {
     setAlterado(true);
     setRespostas((r) => {
       const novo = { ...r, [id]: valor };
-      const campo = passos.flatMap((p) => p.secoes.flatMap((s) => s.campos)).find((c) => c.id === id);
+      const todos = passos.flatMap((p) => p.secoes.flatMap((s) => s.campos));
+      const campo = todos.find((c) => c.id === id);
+      const mudaram = [id];
       if (campo?.lista && extras) {
-        for (const [coluna, destino] of Object.entries(campo.lista.preenche)) novo[destino] = extras[coluna] ?? "";
+        for (const [coluna, destino] of Object.entries(campo.lista.preenche)) {
+          novo[destino] = extras[coluna] ?? "";
+          mudaram.push(destino);
+        }
       }
-      return novo;
+      return aplicarValores(todos, novo, mudaram);
     });
     setErros((e) => {
       const { [id]: _removido, ...resto } = e;

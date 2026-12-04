@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.api.processos import get_repo_processos
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.validacao import ProcedureInfo, verificar
+from app.formularios.esquema import TipoCampo
 from app.infra.exemplos import processos_exemplo, usuarios_exemplo
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
@@ -340,3 +341,20 @@ def test_etapas_do_pedido_seguem_a_ordem_do_fluxo() -> None:
         }
     )
     assert [e.id for e in p.etapas_em_ordem()] == ["inicio", "preencher", "aprovacao", "fim"]
+
+
+def test_verificacao_dos_valores_por_condicao() -> None:
+    from app.formularios.esquema import Opcao, ValorCondicional
+
+    p = processos_exemplo()[1].model_copy(deep=True)  # CML.01
+    campo = p.formulario.passos[0].secoes[0].campos[0]
+    campo.tipo = TipoCampo.ESCOLHA_UNICA
+    campo.opcoes = [Opcao(valor="100", rotulo="100 reais")]
+    campo.valores_por_condicao = [
+        ValorCondicional(se={"campo": "nao_existe", "op": "=", "valor": "x"}, valor="100"),
+        ValorCondicional(se={"campo": campo.id, "op": "preenchido"}, valor="999"),
+    ]
+    msgs = [x.mensagem for x in verificar(p, _catalogo())]
+    assert any("regra 1" in m and "nao_existe" in m for m in msgs)
+    assert any("regra 2" in m and "próprio componente" in m for m in msgs)
+    assert any("regra 2" in m and "não está nas opções" in m for m in msgs)
