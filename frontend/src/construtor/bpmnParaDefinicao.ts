@@ -6,11 +6,13 @@ export type Elemento = any;
 
 const NOS = new Set([
   "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:UserTask", "bpmn:Task", "bpmn:ManualTask",
-  "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:ExclusiveGateway",
+  "bpmn:SendTask", "bpmn:ReceiveTask", "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:ExclusiveGateway",
 ]);
+/** Atividades feitas por pessoas (a função da raia). Send e receive task também ficam com a função. */
+const HUMANOS = new Set(["bpmn:UserTask", "bpmn:Task", "bpmn:ManualTask", "bpmn:SendTask", "bpmn:ReceiveTask"]);
 
 export const ehNo = (e: Elemento) => NOS.has(e.type);
-export const ehHumano = (tipo?: string) => tipo === "bpmn:UserTask" || tipo === "bpmn:Task" || tipo === "bpmn:ManualTask";
+export const ehHumano = (tipo?: string) => !!tipo && HUMANOS.has(tipo);
 
 /** Id do BPMN -> id de etapa válido (minúsculas, letras, números e _). */
 export function idEtapa(idBpmn: string) {
@@ -59,7 +61,8 @@ export function converter(
   const etapas: Etapa[] = nos.map((n) => {
     const id = idEtapa(n.id);
     const ant = anteriores.get(id);
-    const tipo = tiposNovos[n.id] ?? tipoEtapa(n, ant);
+    // o tipo escolhido na paleta só vale enquanto a forma continua sendo uma atividade humana
+    const tipo = ehHumano(n.type) && tiposNovos[n.id] ? tiposNovos[n.id] : tipoEtapa(n, ant);
     const humana = tipo === "aprovacao" || tipo === "tarefa";
     const lane = raiaDoElemento(n, lanes);
     const raia = lane ? raiaPorId.get(lane.id) : undefined;

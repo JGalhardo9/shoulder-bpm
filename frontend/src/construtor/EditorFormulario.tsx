@@ -1,4 +1,4 @@
-import { Eye, GripVertical, PencilRuler, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, GripVertical, PencilRuler, Plus, Trash2, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { Foco } from "../pages/ConstrutorEditor";
@@ -266,10 +266,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
     <div className="editor-form">
       {/* ---------- estrutura ---------- */}
       <section className="cartao coluna-estrutura" aria-label="Estrutura do formulário">
-        <div>
-          <h2>Estrutura</h2>
-          <p className="legenda" style={{ margin: "2px 0 0" }}>O formulário é dividido em <strong>abas</strong> (as etapas que a pessoa percorre) e cada aba em <strong>blocos</strong> (grupos de perguntas).</p>
-        </div>
+        <h2>Estrutura</h2>
         {passos.map((passo, pi) => (
           <motion.div key={k.passos[pi]} layout="position" transition={MOLA} className={`bloco-passo${classeArrasto({ tipo: "passo", passo: pi })}`} {...recebe({ tipo: "passo", passo: pi })}>
             <div className="linha-titulo">
@@ -319,9 +316,9 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                           <span className="legenda">{ROTULO_TIPO[c.tipo]}{c.mostrarQuando ? " · condicional" : ""}</span>
                         </button>
                         <span className="acoes-item">
-                          <button type="button" aria-label="Subir" onClick={() => mover(caminho, -1)}>↑</button>
-                          <button type="button" aria-label="Descer" onClick={() => mover(caminho, 1)}>↓</button>
-                          <button type="button" aria-label={`Remover ${c.rotulo}`} onClick={() => remover(caminho)}>✕</button>
+                          <button type="button" aria-label="Subir" onClick={() => mover(caminho, -1)}><ArrowUp className="size-3.5" /></button>
+                          <button type="button" aria-label="Descer" onClick={() => mover(caminho, 1)}><ArrowDown className="size-3.5" /></button>
+                          <button type="button" aria-label={`Remover ${c.rotulo}`} onClick={() => remover(caminho)}><X className="size-3.5" /></button>
                         </span>
                       </motion.li>
                     );
@@ -350,9 +347,9 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
 
       {/* ---------- propriedades ---------- */}
       <section className="cartao coluna-propriedades" aria-label="Propriedades do campo">
-        <h2>Campo</h2>
+        <h2>Componente</h2>
         {!campoSel ? (
-          <p className="legenda">Selecione um campo na estrutura para editar.</p>
+          <p className="legenda">Selecione um componente na estrutura para editar.</p>
         ) : (
           <PropriedadesCampo campo={campoSel} processo={processo} catalogo={catalogo} aoMudar={mudarCampo} />
         )}
@@ -417,7 +414,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
   return (
     <div className="propriedades">
       <label className="campo">
-        Pergunta
+        Nome do componente
         <input value={campo.rotulo} onChange={(e) => aoMudar({ rotulo: e.target.value })} />
       </label>
       <div className="linha-dupla">
@@ -441,7 +438,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
       </div>
       {campo.tipo === "consulta" ? (
         <label className="campo">
-          Ajuda <span className="legenda">(opcional)</span>
+          <span>Ajuda <span className="legenda">(opcional)</span></span>
           <input value={campo.ajuda ?? ""} onChange={(e) => aoMudar({ ajuda: e.target.value || null })} />
         </label>
       ) : campo.tipo === "informativo" ? (
@@ -452,7 +449,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
       ) : (
         <>
           <label className="campo">
-            Ajuda <span className="legenda">(opcional)</span>
+            <span>Ajuda <span className="legenda">(opcional)</span></span>
             <input value={campo.ajuda ?? ""} onChange={(e) => aoMudar({ ajuda: e.target.value || null })} />
           </label>
           <div className="opcoes opcoes-linha">
@@ -470,7 +467,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
 
       {(campo.tipo === "escolha_unica" || campo.tipo === "escolha_multipla") && (
         <label className="campo">
-          Opções <span className="legenda">(uma por linha)</span>
+          <span>Opções <span className="legenda">(uma por linha)</span></span>
           <textarea rows={4} value={campo.opcoes.map((o) => o.rotulo).join("\n")}
             onChange={(e) => aoMudar({
               opcoes: e.target.value.split("\n").map((linha) => {
@@ -483,7 +480,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
 
       {campo.tipo === "escolha_unica" && (
         <label className="campo">
-          Já vem marcada <span className="legenda">(opcional)</span>
+          <span>Já vem marcada <span className="legenda">(opcional)</span></span>
           <select value={typeof campo.padrao === "string" ? campo.padrao : ""}
             onChange={(e) => aoMudar({ padrao: e.target.value || null })}>
             <option value="">Nenhuma</option>
@@ -494,7 +491,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
 
       {campo.tipo === "escolha_multipla" && (
         <div className="campo">
-          Já vêm marcadas <span className="legenda">(opcional)</span>
+          <span>Já vêm marcadas <span className="legenda">(opcional)</span></span>
           <div className="opcoes opcoes-linha">
             {campo.opcoes.filter((o) => o.rotulo.trim()).map((o) => {
               const marcadas = Array.isArray(campo.padrao) ? (campo.padrao as string[]) : [];

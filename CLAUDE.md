@@ -287,7 +287,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   Botões "Copiar resumo" (texto para colar num chamado) e "Ver como o usuário vê". No protótipo, a automação simulada do CML.01 falha de propósito quando a vendedora nova já é a do ticket, para demonstrar o suporte.
 - **Log de acessos (04/12/2026).** Aba em Administração (`/admin/acessos`) com cada entrada, saída e tentativa barrada (acesso removido): quando, quem, como entrou (Okta ou login de desenvolvimento) e IP. No protótipo fica na memória (`backend/app/infra/acessos.py`); no MVP vira `bpm.Evento`.
 - **Funções (03/12/2026).** Papéis que as pessoas exercem nos processos ("Gerência Comercial", "RH"), com nome e membros (`backend/app/infra/funcoes.py`).
-  - Criadas e editadas em Usuários › **Funções**; o construtor também cria uma na hora ("Criar nova função…"), que vai para o mesmo cadastro.
+  - Criadas e editadas em Usuários › **Funções**; o construtor só escolhe entre as que já existem (desde 04/12/2026).
   - No desenho, cada raia do BPMN é uma **função**: as atividades dela vão para os membros (`Responsavel.tipo = "funcao"`).
   - Função em uso num processo (publicado ou rascunho) não pode ser apagada; a verificação ao publicar acusa função apagada ou sem ninguém.
   - No MVP vira a tabela `bpm.Funcao` (+ membros).
@@ -310,10 +310,16 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Versões (03/12/2026):** lista as versões publicadas, com quem publicou e quantos pedidos cada uma tem; mostra o desenho de qualquer uma e permite **restaurar** uma antiga como rascunho (só entra no ar ao publicar).
   - **Apagar processo (03/12/2026):** botão vermelho no topo; só sem pedidos em andamento. Some do Workspace e do Construtor, mas os pedidos já feitos continuam consultáveis. Se o processo teve pedidos, o código fica reservado (os pedidos o citam); se nunca teve, o código fica livre para um processo novo.
   - **Fluxo (03/12/2026, substitui o React Flow):** modelador **BPMN 2.0** com `bpmn-js` (`construtor/ModeladorBpmn.tsx`), no estilo do modelador da plataforma antiga: paleta de formas com nome à esquerda, Pool com **raias** no centro, atalhos ao lado do elemento e propriedades à direita.
-    - **A raia é a função (na tela, "Função"):** define quem faz as atividades dentro dela. Na tela só se escolhe uma **função** cadastrada (ou cria-se uma nova) e o nome que aparece no desenho; o painel mostra os membros com o acesso de cada um (Usuário comum ou Admin). Os tipos antigos (solicitante, gerente da loja, grupo, procedure) continuam no motor, mas saíram da tela (03/12/2026).
+    - **A raia é a função (na tela, "Função"):** define quem faz as atividades dentro dela. Na tela só se escolhe uma **função** cadastrada, e o nome no desenho é o da função; o painel mostra os membros com o acesso de cada um (Usuário comum ou Admin). Os tipos antigos (solicitante, gerente da loja, grupo, procedure) continuam no motor, mas saíram da tela (03/12/2026).
     - A definição guarda o XML (`bpmn`) e as `raias`; `bpmnParaDefinicao.ts` converte o desenho em `etapas` e `transicoes`, que é o que o motor executa.
     - **Prazos (03/12/2026):** a **tarefa não tem prazo**. A **aprovação** tem prazo em dias úteis (padrão 2) ou **sem limite**, e aí fica com o responsável até ele decidir. As bolinhas de começo e fim se chamam "Início" e "Fim".
     - Formas: Início, Fim, Tarefa e Aprovação (userTask), Automação (serviceTask, com procedure de ação) e Decisão (gateway exclusivo, com as saídas rotuladas "Sim" e "Não").
+    - **Ajustes de 04/12/2026:**
+      - A **Pool saiu da paleta**: ela fica só por baixo, segurando as raias, e não pode ser apagada.
+      - O **nome da raia não se digita**: a função é escolhida no painel de propriedades, entre as já cadastradas, e a raia fica com o nome dela. Não se cria função pelo construtor; elas são criadas em Usuários › Funções.
+      - A ferramentinha (trocar o tipo) só oferece **Task, Service task, Send task e Receive task**, e só aparece nas atividades. Send e receive task são atividades humanas, feitas pela função da raia.
+      - A lixeira da seta aparece **no meio da seta**.
+      - No desenho, a **rodinha do mouse só dá zoom** (não rola o desenho nem a página); para mover, arraste o fundo. O menu da ferramentinha fecha quando a página rola.
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".
   - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.
   - **Componentes são do processo (03/12/2026):** diferente do sistema antigo, não há biblioteca de componentes reaproveitáveis. Quem cria o processo cria cada componente do zero, na aba Formulário, e o configura no painel "Campo".
@@ -346,7 +352,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
     - transição entre telas;
     - barra de navegação embaixo no celular.
   - **Efeitos ao passar o mouse** em cartões, linhas, botões e campos. Pedido do Juliano: usar bastante.
-  - **Migração aos poucos:** as telas passam do CSS antigo (`styles.css` + `hover.css`) para os componentes novos uma por vez. **Usuários** é a primeira migrada; as outras seguem.
+  - **Migração aos poucos:** as telas passam do CSS antigo (`styles.css` + `hover.css`) para os componentes novos uma por vez. **Usuários** foi a primeira; desde 04/12/2026 o Workspace, o Login e o Construtor também estão no visual novo. No editor de formulário, as peças antigas (`campo`, `opcao`, `grupo-campos`…) ganharam a aparência nova por CSS, restrito a `.construtor` no fim do `styles.css`.
 - **Visual neutro do grupo (03/12/2026, substitui a identidade da Shoulder de 01/12).** O sistema é usado por Shoulder, Haight e Oriba, então **não segue o visual de nenhuma marca**:
   - Nome: **"BPM2"** (03/12/2026, antes "Processos"), com um ícone neutro (`components/Marca.tsx`, `public/icone.svg`).
   - Estilo **claro e minimalista** (referência: Linear, Notion): fundo branco e cinza (zinc), **acento índigo** `#4f46e5`, fonte **Inter**, cantos arredondados por igual (`rounded-lg` e `rounded-xl`).

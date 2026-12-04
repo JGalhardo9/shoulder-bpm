@@ -1,7 +1,8 @@
 /*
  * Modelador de processos em BPMN 2.0 (bpmn-js), no estilo do modelador da plataforma antiga:
- * paleta de formas com nomes à esquerda, Pool com raias no centro (os atalhos aparecem ao lado
+ * paleta de formas com nomes à esquerda, raias (funções) no centro (os atalhos aparecem ao lado
  * do elemento) e propriedades à direita. O desenho vira as etapas e setas que o motor executa.
+ * A Pool existe só por baixo, para segurar as raias: não aparece na paleta e não pode ser apagada.
  */
 import BpmnModeler from "bpmn-js/lib/Modeler";
 import type { Foco } from "../pages/ConstrutorEditor";
@@ -17,14 +18,12 @@ import {
   Diamond,
   Hand,
   Maximize2,
-  Rows3,
   SquareUser,
   Undo2,
   Redo2,
   ZoomIn,
   ZoomOut,
   Pencil,
-  Plus,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -41,14 +40,11 @@ import { ligarParametros, todosCampos } from "./util";
 
 // ---------------- paleta ----------------
 
-type ItemPaleta = { id: string; rotulo: string; icone: LucideIcon; tipo?: string; etapa?: TipoEtapa; acao?: "pool" | "raia" | "seta" | "mao" };
+type ItemPaleta = { id: string; rotulo: string; icone: LucideIcon; tipo?: string; etapa?: TipoEtapa; acao?: "raia" | "seta" | "mao" };
 const GRUPOS: { titulo: string; itens: ItemPaleta[] }[] = [
   {
     titulo: "Quem faz",
-    itens: [
-      { id: "pool", rotulo: "Pool (processo)", icone: Rows3, acao: "pool" },
-      { id: "raia", rotulo: "Função", icone: Users, acao: "raia" },
-    ],
+    itens: [{ id: "raia", rotulo: "Função", icone: Users, acao: "raia" }],
   },
   {
     titulo: "Eventos",
@@ -89,7 +85,22 @@ const OPERADORES = [
 
 /** Os acessos que as pessoas têm hoje, mostrados ao lado de cada membro da função. */
 const ACESSO: Record<string, string> = { usuario: "Usuário comum", gerente: "Usuário comum", admin: "Admin" };
-const NOVA_FUNCAO = "__nova__";
+/** Na ferramentinha (trocar o tipo) só aparecem estes. */
+const TROCAS_PERMITIDAS = new Set(["replace-with-task", "replace-with-service-task", "replace-with-send-task", "replace-with-receive-task"]);
+
+/** Ponto no meio do caminho da seta (metade do comprimento, seguindo as dobras). */
+function meioDaSeta(pontos: { x: number; y: number }[]) {
+  const trechos = pontos.slice(1).map((b, i) => Math.hypot(b.x - pontos[i].x, b.y - pontos[i].y));
+  let falta = trechos.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < trechos.length; i++) {
+    if (falta <= trechos[i] && trechos[i] > 0) {
+      const t = falta / trechos[i];
+      return { x: pontos[i].x + (pontos[i + 1].x - pontos[i].x) * t, y: pontos[i].y + (pontos[i + 1].y - pontos[i].y) * t };
+    }
+    falta -= trechos[i];
+  }
+  return pontos[pontos.length - 1];
+}
 
 interface Props {
   processo: Processo;
@@ -131,7 +142,8 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
 
   // ---------- cria o modelador uma vez por processo ----------
   useEffect(() => {
-    const m = new BpmnModeler({ container: quadro.current! });
+    // a rodinha do mouse só dá zoom (não rola o desenho nem a página)
+    const m = new BpmnModeler({ container: quadro.current!, zoomScroll: { enabled: false } });
     modeler.current = m;
     let vivo = true;
     let espera: number | undefined;
@@ -140,6 +152,57 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
       if (!vivo) return;
       servico("canvas").zoom("fit-viewport", "auto");
     }).catch(() => undefined);
+
+    // ---- ajustes do bpmn-js para o nosso construtor ----
+    const contextPad = servico("contextPad");
+    // ferramentinha só em atividades; a Pool não tem lixeira
+    contextPad.registerProvider(500, {
+      getContextPadEntries: (el: Elemento) => (entradas: Record<string, unknown>) => {
+        if (!el.businessObject?.$instanceOf?.("bpmn:Task")) delete entradas.replace;
+        if (el.type === "bpmn:Participant") delete entradas.delete;
+        return entradas;
+      },
+    });
+    // trocar o tipo: só task, service task, send task e receive task
+    servico("popupMenu").registerProvider("bpmn-replace", 500, {
+      getPopupMenuEntries: () => (entradas: Record<string, unknown>) =>
+        Object.fromEntries(Object.entries(entradas).filter(([k]) => TROCAS_PERMITIDAS.has(k))),
+      getPopupMenuHeaderEntries: () => () => ({}),
+    });
+    // atalhos da seta (lixeira) no meio dela, e não no fim
+    const posicaoOriginal = contextPad._getPosition.bind(contextPad);
+    contextPad._getPosition = (alvo: Elemento) => {
+      if (Array.isArray(alvo) || !alvo.waypoints) return posicaoOriginal(alvo);
+      const vb = servico("canvas").viewbox();
+      const meio = meioDaSeta(alvo.waypoints);
+      return { left: (meio.x - vb.x) * vb.scale + 10, top: (meio.y - vb.y) * vb.scale - 12 };
+    };
+    // o nome da raia é o da função: não se digita (nem o da Pool)
+    const edicao = servico("directEditing");
+    const ativarEdicao = edicao.activate.bind(edicao);
+    edicao.activate = (el: Elemento) => (el.type === "bpmn:Lane" || el.type === "bpmn:Participant" ? false : ativarEdicao(el));
+    // a Pool não pode ser apagada (nem pelo teclado)
+    m.on("commandStack.elements.delete.preExecute", 2000, (e: { context: { elements: Elemento[] } }) => {
+      e.context.elements = e.context.elements.filter((x) => x.type !== "bpmn:Participant");
+    });
+
+    const rodinha = (e: WheelEvent) => {
+      if ((e.target as HTMLElement).closest(".djs-scrollable")) return; // menus do bpmn-js rolam normalmente
+      e.preventDefault();
+      const caixa = areaQuadro.getBoundingClientRect();
+      const fator = -(e.deltaMode === 0 ? 0.02 : 0.32);
+      const delta = Math.hypot(e.deltaX, e.deltaY) * Math.sign(e.deltaY) * fator;
+      servico("zoomScroll").zoom(delta, { x: e.clientX - caixa.left, y: e.clientY - caixa.top });
+    };
+    const areaQuadro = quadro.current!;
+    areaQuadro.addEventListener("wheel", rodinha, { passive: false });
+    // o menu da ferramentinha fica fixo na tela: fecha quando a página rola, para não ficar solto
+    const fecharMenu = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.closest?.(".djs-popup")) return;
+      const menu = servico("popupMenu");
+      if (menu.isOpen()) menu.close();
+    };
+    window.addEventListener("scroll", fecharMenu, true);
 
     m.on("commandStack.changed", () => {
       window.clearTimeout(espera);
@@ -156,6 +219,8 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
     return () => {
       vivo = false;
       window.clearTimeout(espera);
+      window.removeEventListener("scroll", fecharMenu, true);
+      areaQuadro.removeEventListener("wheel", rodinha);
       m.destroy();
       modeler.current = null;
     };
@@ -204,13 +269,10 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
     if (item.acao === "mao") return servico("handTool").activateHand(ev);
     if (item.acao === "raia") {
       const pool = servico<{ getAll: () => Elemento[] }>("elementRegistry").getAll().find((e) => e.type === "bpmn:Participant");
-      if (pool) servico("modeling").addLane(pool, "bottom");
+      if (pool) servico("selection").select(servico("modeling").addLane(pool, "bottom"));
       return;
     }
-    const fabrica = servico("elementFactory");
-    const forma = item.acao === "pool"
-      ? fabrica.createParticipantShape()
-      : fabrica.createShape({ type: item.tipo });
+    const forma = servico("elementFactory").createShape({ type: item.tipo });
     if (item.etapa) {
       tiposNovos.current[forma.id] = item.etapa;
       forma.businessObject.name = item.rotulo;
@@ -252,8 +314,8 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
               <button
                 key={item.id}
                 type="button"
-                onMouseDown={(e) => !item.acao || item.acao === "pool" ? usarItem(item, e) : undefined}
-                onClick={(e) => item.acao && item.acao !== "pool" ? usarItem(item, e) : undefined}
+                onMouseDown={(e) => !item.acao ? usarItem(item, e) : undefined}
+                onClick={(e) => item.acao ? usarItem(item, e) : undefined}
                 className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-foreground/80 transition-all hover:bg-card hover:text-foreground hover:shadow-sm active:scale-[0.98]"
               >
                 <span className="flex size-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors group-hover:border-primary/40 group-hover:text-primary">
@@ -372,8 +434,9 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
   );
 
   const tipoTexto: Record<string, string> = {
-    "bpmn:Participant": "Pool", "bpmn:Lane": "Função", "bpmn:StartEvent": "Início", "bpmn:EndEvent": "Fim",
+    "bpmn:Participant": "Processo", "bpmn:Lane": "Função", "bpmn:StartEvent": "Início", "bpmn:EndEvent": "Fim",
     "bpmn:UserTask": "Atividade humana", "bpmn:Task": "Atividade humana", "bpmn:ServiceTask": "Automação",
+    "bpmn:SendTask": "Atividade humana (envio)", "bpmn:ReceiveTask": "Atividade humana (recebimento)",
     "bpmn:ExclusiveGateway": "Decisão", "bpmn:SequenceFlow": "Seta",
   };
 
@@ -396,7 +459,6 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
     const nomePessoa = (login: string) => usuarios.find((u) => u.login === login)?.nome ?? login;
     const acesso = (login: string) => ACESSO[usuarios.find((u) => u.login === login)?.perfil ?? ""] ?? "";
     const escolher = (v: string) => {
-      if (v === NOVA_FUNCAO) return aoAbrirFuncao(null, elemento.id);
       const f = funcoes.find((x) => `f:${x.id}` === v);
       if (f) aoEscolherFuncao(elemento.id, f);
     };
@@ -408,9 +470,6 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
             <SelectTrigger><SelectValue placeholder="Escolha a função…" /></SelectTrigger>
             <SelectContent>
               {funcoes.map((f) => <SelectItem key={f.id} value={`f:${f.id}`}>{f.nome}</SelectItem>)}
-              <SelectItem value={NOVA_FUNCAO} className="text-primary">
-                <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" /> Criar nova função…</span>
-              </SelectItem>
             </SelectContent>
           </Select>
         </Campo_>
@@ -437,7 +496,6 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
             )) : <p className="text-xs text-destructive">Ninguém nesta função ainda.</p>}
           </div>
         )}
-        {campoNome("Nome que aparece no desenho")}
       </div>
     );
   }
@@ -567,9 +625,12 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
     );
   }
 
-  // ---- seta, pool, início, fim ----
+  // ---- a Pool só segura as raias: nada para editar ----
+  if (elemento.type === "bpmn:Participant") return cabecalho;
+
+  // ---- seta, início, fim ----
   const rotulos: Record<string, string> = {
-    "bpmn:Participant": "Nome do processo", "bpmn:SequenceFlow": "Rótulo da seta",
+    "bpmn:SequenceFlow": "Rótulo da seta",
     "bpmn:StartEvent": "Nome do início", "bpmn:EndEvent": "Nome do fim",
   };
   return (

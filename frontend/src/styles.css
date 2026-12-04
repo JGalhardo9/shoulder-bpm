@@ -425,8 +425,9 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .editor-form { display: grid; grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); gap: 16px; align-items: start; }
 .editor-form .cartao { padding: 18px; }
 .editor-form h2 { font-size: 18px; }
-/* uma rolagem só (a da página); o painel do campo acompanha e só rola sozinho se passar da tela */
-.coluna-propriedades { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+/* uma rolagem só (a da página); o painel do componente acompanha e só rola sozinho se passar da tela;
+   quando ele chega ao fim (ou não tem o que rolar), a rodinha passa para a página */
+.coluna-propriedades { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
 .coluna-estrutura { display: flex; flex-direction: column; gap: 16px; }
 /* cada aba é um cartão cinza; cada bloco, um cartão branco dentro dela */
 .bloco-passo {
@@ -596,3 +597,105 @@ select.sem-ligacao { border-color: var(--perigo) !important; }
 .busca-lista li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
 .busca-lista li.ativa { background: rgba(79, 70, 229, .07); }
 .busca-lista li.busca-vazia { cursor: default; color: #71717a; }
+
+/* ---------- Construtor no visual novo (04/12/2026) ----------
+ * Só aparência: as peças antigas do editor de formulário (campo, opcao, grupo-campos…)
+ * ficam com a cara dos componentes novos dentro do Construtor.
+ */
+.construtor .cartao {
+  border-color: #e4e4e7; border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+}
+.construtor .cartao h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.construtor .campo { font-size: 13px; font-weight: 500; color: #3f3f46; }
+.construtor .campo input:not([type=checkbox]):not([type=radio]),
+.construtor .campo select,
+.construtor .campo textarea,
+.construtor .propriedades input:not([type=checkbox]):not([type=radio]),
+.construtor .propriedades select,
+.construtor .propriedades textarea,
+.construtor .bloco-passo input,
+.construtor .bloco-secao input,
+.construtor .adicionar-campo select,
+.construtor .linha-parametro select,
+.construtor .linha-condicao select,
+.construtor .linha-condicao input,
+.construtor .linha-coluna input,
+.construtor .linha-coluna select {
+  height: 38px; border: 1px solid #e4e4e7; border-radius: 8px; padding: 0 10px;
+  font: inherit; font-size: 14px; font-weight: 400; color: #18181b; background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.construtor .campo textarea, .construtor .propriedades textarea { height: auto; padding: 8px 10px; }
+.construtor .campo input:hover:not(:focus):not([readonly]),
+.construtor .campo select:hover:not(:focus),
+.construtor .campo textarea:hover:not(:focus),
+.construtor .bloco-passo input:hover:not(:focus),
+.construtor .bloco-secao input:hover:not(:focus),
+.construtor .adicionar-campo select:hover { border-color: #d4d4d8; }
+.construtor .campo input:focus, .construtor .campo select:focus, .construtor .campo textarea:focus,
+.construtor .propriedades input:focus, .construtor .propriedades select:focus, .construtor .propriedades textarea:focus,
+.construtor .bloco-passo input:focus, .construtor .bloco-secao input:focus,
+.construtor .linha-parametro select:focus, .construtor .linha-condicao select:focus, .construtor .linha-condicao input:focus,
+.construtor .linha-coluna input:focus, .construtor .linha-coluna select:focus {
+  outline: none; border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, .15);
+}
+.construtor .campo input[readonly] { background: #fafafa; color: #71717a; }
+.construtor .bloco-secao input.titulo-bloco-input { height: 32px; font-size: 13px; }
+.construtor .bloco-passo input.titulo-aba-input { font-weight: 600; }
+
+/* "+ Adicionar componente": parece um botão tracejado */
+.construtor .adicionar-campo select {
+  border-style: dashed; color: #71717a; font-size: 13px; font-weight: 500; cursor: pointer; box-shadow: none;
+}
+.construtor .adicionar-campo select:hover { border-color: rgba(79, 70, 229, .5); background: rgba(79, 70, 229, .04); color: #4f46e5; }
+
+/* lista de componentes de cada bloco */
+.construtor .lista-campos-editor li {
+  border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; overflow: hidden;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.construtor .lista-campos-editor li:hover:not(.ativo) { border-color: #d4d4d8; background: #fafafa; box-shadow: 0 1px 3px rgba(0, 0, 0, .05); }
+.construtor .lista-campos-editor li.ativo { border-color: #4f46e5; background: rgba(79, 70, 229, .05); box-shadow: 0 0 0 3px rgba(79, 70, 229, .1); }
+.construtor .lista-campos-editor li.com-problema { border-left: 3px solid #dc2626; }
+.construtor .item-campo { padding: 8px 10px; font-size: 13px; font-weight: 500; color: #18181b; }
+.construtor .item-campo .legenda { font-weight: 400; font-size: 12px; }
+.construtor .acoes-item { align-items: center; gap: 2px; padding-right: 4px; opacity: .55; transition: opacity .15s ease; }
+.construtor .lista-campos-editor li:hover .acoes-item, .construtor .lista-campos-editor li.ativo .acoes-item { opacity: 1; }
+.construtor .acoes-item button {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border-radius: 6px; color: #71717a; transition: background-color .15s ease, color .15s ease;
+}
+.construtor .acoes-item button:hover { background: #f4f4f5; color: #18181b; }
+.construtor .acoes-item button:last-child:hover { background: rgba(220, 38, 38, .1); color: #dc2626; }
+
+/* grupos do painel "Campo" */
+.construtor .grupo-campos { border: 1px solid #e4e4e7; border-radius: 10px; padding: 12px 14px 14px; background: #fafafa; }
+.construtor .grupo-campos legend { font-size: 12px; font-weight: 600; color: #3f3f46; padding: 0 6px; }
+.construtor .opcao { font-size: 14px; font-weight: 400; border-radius: 6px; transition: color .15s ease; }
+.construtor .opcao:hover { color: #4f46e5; }
+.construtor .opcao input { accent-color: #4f46e5; }
+.construtor .botao-link {
+  color: #4f46e5; font-weight: 500; text-decoration: none; border-radius: 6px; padding: 2px 4px; margin: -2px -4px;
+  transition: background-color .15s ease, color .15s ease;
+}
+.construtor .botao-link:hover:not(:disabled) { background: rgba(79, 70, 229, .08); color: #4338ca; }
+.construtor .botao-link:disabled { color: #a1a1aa; cursor: default; }
+.construtor .linha-parametro code { border-radius: 6px; background: #f4f4f5; font-size: 12px; }
+
+/* abas da pré-visualização */
+.construtor .abas-previa { gap: 4px; border-bottom-color: #e4e4e7; }
+.construtor .abas-previa button {
+  border-bottom-width: 2px; border-radius: 8px 8px 0 0; color: #71717a; font-weight: 500;
+  transition: color .15s ease, background-color .15s ease, border-color .2s ease;
+}
+.construtor .abas-previa button:hover:not(.ativa) { background: #f4f4f5; color: #18181b; }
+.construtor .abas-previa button.ativa { border-bottom-color: #4f46e5; color: #18181b; font-weight: 600; }
+/* selects do Construtor com a seta do sistema (sem a seta nativa do navegador) */
+.construtor .editor-form select {
+  appearance: none; -webkit-appearance: none; padding-right: 32px !important; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 14px;
+}
+.construtor .editor-form input[type=checkbox], .construtor .editor-form input[type=radio] { accent-color: #4f46e5; width: 16px; height: 16px; cursor: pointer; }
