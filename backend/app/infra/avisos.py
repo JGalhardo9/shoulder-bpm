@@ -1,0 +1,46 @@
+"""Avisos dentro do sistema (o sino no topo): tarefa nova, pedido cancelado.
+
+É a implementação "dentro do sistema" do Notificador; o e-mail entra no MVP.
+No protótipo fica na memória da API; no MVP vira uma tabela do schema `bpm`.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from itertools import count
+
+
+def agora() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass
+class Aviso:
+    id: int
+    login: str
+    tipo: str  # "tarefa" (chegou uma tarefa nova) ou "cancelado" (um pedido seu foi cancelado)
+    titulo: str
+    texto: str
+    protocolo: str
+    em: datetime = field(default_factory=agora)
+    lido: bool = False
+
+
+class AvisosMemoria:
+    def __init__(self) -> None:
+        self._avisos: list[Aviso] = []
+        self._ids = count(1)
+
+    def registrar(self, login: str, tipo: str, titulo: str, texto: str, protocolo: str) -> None:
+        self._avisos.append(Aviso(next(self._ids), login, tipo, titulo, texto, protocolo))
+
+    def de(self, login: str, limite: int = 30) -> list[Aviso]:
+        """Os mais recentes primeiro."""
+        return [a for a in reversed(self._avisos) if a.login == login][:limite]
+
+    def nao_lidos(self, login: str) -> int:
+        return sum(1 for a in self._avisos if a.login == login and not a.lido)
+
+    def marcar_lidos(self, login: str) -> None:
+        for a in self._avisos:
+            if a.login == login:
+                a.lido = True

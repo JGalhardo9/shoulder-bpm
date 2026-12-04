@@ -8,6 +8,7 @@ No protótipo as automações rodam na hora (sem fila/worker). No MVP vão para 
 com retentativa, como descrito no CLAUDE.md.
 """
 
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -34,6 +35,7 @@ class Status:
     CONCLUIDA = "concluida"
     REPROVADA = "reprovada"
     ERRO_AUTOMACAO = "erro_automacao"
+    CANCELADA = "cancelada"
 
 
 @dataclass
@@ -56,12 +58,27 @@ class Tarefa:
     responsavel_descricao: str
     criada_em: datetime
     prazo: date | None
-    status: str = "aberta"  # aberta, concluida
+    status: str = "aberta"  # aberta, concluida, cancelada (o pedido foi cancelado)
     decisao: str | None = None  # aprovado, reprovado, concluido
     observacao: str | None = None
     concluida_por: str | None = None
     concluida_em: datetime | None = None
     versao: int = 1  # sobe a cada mudança (equivale ao rowversion do MVP)
+
+
+@dataclass
+class Execucao:
+    """Uma chamada de procedure de automação (no MVP, a tabela ExecucaoAutomacao)."""
+
+    em: datetime
+    etapa_id: str
+    etapa_titulo: str
+    procedure: str
+    parametros: dict[str, Any]
+    sucesso: bool
+    linhas: list[dict[str, Any]] = field(default_factory=list)
+    erro: str | None = None
+    duracao_ms: int = 0
 
 
 @dataclass
@@ -77,6 +94,7 @@ class Instancia:
     concluida_em: datetime | None = None
     eventos: list[Evento] = field(default_factory=list)
     tarefas: list[Tarefa] = field(default_factory=list)
+    execucoes: list[Execucao] = field(default_factory=list)
 
     def tarefa_aberta(self) -> Tarefa | None:
         return next((t for t in self.tarefas if t.status == "aberta"), None)
@@ -120,7 +138,10 @@ class Motor:
         membros_da_funcao: Callable[[str], tuple[str, ...]] = lambda _f: (),
         gerentes_da_loja: Callable[[str], tuple[str, ...]] = lambda _l: (),
         ao_mudar: Callable[[Processo, "Instancia"], None] = lambda _p, _i: None,
+        ao_criar_tarefa: Callable[["Tarefa", "Instancia"], None] = lambda _t, _i: None,
     ) -> None:
+        # avisa os responsáveis (no protótipo, o aviso dentro do sistema; no MVP, também e-mail)
+        self._ao_criar_tarefa = ao_criar_tarefa
         # chamado depois de cada mudança do pedido (ex.: exportar os dados da transação)
         self._ao_mudar = ao_mudar
         self._membros = membros_do_grupo
@@ -189,6 +210,24 @@ class Motor:
         self._avancar(processo, inst, processo.proxima(etapa.id))
         self._ao_mudar(processo, inst)
 
+    def cancelar(self, processo: Processo, inst: Instancia, usuario: str, motivo: str) -> None:
+        """Encerra o pedido sem concluir; as tarefas abertas saem da lista de quem as tinha."""
+        if inst.status not in (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO):
+            raise DecisaoInvalida("Este pedido já foi encerrado e não pode ser cancelado.")
+        motivo = motivo.strip()
+        if not motivo:
+            raise DecisaoInvalida("Para cancelar, escreva o motivo.")
+        agora = self._agora()
+        for t in inst.tarefas:
+            if t.status == "aberta":
+                t.status = "cancelada"
+                t.versao += 1
+        inst.status = Status.CANCELADA
+        inst.etapa_atual = None
+        inst.concluida_em = agora
+        inst.eventos.append(Evento(agora, "cancelado", "Solicitação cancelada", motivo, usuario))
+        self._ao_mudar(processo, inst)
+
     # ----- avanço -----
 
     def _avancar(self, processo: Processo, inst: Instancia, etapa_id: str | None) -> None:
@@ -255,14 +294,34 @@ class Motor:
         inst.eventos.append(
             Evento(agora, "tarefa", f"Aguardando {etapa.titulo.lower()}", etapa_id=etapa.id)
         )
+        self._ao_criar_tarefa(tarefa, inst)
 
     def _automacao(self, etapa: Etapa, inst: Instancia) -> bool:
         assert etapa.procedure
         params = {p: self._valor(c, inst) for p, c in etapa.parametros.items()}
         params["@chave_execucao"] = f"{inst.protocolo}:{etapa.id}:{inst.versao_processo}"
+        inicio = time.perf_counter()
+
+        def registrar(sucesso: bool, linhas: list[dict[str, Any]], erro: str | None) -> None:
+            assert etapa.procedure
+            inst.execucoes.append(
+                Execucao(
+                    em=self._agora(),
+                    etapa_id=etapa.id,
+                    etapa_titulo=etapa.titulo,
+                    procedure=etapa.procedure,
+                    parametros=dict(params),
+                    sucesso=sucesso,
+                    linhas=linhas,
+                    erro=erro,
+                    duracao_ms=round((time.perf_counter() - inicio) * 1000),
+                )
+            )
+
         try:
             linhas = self._executor.executar(etapa.procedure, params)
         except Exception as erro:  # qualquer falha da procedure vai para a fila de atenção
+            registrar(False, [], str(erro))
             inst.status = Status.ERRO_AUTOMACAO
             inst.eventos.append(
                 Evento(
@@ -274,6 +333,7 @@ class Motor:
                 )
             )
             return False
+        registrar(True, [dict(linha) for linha in linhas], None)
         resultado = str(linhas[0].get("resultado")) if linhas and "resultado" in linhas[0] else None
         inst.eventos.append(
             Evento(self._agora(), "automacao", etapa.titulo, resultado, etapa_id=etapa.id)

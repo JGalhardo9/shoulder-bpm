@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
+from app.api import deps
 from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo
@@ -22,7 +23,7 @@ from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.lojas import RepositorioLojasMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuarios
-from app.motor.motor import Instancia, Motor
+from app.motor.motor import Instancia, Motor, Tarefa
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 
@@ -78,6 +79,18 @@ def criar_motor(
             if u.ativo and (loja in u.lojas or (marca and marca in u.marcas))
         )
 
+    def avisar_tarefa(t: Tarefa, inst: Instancia) -> None:
+        p = repo.obter_versao(inst.processo, inst.versao_processo)
+        nome = p.nome if p else inst.processo
+        for login in t.responsaveis:
+            deps.get_avisos().registrar(
+                login,
+                "tarefa",
+                f"Nova tarefa: {t.titulo}",
+                f"{nome} · #{inst.protocolo}",
+                inst.protocolo,
+            )
+
     return Motor(
         executor=catalogo,
         relogio=agora_local,
@@ -85,6 +98,7 @@ def criar_motor(
         gerentes_da_loja=gerentes_da_loja,
         membros_da_funcao=funcoes.membros if funcoes else lambda _f: (),
         ao_mudar=exportar_pedido,
+        ao_criar_tarefa=avisar_tarefa,
     )
 
 

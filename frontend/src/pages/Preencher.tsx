@@ -1,9 +1,16 @@
-import { ArrowLeft } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  ArrowLeft, ArrowRight, Check, CircleAlert, CloudCheck, Cog, History, Pencil, Send, ThumbsUp, UserRound,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ErrosDeCampo, type Campo, type Processo } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
 import { errosDoPasso, visivel, vazio, type Respostas } from "../formulario/condicoes";
+import { Card, Skeleton } from "@/components/ui/basicos";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { SeloSigla } from "./visual";
 
 const chaveRascunho = (codigo: string) => `bpm.rascunho.${codigo}`;
 
@@ -88,8 +95,9 @@ export default function Preencher() {
     [passos, passo, naRevisao],
   );
 
-  if (erroGeral && !processo) return <p className="aviso-erro">{erroGeral}</p>;
-  if (!processo) return null;
+  if (erroGeral && !processo)
+    return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{erroGeral}</p>;
+  if (!processo) return <div className="flex flex-col gap-4"><Skeleton className="h-44 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></div>;
 
   const mudar = (id: string, valor: unknown, extras?: Record<string, unknown>) => {
     setAlterado(true);
@@ -148,102 +156,150 @@ export default function Preencher() {
   const etapasHumanas = processo.etapas.filter((e) => e.tipo !== "inicio" && e.tipo !== "fim");
 
   return (
-    <>
-      <section className="cartao cabecalho-form">
-        <Link to="/processos" className="voltar"><ArrowLeft aria-hidden="true" /> Processos</Link>
-        <span className="codigo-processo">{processo.codigo} · {processo.area}</span>
-        <h1>{processo.nome}</h1>
-        <ol className="progresso" aria-label="Passos do formulário">
-          {[...passos.map((p, i) => p.titulo || `Passo ${i + 1}`), "Resumo"].map((titulo, i) => (
-            <li key={i} className={i === passo ? "atual" : i < passo ? "feito" : ""}
-              aria-current={i === passo ? "step" : undefined}>
-              <span className="numero">{i + 1}</span>
-              <span className="titulo">{titulo}</span>
-            </li>
-          ))}
+    <div className="flex flex-col gap-6 pb-4">
+      {/* ---------- cabeçalho com os passos ---------- */}
+      <Card className="gap-5">
+        <Link to="/processos" className="voltar self-start"><ArrowLeft aria-hidden="true" /> Processos</Link>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <SeloSigla>{processo.codigo}</SeloSigla>
+            {processo.area}
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight">{processo.nome}</h1>
+        </div>
+        <ol className="flex flex-wrap gap-2" aria-label="Passos do formulário">
+          {[...passos.map((p, i) => p.titulo || `Aba ${i + 1}`), "Resumo"].map((titulo, i) => {
+            const feito = i < passo;
+            const atual = i === passo;
+            return (
+              <li key={i} aria-current={atual ? "step" : undefined} className="min-w-36 flex-1">
+                <button type="button" disabled={!feito} onClick={() => setPasso(i)}
+                  className={cn("flex w-full flex-col gap-2 text-left", feito && "cursor-pointer")}>
+                  <span className={cn("h-1.5 w-full rounded-full transition-colors",
+                    atual ? "bg-primary" : feito ? "bg-primary/40" : "bg-muted")} />
+                  <span className={cn("flex items-center gap-2 text-sm",
+                    atual ? "font-semibold text-foreground" : "text-muted-foreground", feito && "hover:text-foreground")}>
+                    <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                      atual ? "bg-primary text-white" : feito ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>
+                      {feito ? <Check className="size-3" strokeWidth={3} /> : i + 1}
+                    </span>
+                    <span className="truncate">{titulo}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ol>
         {rascunho && passo === 0 && (
-          <p className="legenda" style={{ margin: 0 }}>
-            Recuperamos o rascunho que você começou.{" "}
-            <button type="button" className="botao-link" onClick={descartar}>Começar do zero</button>
+          <p className="flex flex-wrap items-center gap-2 rounded-lg bg-primary/5 px-3 py-2 text-sm text-muted-foreground">
+            <History className="size-4 text-primary" /> Recuperamos o rascunho que você começou.
+            <button type="button" className="font-medium text-primary hover:underline" onClick={descartar}>Começar do zero</button>
           </p>
         )}
-      </section>
+      </Card>
 
-      {erroGeral && <p role="alert" className="aviso aviso-erro-caixa">{erroGeral}</p>}
-
-      {!naRevisao &&
-        passos[passo].secoes.map((secao, i) => {
-          const campos = secao.campos.filter((c) => visivel(c, respostas));
-          if (campos.length === 0) return null;
-          return (
-            <section key={i} className="cartao">
-              {secao.titulo && <h2 className="titulo-secao">{secao.titulo}</h2>}
-              <div className="grade-form">
-                {campos.map((c) => (
-                  <CampoFormulario key={c.id} codigo={codigo} campo={c} respostas={respostas}
-                    erro={erros[c.id]} aoMudar={mudar} aoRotulo={guardarRotulo} />
-                ))}
-              </div>
-            </section>
-          );
-        })}
-
-      {naRevisao && (
-        <>
-          {passos.map((p, i) => (
-            <section key={i} className="cartao">
-              <div className="cabecalho-cartao">
-                <h2>{p.titulo || `Passo ${i + 1}`}</h2>
-                <button type="button" className="botao-link" onClick={() => setPasso(i)}>Alterar</button>
-              </div>
-              <dl className="revisao">
-                {p.secoes.flatMap((s) => s.campos)
-                  .filter((c) => c.tipo !== "informativo" && c.tipo !== "consulta" && visivel(c, respostas))
-                  .map((c) => (
-                    <div key={c.id}>
-                      <dt>{c.rotulo}</dt>
-                      <dd>{textoResposta(c, respostas[c.id], rotulosLista)}</dd>
-                    </div>
-                  ))}
-              </dl>
-            </section>
-          ))}
-          <section className="cartao">
-            <h2>Depois de enviar</h2>
-            <ol className="etapas-previstas">
-              {etapasHumanas.map((e) => (
-                <li key={e.id}>
-                  <strong>{e.titulo}</strong>
-                  <span className="legenda">
-                    {e.tipo === "automacao"
-                      ? "Automática, feita pelo sistema"
-                      : `${e.responsavel?.descricao ?? "Responsável"}${
-                          e.prazoDiasUteis !== null ? ` · prazo de ${e.prazoDiasUteis} dia${e.prazoDiasUteis === 1 ? "" : "s"} útil${e.prazoDiasUteis === 1 ? "" : "s"}` : ""
-                        }`}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </section>
-        </>
+      {erroGeral && (
+        <p role="alert" className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <CircleAlert className="size-4 shrink-0" /> {erroGeral}
+        </p>
       )}
 
-      <div className="barra-acoes">
+      {/* ---------- blocos da aba ---------- */}
+      <AnimatePresence mode="wait">
+        <motion.div key={passo} className="flex flex-col gap-6"
+          initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
+          {!naRevisao &&
+            passos[passo].secoes.map((secao, i) => {
+              const campos = secao.campos.filter((c) => visivel(c, respostas));
+              if (campos.length === 0) return null;
+              return (
+                <Card key={i}>
+                  {secao.titulo && <h2 className="border-b border-border/70 pb-3 text-lg font-semibold">{secao.titulo}</h2>}
+                  <div className="grade-form">
+                    {campos.map((c) => (
+                      <CampoFormulario key={c.id} codigo={codigo} campo={c} respostas={respostas}
+                        erro={erros[c.id]} aoMudar={mudar} aoRotulo={guardarRotulo} />
+                    ))}
+                  </div>
+                </Card>
+              );
+            })}
+
+          {naRevisao && (
+            <>
+              {passos.map((p, i) => (
+                <Card key={i}>
+                  <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-3">
+                    <h2 className="text-lg font-semibold">{p.titulo || `Aba ${i + 1}`}</h2>
+                    <Button variant="ghost" size="sm" onClick={() => setPasso(i)}><Pencil /> Alterar</Button>
+                  </div>
+                  <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {p.secoes.flatMap((s) => s.campos)
+                      .filter((c) => c.tipo !== "informativo" && c.tipo !== "consulta" && visivel(c, respostas))
+                      .map((c) => (
+                        <div key={c.id} className="flex min-w-0 flex-col gap-0.5">
+                          <dt className="text-xs text-muted-foreground">{c.rotulo}</dt>
+                          <dd className="text-sm font-medium break-words">{textoResposta(c, respostas[c.id], rotulosLista)}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                </Card>
+              ))}
+              <Card>
+                <h2 className="text-lg font-semibold">Depois de enviar</h2>
+                <ol className="flex flex-col">
+                  {etapasHumanas.map((e, i) => {
+                    const auto = e.tipo === "automacao";
+                    const Icone = auto ? Cog : e.tipo === "aprovacao" ? ThumbsUp : UserRound;
+                    return (
+                      <li key={e.id} className="relative flex gap-4 pb-4 last:pb-0">
+                        {i < etapasHumanas.length - 1 && (
+                          <span aria-hidden="true" className="absolute top-8 bottom-0 left-[15px] w-0.5 bg-border" />
+                        )}
+                        <span className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full",
+                          auto ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary")}>
+                          <Icone className="size-4" />
+                        </span>
+                        <span className="flex min-w-0 flex-col pt-1">
+                          <strong className="text-[15px] font-medium">{e.titulo}</strong>
+                          <span className="text-sm text-muted-foreground">
+                            {auto
+                              ? "Automática, feita pelo sistema"
+                              : `${e.responsavel?.descricao ?? "Responsável"}${
+                                  e.prazoDiasUteis !== null ? ` · prazo de ${e.prazoDiasUteis} dia${e.prazoDiasUteis === 1 ? "" : "s"} útil${e.prazoDiasUteis === 1 ? "" : "s"}` : ""
+                                }`}
+                          </span>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </Card>
+            </>
+          )}
+        </motion.div>
+      </AnimatePresence>
+
+      {/* ---------- ações ---------- */}
+      <div className="sticky bottom-3 z-20 flex items-center gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.25)] backdrop-blur">
         {passo > 0 && (
-          <button type="button" className="botao botao-secundario" onClick={() => setPasso((p) => p - 1)}>
-            Voltar
-          </button>
+          <Button variant="outline" onClick={() => { setPasso((p) => p - 1); window.scrollTo({ top: 0 }); }}>
+            <ArrowLeft /> Voltar
+          </Button>
         )}
-        <span className="legenda salvo">Rascunho salvo automaticamente</span>
+        <span className="ml-auto hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+          <CloudCheck className="size-4" /> Rascunho salvo automaticamente
+        </span>
         {naRevisao ? (
-          <button type="button" className="botao botao-grande" disabled={enviando} onClick={enviar}>
-            {enviando ? "Enviando…" : "Enviar solicitação"}
-          </button>
+          <Button size="lg" className="ml-auto sm:ml-0" disabled={enviando} onClick={enviar}>
+            <Send /> {enviando ? "Enviando…" : "Enviar solicitação"}
+          </Button>
         ) : (
-          <button type="button" className="botao botao-grande" onClick={avancar}>Continuar</button>
+          <Button size="lg" className="ml-auto sm:ml-0" onClick={avancar}>
+            Continuar <ArrowRight />
+          </Button>
         )}
       </div>
-    </>
+    </div>
   );
 }

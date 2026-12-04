@@ -6,7 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.deps import AvisosDep, RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
 from app.api.processos import CatalogoDep, RepoDep, agora_local, criar_motor, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo, TipoEtapa
@@ -19,7 +19,8 @@ router = APIRouter(prefix="/api", tags=["pedidos"])
 SITUACAO = {
     Status.CONCLUIDA: "Concluída",
     Status.REPROVADA: "Reprovada",
-    Status.ERRO_AUTOMACAO: "Erro na automação · a TI foi avisada",
+    Status.ERRO_AUTOMACAO: "Erro interno · a TI foi avisada",
+    Status.CANCELADA: "Cancelada",
 }
 
 
@@ -100,6 +101,27 @@ class Pedido(BaseModel):
     eventos: list[EventoSaida]
     dados: list[PassoLido]
     minha_tarefa: TarefaAberta | None
+    pode_cancelar: bool = False  # quem pediu (ou um admin), enquanto o pedido está aberto
+    motivo_erro: str | None = None  # só para admins: o que a automação respondeu
+
+
+class Cancelamento(BaseModel):
+    motivo: str = Field(min_length=1, max_length=2000)
+
+
+class AvisoSaida(BaseModel):
+    id: int
+    tipo: str
+    titulo: str
+    texto: str
+    protocolo: str
+    em: datetime
+    lido: bool
+
+
+class Avisos(BaseModel):
+    nao_lidos: int
+    avisos: list[AvisoSaida]
 
 
 class Decisao(BaseModel):
@@ -214,7 +236,9 @@ def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLi
     return saida
 
 
-def _situacao(inst: Instancia, nomes: dict[str, str]) -> str:
+def _situacao(inst: Instancia, nomes: dict[str, str], admin: bool = False) -> str:
+    if admin and inst.status == Status.ERRO_AUTOMACAO:
+        return "Erro de automação"
     if inst.status in SITUACAO:
         return SITUACAO[inst.status]
     t = inst.tarefa_aberta()
@@ -223,6 +247,11 @@ def _situacao(inst: Instancia, nomes: dict[str, str]) -> str:
     quem = ", ".join(nomes.get(r, r) for r in t.responsaveis)
     prazo = f" · até {t.prazo.strftime('%d/%m')}" if t.prazo else ""
     return f"Aguardando {t.titulo.lower()} · com {quem}{prazo}"
+
+
+def _pode_cancelar(inst: Instancia, usuario: UsuarioLogado) -> bool:
+    aberto = inst.status in (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO)
+    return aberto and (usuario.login == inst.solicitante or usuario.eh_dev)
 
 
 def _pode_ver(inst: Instancia, usuario: UsuarioLogado) -> bool:
@@ -253,24 +282,43 @@ def _pedido(
         processo=p.codigo,
         nome_processo=p.nome,
         status=inst.status,
-        situacao=_situacao(inst, nomes),
+        situacao=_situacao(inst, nomes, usuario.eh_dev),
         solicitante=nomes.get(inst.solicitante, inst.solicitante),
         criada_em=inst.criada_em,
         concluida_em=inst.concluida_em,
         etapas=_etapas(p, inst, nomes),
-        eventos=[
-            EventoSaida(
-                em=e.em,
-                tipo=e.tipo,
-                titulo=e.titulo,
-                detalhe=e.detalhe,
-                usuario=nomes.get(e.usuario, e.usuario) if e.usuario else None,
-            )
-            for e in reversed(inst.eventos)
-        ],
+        eventos=[_evento(e, nomes, usuario.eh_dev) for e in reversed(inst.eventos)],
         dados=_dados_legiveis(p, inst, catalogo),
         minha_tarefa=minha,
+        pode_cancelar=_pode_cancelar(inst, usuario),
+        motivo_erro=_motivo_erro(inst) if usuario.eh_dev else None,
     )
+
+
+def _evento(e: Evento, nomes: dict[str, str], admin: bool) -> EventoSaida:
+    """Quem não é admin vê só que houve um erro interno; o motivo técnico fica com a TI."""
+    if e.tipo == "erro" and not admin:
+        return EventoSaida(
+            em=e.em,
+            tipo=e.tipo,
+            titulo="Erro interno · a TI foi avisada",
+            detalhe=None,
+            usuario=None,
+        )
+    return EventoSaida(
+        em=e.em,
+        tipo=e.tipo,
+        titulo=e.titulo,
+        detalhe=e.detalhe,
+        usuario=nomes.get(e.usuario, e.usuario) if e.usuario else None,
+    )
+
+
+def _motivo_erro(inst: Instancia) -> str | None:
+    if inst.status != Status.ERRO_AUTOMACAO:
+        return None
+    erro = next((e for e in reversed(inst.eventos) if e.tipo == "erro"), None)
+    return erro.detalhe or erro.titulo if erro else None
 
 
 def _instancia_visivel(repo: RepoDep, protocolo: str, usuario: UsuarioLogado) -> Instancia:
@@ -361,7 +409,7 @@ def meus_pedidos(
                 processo=p.codigo,
                 nome_processo=p.nome,
                 status=inst.status,
-                situacao=_situacao(inst, nomes),
+                situacao=_situacao(inst, nomes, usuario.eh_dev),
                 criada_em=inst.criada_em,
                 etapas_total=len(etapas),
                 etapas_feitas=sum(1 for e in etapas if e.estado == "feito"),
@@ -398,3 +446,66 @@ def comentar(
     )
     p = _versao_do_pedido(repo, inst)
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
+
+
+@router.post("/pedidos/{protocolo}/cancelar")
+def cancelar_pedido(
+    protocolo: str,
+    dados: Cancelamento,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
+    avisos: AvisosDep,
+) -> Pedido:
+    inst = _instancia_visivel(repo, protocolo, usuario)
+    if usuario.login != inst.solicitante and not usuario.eh_dev:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só quem pediu pode cancelar o pedido.")
+    p = _versao_do_pedido(repo, inst)
+    com_tarefa = {r for t in inst.tarefas if t.status == "aberta" for r in t.responsaveis}
+    try:
+        criar_motor(repo, catalogo, usuarios, funcoes).cancelar(
+            p, inst, usuario.login, dados.motivo
+        )
+    except DecisaoInvalida as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    nomes = _nomes(usuarios)
+    quem = nomes.get(usuario.login, usuario.login)
+    for login in com_tarefa | {inst.solicitante}:
+        if login != usuario.login:
+            avisos.registrar(
+                login,
+                "cancelado",
+                f"Pedido #{protocolo} cancelado",
+                f"{p.nome} · por {quem}",
+                protocolo,
+            )
+    return _pedido(inst, p, usuario, nomes, catalogo)
+
+
+# ---------- avisos dentro do sistema ----------
+
+
+@router.get("/avisos")
+def meus_avisos(usuario: UsuarioDep, avisos: AvisosDep) -> Avisos:
+    return Avisos(
+        nao_lidos=avisos.nao_lidos(usuario.login),
+        avisos=[
+            AvisoSaida(
+                id=a.id,
+                tipo=a.tipo,
+                titulo=a.titulo,
+                texto=a.texto,
+                protocolo=a.protocolo,
+                em=a.em,
+                lido=a.lido,
+            )
+            for a in avisos.de(usuario.login)
+        ],
+    )
+
+
+@router.post("/avisos/lidos", status_code=status.HTTP_204_NO_CONTENT)
+def marcar_avisos_lidos(usuario: UsuarioDep, avisos: AvisosDep) -> None:
+    avisos.marcar_lidos(usuario.login)

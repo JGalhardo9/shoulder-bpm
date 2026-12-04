@@ -1,17 +1,53 @@
-import { ArrowLeft } from "lucide-react";
+import { motion } from "motion/react";
+import {
+  ArrowLeft,
+  Ban,
+  Check,
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  Cog,
+  MessageSquare,
+  Send,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { api, type Pedido } from "../api";
-import { COR_STATUS } from "./Acompanhar";
+import { Card, Label, Skeleton, Textarea } from "@/components/ui/basicos";
+import { toast } from "@/components/ui/avisos";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/sobreposicoes";
+import { cn } from "@/lib/utils";
 import { diaMes, quando } from "./formatos";
+import { SeloProtocolo, SeloSigla, SeloStatus } from "./visual";
 
-const ROTULO_ESTADO: Record<string, string> = {
-  feito: "Concluída",
-  atual: "Em andamento",
-  pendente: "A seguir",
-  cancelado: "Não executada",
-  erro: "Erro",
+type Estado = Pedido["etapas"][number]["estado"];
+
+export const ESTADO: Record<Estado, { rotulo: string; icone: LucideIcon; bola: string }> = {
+  feito: { rotulo: "Concluída", icone: Check, bola: "bg-primary text-white" },
+  atual: { rotulo: "Em andamento", icone: Clock, bola: "bg-white text-primary ring-2 ring-primary" },
+  pendente: { rotulo: "A seguir", icone: Clock, bola: "bg-muted text-muted-foreground" },
+  cancelado: { rotulo: "Não executada", icone: X, bola: "bg-zinc-100 text-zinc-400" },
+  erro: { rotulo: "Erro", icone: CircleAlert, bola: "bg-amber-100 text-amber-700" },
 };
+
+export const EVENTO: Record<string, { icone: LucideIcon; cor: string }> = {
+  enviado: { icone: Send, cor: "bg-primary/10 text-primary" },
+  tarefa: { icone: Clock, cor: "bg-muted text-muted-foreground" },
+  aprovado: { icone: ThumbsUp, cor: "bg-emerald-50 text-emerald-600" },
+  reprovado: { icone: ThumbsDown, cor: "bg-red-50 text-red-600" },
+  automacao: { icone: Cog, cor: "bg-muted text-muted-foreground" },
+  erro: { icone: CircleAlert, cor: "bg-amber-50 text-amber-700" },
+  concluido: { icone: CircleCheck, cor: "bg-emerald-50 text-emerald-600" },
+  cancelado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
+  comentario: { icone: MessageSquare, cor: "bg-indigo-50 text-indigo-600" },
+};
+
+// ---------------- decisão (quando a etapa está com a pessoa) ----------------
 
 function Decisao({ pedido, aoDecidir }: { pedido: Pedido; aoDecidir: (p: Pedido) => void }) {
   const tarefa = pedido.minha_tarefa!;
@@ -39,32 +75,45 @@ function Decisao({ pedido, aoDecidir }: { pedido: Pedido; aoDecidir: (p: Pedido)
   };
 
   return (
-    <section className="cartao painel-decisao" aria-labelledby="titulo-decisao">
-      <h2 id="titulo-decisao">{tarefa.titulo}</h2>
-      <label className="campo">
-        Observação {aprovacao && <span className="legenda">(obrigatória para reprovar)</span>}
-        <textarea id="observacao" rows={3} value={observacao} onChange={(e) => setObservacao(e.target.value)} />
-      </label>
-      {erro && <p role="alert" className="aviso aviso-erro-caixa">{erro}</p>}
-      <div className="acoes">
+    <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="titulo-decisao"
+      className="flex flex-col gap-4 rounded-xl border-2 border-primary/30 bg-primary/[0.03] p-6 shadow-xs">
+      <div className="flex items-start gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white">
+          <Clock className="size-4" />
+        </span>
+        <div>
+          <p className="text-xs font-semibold tracking-wider text-primary uppercase">Está com você</p>
+          <h2 id="titulo-decisao" className="text-xl font-semibold">{tarefa.titulo}</h2>
+        </div>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="observacao">
+          Observação {aprovacao && <span className="font-normal text-muted-foreground">(obrigatória para reprovar)</span>}
+        </Label>
+        <Textarea id="observacao" rows={3} value={observacao} onChange={(e) => setObservacao(e.target.value)}
+          placeholder={aprovacao ? "Escreva um comentário ou o motivo da reprovação" : "Opcional"} aria-invalid={Boolean(erro)} />
+      </div>
+      {erro && <p role="alert" className="text-sm font-medium text-destructive">{erro}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
         {aprovacao ? (
           <>
-            <button type="button" className="botao botao-avocado" disabled={enviando} onClick={() => decidir("aprovado")}>
-              Aprovar
-            </button>
-            <button type="button" className="botao botao-secundario" disabled={enviando} onClick={() => decidir("reprovado")}>
-              Reprovar
-            </button>
+            <Button variant="outline" disabled={enviando} onClick={() => decidir("reprovado")}
+              className="border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50">
+              <ThumbsDown /> Reprovar
+            </Button>
+            <Button disabled={enviando} onClick={() => decidir("aprovado")} className="bg-emerald-600 hover:bg-emerald-700">
+              <ThumbsUp /> Aprovar
+            </Button>
           </>
         ) : (
-          <button type="button" className="botao" disabled={enviando} onClick={() => decidir("concluido")}>
-            Concluir tarefa
-          </button>
+          <Button disabled={enviando} onClick={() => decidir("concluido")}><Check /> Concluir tarefa</Button>
         )}
       </div>
-    </section>
+    </motion.section>
   );
 }
+
+// ---------------- página ----------------
 
 export default function PedidoDetalhe() {
   const { protocolo = "" } = useParams();
@@ -74,14 +123,24 @@ export default function PedidoDetalhe() {
   const [erro, setErro] = useState<string | null>(null);
   const [comentario, setComentario] = useState("");
   const [decidido, setDecidido] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
+  const [motivo, setMotivo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(() => {
     api.pedido(protocolo).then(setPedido).catch(() => setErro("Pedido não encontrado."));
   }, [protocolo]);
   useEffect(carregar, [carregar]);
 
-  if (erro) return <p className="aviso-erro">{erro}</p>;
-  if (!pedido) return null;
+  if (erro) return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{erro}</p>;
+  if (!pedido) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-64 rounded-xl" />
+      </div>
+    );
+  }
 
   const comentar = async (e: FormEvent) => {
     e.preventDefault();
@@ -90,113 +149,215 @@ export default function PedidoDetalhe() {
     setComentario("");
   };
 
-  return (
-    <>
-      <section className="cartao cartao-destaque cabecalho-pedido">
-        <Link to="/acompanhar" className="voltar"><ArrowLeft aria-hidden="true" /> Acompanhar</Link>
-        <span className="codigo-processo">{pedido.processo} · aberto por {pedido.solicitante} em {quando(pedido.criada_em)}</span>
-        <h1>{pedido.nome_processo}</h1>
-        <p className="protocolo">Protocolo <strong>#{pedido.protocolo}</strong></p>
-        <span className={COR_STATUS[pedido.status]}>{pedido.situacao}</span>
-      </section>
+  const cancelar = async (e: FormEvent) => {
+    e.preventDefault();
+    setOcupado(true);
+    try {
+      setPedido(await api.cancelarPedido(pedido.protocolo, motivo.trim()));
+      setCancelando(false);
+      setMotivo("");
+      toast.success(`Pedido #${pedido.protocolo} cancelado.`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
 
-      {recemEnviado && !decidido && (
-        <p role="status" className="aviso aviso-ok">
-          Solicitação enviada. Você pode acompanhar tudo por aqui ou em <Link to="/acompanhar">Acompanhar</Link>.
-        </p>
+  return (
+    <div className="flex flex-col gap-6">
+      {/* ---------- cabeçalho ---------- */}
+      <Card className="gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link to="/acompanhar" className="voltar"><ArrowLeft aria-hidden="true" /> Acompanhar</Link>
+          {pedido.pode_cancelar && (
+            <Button variant="outline" size="sm" onClick={() => setCancelando(true)}
+              className="border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50">
+              <Ban /> Cancelar pedido
+            </Button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <SeloSigla>{pedido.processo}</SeloSigla>
+              aberto por <strong className="font-medium text-foreground">{pedido.solicitante}</strong> em {quando(pedido.criada_em)}
+            </div>
+            <h1 className="text-3xl font-semibold tracking-tight">{pedido.nome_processo}</h1>
+            <SeloStatus status={pedido.status} className="self-start">{pedido.situacao}</SeloStatus>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-xs text-muted-foreground">Protocolo</span>
+            <SeloProtocolo grande>{pedido.protocolo}</SeloProtocolo>
+          </div>
+        </div>
+      </Card>
+
+      {recemEnviado && !decidido && pedido.status !== "cancelada" && (
+        <div role="status" className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <CircleCheck className="size-5 shrink-0" />
+          <span>Solicitação enviada. Você acompanha tudo por aqui ou em <Link to="/acompanhar" className="font-medium underline-offset-2 hover:underline">Acompanhar</Link>.</span>
+        </div>
       )}
       {decidido && (
-        <p role="status" className="aviso aviso-ok">
-          Decisão registrada. <Link to="/tarefas">Voltar para Pendências</Link>
-        </p>
+        <div role="status" className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <CircleCheck className="size-5 shrink-0" />
+          <span>Decisão registrada. <Link to="/tarefas" className="font-medium underline-offset-2 hover:underline">Voltar para Pendências</Link></span>
+        </div>
+      )}
+
+      {pedido.status === "erro_automacao" && (
+        <div role="alert" className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <CircleAlert className="mt-0.5 size-5 shrink-0" />
+          {!pedido.motivo_erro ? (
+            <span>
+              <strong className="font-semibold">Deu um erro interno ao processar o pedido.</strong> A TI já foi avisada e vai resolver.
+              Não precisa fazer nada nem abrir outro pedido.
+            </span>
+          ) : (
+            <span className="flex min-w-0 flex-col gap-1">
+              <strong className="font-semibold">Erro de automação</strong>
+              <span className="break-words">{pedido.motivo_erro}</span>
+              <Link to={`/admin/protocolos/${pedido.protocolo}`} className="self-start font-medium underline-offset-2 hover:underline">
+                Ver os detalhes no suporte
+              </Link>
+            </span>
+          )}
+        </div>
       )}
 
       {pedido.minha_tarefa && (
         <Decisao pedido={pedido} aoDecidir={(p) => { setPedido(p); setDecidido(true); window.scrollTo({ top: 0 }); }} />
       )}
 
-      <section className="cartao">
-        <h2>Etapas</h2>
-        <ol className="linha-etapas">
-          <li className="etapa feito">
-            <span className="marcador" aria-hidden="true" />
-            <span className="etapa-texto">
-              <strong>Solicitação enviada</strong>
-              <span className="legenda">{pedido.solicitante} · {quando(pedido.criada_em)}</span>
-            </span>
-          </li>
-          {pedido.etapas.map((e) => (
-            <li key={e.id} className={`etapa ${e.estado}`}>
-              <span className="marcador" aria-hidden="true" />
-              <span className="etapa-texto">
-                <strong>{e.titulo}</strong>
-                <span className="legenda">
-                  {ROTULO_ESTADO[e.estado]}
-                  {e.responsavel && e.tipo !== "fim" && !e.concluida_por && ` · ${e.responsavel}`}
-                  {e.estado === "atual" && e.prazo && ` · até ${diaMes(e.prazo)}`}
-                  {e.concluida_por && ` · por ${e.concluida_por} em ${quando(e.concluida_em)}`}
+      {/* ---------- etapas ---------- */}
+      <Card>
+        <h2 className="text-lg font-semibold">Etapas</h2>
+        <ol className="flex flex-col">
+          {[
+            { id: "_envio", titulo: "Solicitação enviada", estado: "feito" as Estado, legenda: `${pedido.solicitante} · ${quando(pedido.criada_em)}` },
+            ...pedido.etapas.map((e) => ({
+              id: e.id,
+              titulo: e.titulo,
+              estado: e.estado,
+              legenda: [
+                ESTADO[e.estado].rotulo,
+                e.responsavel && e.tipo !== "fim" && !e.concluida_por ? e.responsavel : null,
+                e.estado === "atual" && e.prazo ? `até ${diaMes(e.prazo)}` : null,
+                e.concluida_por ? `por ${e.concluida_por} em ${quando(e.concluida_em)}` : null,
+              ].filter(Boolean).join(" · "),
+            })),
+          ].map((e, i, todas) => {
+            const est = ESTADO[e.estado];
+            const Icone = est.icone;
+            return (
+              <li key={e.id} className="relative flex gap-4 pb-5 last:pb-0">
+                {i < todas.length - 1 && (
+                  <span aria-hidden="true" className={cn("absolute top-8 bottom-0 left-[15px] w-0.5",
+                    e.estado === "feito" ? "bg-primary/40" : "bg-border")} />
+                )}
+                <span className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full", est.bola)}>
+                  <Icone className="size-4" strokeWidth={2.5} />
                 </span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <div className="grade-2 grade-pedido">
-        <section className="cartao">
-          <h2>Histórico</h2>
-          <form onSubmit={comentar} className="form-comentario">
-            <label htmlFor="comentario" className="visualmente-oculto">Comentário</label>
-            <textarea id="comentario" rows={2} placeholder="Escreva um comentário para quem está no pedido"
-              value={comentario} onChange={(e) => setComentario(e.target.value)} />
-            <button type="submit" className="botao botao-secundario botao-pequeno" disabled={!comentario.trim()}>
-              Comentar
-            </button>
-          </form>
-          <ul className="historico">
-            {pedido.eventos.map((ev, i) => (
-              <li key={i} className={`evento evento-${ev.tipo}`}>
-                <span className="legenda">{quando(ev.em)}</span>
-                <strong>{ev.tipo === "comentario" ? `${ev.usuario} comentou` : ev.titulo}</strong>
-                {ev.usuario && ev.tipo !== "comentario" && <span className="legenda">por {ev.usuario}</span>}
-                {ev.detalhe && <p>{ev.detalhe}</p>}
+                <span className="flex min-w-0 flex-col pt-1">
+                  <strong className={cn("text-[15px] font-medium", e.estado === "cancelado" && "text-muted-foreground line-through decoration-zinc-300")}>{e.titulo}</strong>
+                  <span className="text-sm text-muted-foreground">{e.legenda}</span>
+                </span>
               </li>
-            ))}
-          </ul>
-        </section>
+            );
+          })}
+        </ol>
+      </Card>
 
-        <section className="cartao">
-          <h2>Dados do pedido</h2>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        {/* ---------- histórico ---------- */}
+        <Card>
+          <h2 className="text-lg font-semibold">Histórico</h2>
+          <form onSubmit={comentar} className="flex flex-col gap-2">
+            <Label htmlFor="comentario" className="sr-only">Comentário</Label>
+            <Textarea id="comentario" rows={2} placeholder="Escreva um comentário para quem está no pedido"
+              value={comentario} onChange={(e) => setComentario(e.target.value)} />
+            <Button type="submit" variant="outline" size="sm" className="self-end" disabled={!comentario.trim()}>
+              <MessageSquare /> Comentar
+            </Button>
+          </form>
+          <ul className="flex flex-col">
+            {pedido.eventos.map((ev, i) => {
+              const tipo = EVENTO[ev.tipo] ?? EVENTO.tarefa;
+              const Icone = tipo.icone;
+              return (
+                <li key={i} className="flex gap-3 border-t border-border/70 py-3 first:border-t-0">
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", tipo.cor)}>
+                    <Icone className="size-4" />
+                  </span>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-sm font-medium">{ev.tipo === "comentario" ? `${ev.usuario} comentou` : ev.titulo}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {quando(ev.em)}{ev.usuario && ev.tipo !== "comentario" ? ` · por ${ev.usuario}` : ""}
+                    </span>
+                    {ev.detalhe && (
+                      <p className="mt-1 rounded-lg bg-muted/60 px-3 py-2 text-sm whitespace-pre-wrap">{ev.detalhe}</p>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+
+        {/* ---------- dados ---------- */}
+        <Card>
+          <h2 className="text-lg font-semibold">Dados do pedido</h2>
           {pedido.dados.map((passo) => (
-            <div key={passo.titulo} className="bloco-dados">
-              <h3>{passo.titulo}</h3>
-              <dl className="revisao">
+            <div key={passo.titulo} className="flex flex-col gap-3 border-t border-border/70 pt-4 first-of-type:border-t-0 first-of-type:pt-0">
+              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{passo.titulo}</h3>
+              <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
                 {passo.campos.map((c) => (
-                  <div key={c.rotulo} className={c.linhas ? "largura-total" : undefined}>
-                    <dt>{c.rotulo}</dt>
+                  <div key={c.rotulo} className={cn("flex min-w-0 flex-col gap-0.5", c.linhas && "sm:col-span-2")}>
+                    <dt className="text-xs text-muted-foreground">{c.rotulo}</dt>
                     {c.linhas ? (
-                      <dd>
-                        <div className="tabela-rolagem">
-                          <table className="tabela">
-                            <thead><tr>{Object.keys(c.linhas[0] ?? {}).map((k) => <th key={k} scope="col">{k}</th>)}</tr></thead>
-                            <tbody>
-                              {c.linhas.map((l, i) => (
-                                <tr key={i}>{Object.values(l).map((v, j) => <td key={j}>{v}</td>)}</tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                      <dd className="overflow-x-auto rounded-lg border border-border">
+                        <table className="w-full text-sm">
+                          <thead className="bg-muted/50">
+                            <tr>{Object.keys(c.linhas[0] ?? {}).map((k) => <th key={k} scope="col" className="px-3 py-2 text-left text-xs font-semibold text-muted-foreground">{k}</th>)}</tr>
+                          </thead>
+                          <tbody>
+                            {c.linhas.map((l, i) => (
+                              <tr key={i} className="border-t border-border/70">{Object.values(l).map((v, j) => <td key={j} className="px-3 py-2">{v}</td>)}</tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </dd>
                     ) : (
-                      <dd>{c.valor}</dd>
+                      <dd className="text-sm font-medium break-words">{c.valor}</dd>
                     )}
                   </div>
                 ))}
               </dl>
             </div>
           ))}
-        </section>
+        </Card>
       </div>
-    </>
+
+      {/* ---------- cancelar ---------- */}
+      <Dialog open={cancelando} onOpenChange={setCancelando}>
+        <DialogContent titulo={`Cancelar o pedido #${pedido.protocolo}?`} className="max-w-lg">
+          <form onSubmit={cancelar} className="flex flex-col gap-4">
+            <p className="-mt-1 text-sm text-muted-foreground">
+              O pedido para aqui: as tarefas abertas saem da lista de quem estava com elas, e essas pessoas recebem um aviso. Não dá para desfazer.
+            </p>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="motivo">Motivo do cancelamento</Label>
+              <Textarea id="motivo" required autoFocus rows={3} maxLength={2000} placeholder="Ex.: abri por engano"
+                value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => setCancelando(false)}>Voltar</Button>
+              <Button type="submit" variant="destructive" disabled={ocupado || !motivo.trim()}><Ban /> Cancelar pedido</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

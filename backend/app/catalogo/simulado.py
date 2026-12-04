@@ -174,7 +174,17 @@ def _gerencia_comercial(_p: Mapping[str, Any]) -> list[Linha]:
     return [{"login": "bruno.costa"}]
 
 
+class ErroDaProcedure(Exception):
+    """Erro de negócio lançado pela procedure (RAISERROR/THROW): vai para a fila de atenção."""
+
+
 def _altera_vendedor(p: Mapping[str, Any]) -> list[Linha]:
+    # falha simulada, para a demonstração do suporte: a vendedora nova já é a do ticket
+    atual = next((v for (_f, reg, *_r, v) in _TICKETS if reg == str(p.get("@registro"))), None)
+    if atual and atual == p.get("@nova_vendedora"):
+        raise ErroDaProcedure(
+            f"Msg 50000: a vendedora {atual} já é a vendedora do registro {p.get('@registro')}."
+        )
     return [{"resultado": "Vendedora alterada no LINX e na loja (simulado)"}]
 
 

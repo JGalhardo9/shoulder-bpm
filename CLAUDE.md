@@ -272,6 +272,16 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - A sessão traz `perfil`, `marcas` e `lojas`.
   - **Tela Usuários (04/12/2026):** colunas Usuário, Acesso, Funções, Subfunção e Última entrada. Funções e subfunção são editadas na própria linha (painel lateral), e também escolhidas ao adicionar o usuário. O filtro é por **função** (e "Sem função"). As mensagens somem sozinhas depois de alguns segundos.
   - **Remover usuário (03/12/2026):** tira o acesso (o registro fica, `ativo = False`, para o histórico dos pedidos). A pessoa não entra mais (403 no login) e sai de todas as funções. Ninguém remove a si mesmo, o último admin não sai e admin pelo AD só sai pelo AD. Adicionar de novo devolve o acesso.
+- **Protocolos, o suporte dos admins (04/12/2026).** Aba em Administração (`/admin/protocolos`, logo acima do Log de acessos) para procurar qualquer pedido por protocolo, processo ou quem pediu, com o filtro "Precisam de atenção". O resumo do pedido (`backend/app/api/suporte.py`, só leitura) mostra:
+  - os alertas: erro da procedure, campo do formulário inválido, etapa sem ninguém (função vazia ou pessoas sem acesso) e atraso;
+  - onde o pedido está, com quem, desde quando e o prazo;
+  - o formulário com o valor que a pessoa vê e o valor gravado, que é o que vai para as procedures;
+  - as etapas e tarefas com quem decidiu e a observação;
+  - cada chamada de procedure com os parâmetros enviados, o retorno, o erro e a duração (o motor guarda em `Instancia.execucoes`, que no MVP é a tabela `ExecucaoAutomacao`);
+  - o histórico.
+
+  A lista mostra só a etapa em que o pedido está (ou "Erro de automação", sem explicação), a última mudança e quando foi aberto; os detalhes ficam dentro do protocolo.
+  Botões "Copiar resumo" (texto para colar num chamado) e "Ver como o usuário vê". No protótipo, a automação simulada do CML.01 falha de propósito quando a vendedora nova já é a do ticket, para demonstrar o suporte.
 - **Log de acessos (04/12/2026).** Aba em Administração (`/admin/acessos`) com cada entrada, saída e tentativa barrada (acesso removido): quando, quem, como entrou (Okta ou login de desenvolvimento) e IP. No protótipo fica na memória (`backend/app/infra/acessos.py`); no MVP vira `bpm.Evento`.
 - **Funções (03/12/2026).** Papéis que as pessoas exercem nos processos ("Gerência Comercial", "RH"), com nome e membros (`backend/app/infra/funcoes.py`).
   - Criadas e editadas em Usuários › **Funções**; o construtor também cria uma na hora ("Criar nova função…"), que vai para o mesmo cadastro.
@@ -315,7 +325,11 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
 - **Telas do Workspace (02/12/2026).**
   - **Pendências** (antes "Minhas tarefas"): atrasadas primeiro, com o contador no menu.
   - **Página do pedido:** etapas, histórico com comentários, dados lidos e o painel de decisão quando a etapa está com a pessoa.
-  - **Acompanhar:** os pedidos da pessoa com barra de progresso.
+  - **Acompanhar:** os pedidos da pessoa com barra de progresso, com filtro Todos / Em andamento / Encerrados.
+  - **Visual novo (04/12/2026):** Processos, Preencher, Pendências, Acompanhar e a página do pedido já usam os componentes novos (peças comuns em `pages/visual.tsx`).
+  - **Cancelar pedido (04/12/2026):** só o solicitante (ou um DEV), enquanto o pedido está em andamento ou com erro na automação. O motivo é obrigatório. As tarefas abertas saem das Pendências de quem estava com elas, e o pedido fica "Cancelada". Não dá para desfazer.
+  - **Erro de automação (04/12/2026):** quem não é admin vê só "Erro interno · a TI foi avisada", sem o motivo técnico (nem no histórico). O admin vê "Erro de automação" com o motivo e um atalho para o protocolo no suporte.
+  - **Avisos dentro do sistema (04/12/2026):** um sino no menu (`components/SinoAvisos.tsx`). Avisa quando chega uma tarefa nova e quando um pedido em que a pessoa estava é cancelado, com um aviso flutuante e o botão "Abrir". No protótipo a tela consulta a cada 15 segundos e os avisos ficam na memória (`backend/app/infra/avisos.py`). No MVP viram uma tabela do schema `bpm`, que é a implementação "dentro do sistema" do `Notificador`.
 - **Frontend profissional (02/12/2026).** A pilha visual passa a ser:
   - **Tailwind CSS v4** e **componentes no padrão shadcn/ui sobre Radix UI**, escritos à mão em `frontend/src/components/ui/`, porque o instalador do shadcn trava pedindo respostas no terminal;
   - **Motion** para as animações, **Lucide** para os ícones, **cmdk** para a busca e **sonner** para os avisos.

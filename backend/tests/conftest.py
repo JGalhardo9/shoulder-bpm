@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.api import deps, processos
 from app.api.deps import get_repositorio_usuarios
 from app.config import Ambiente, Settings, get_settings
+from app.infra.avisos import AvisosMemoria
 from app.infra.exemplos import funcoes_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.lojas import RepositorioLojasMemoria
@@ -20,6 +21,7 @@ def repo() -> RepositorioUsuariosMemoria:
 
 def _cliente(settings: Settings, repo: RepositorioUsuariosMemoria) -> Iterator[TestClient]:
     deps._repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())  # cada teste do zero
+    deps._avisos = AvisosMemoria()
     processos._lojas = RepositorioLojasMemoria(
         lambda: processos._catalogo.listar("GER_LISTA_LOJAS", {})
     )

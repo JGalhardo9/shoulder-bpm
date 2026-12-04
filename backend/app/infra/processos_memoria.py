@@ -159,6 +159,9 @@ class RepositorioProcessosMemoria:
             reverse=True,
         )
 
+    def todas_instancias(self) -> list[Instancia]:
+        return list(self._instancias.values())
+
     def instancias_do_processo(self, codigo: str) -> list[Instancia]:
         return [i for i in self._instancias.values() if i.processo == codigo]
 

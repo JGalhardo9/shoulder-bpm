@@ -258,7 +258,17 @@ export interface SolicitacaoCriada {
   protocolo: string;
 }
 
-export type StatusPedido = "em_andamento" | "concluida" | "reprovada" | "erro_automacao";
+export type StatusPedido = "em_andamento" | "concluida" | "reprovada" | "erro_automacao" | "cancelada";
+
+export interface Aviso {
+  id: number;
+  tipo: "tarefa" | "cancelado";
+  titulo: string;
+  texto: string;
+  protocolo: string;
+  em: string;
+  lido: boolean;
+}
 
 export interface TarefaResumo {
   id: number;
@@ -316,6 +326,88 @@ export interface Pedido {
   eventos: EventoPedido[];
   dados: { titulo: string; campos: { rotulo: string; valor: string; linhas: Record<string, string>[] | null }[] }[];
   minha_tarefa: { id: number; titulo: string; tipo: string; versao: number } | null;
+  pode_cancelar: boolean;
+  motivo_erro: string | null; // só vem para admins
+}
+
+// ---------- protocolos (suporte dos admins) ----------
+
+export type FiltroProtocolo = "todos" | "abertos" | "atencao" | "encerrados";
+
+export interface ProtocoloResumo {
+  protocolo: string;
+  processo: string;
+  nome_processo: string;
+  versao: number;
+  solicitante: string;
+  status: StatusPedido;
+  situacao: string;
+  etapa_atual: string | null;
+  com_quem: string | null;
+  prazo: string | null;
+  atrasado: boolean;
+  criada_em: string;
+  atualizado_em: string;
+  alertas: number;
+}
+
+export interface AlertaSuporte {
+  nivel: "erro" | "atencao" | "info";
+  titulo: string;
+  detalhe: string | null;
+}
+
+export interface Suporte {
+  pedido: Pedido;
+  versao: number;
+  versao_atual: number | null;
+  solicitante_login: string;
+  atualizado_em: string;
+  atual: {
+    titulo: string;
+    tipo: string;
+    responsaveis: { login: string; nome: string; ativo: boolean }[];
+    responsavel_descricao: string | null;
+    desde: string;
+    prazo: string | null;
+    atrasado: boolean;
+    dias_parado: number;
+  } | null;
+  alertas: AlertaSuporte[];
+  campos: {
+    passo: string;
+    id: string;
+    rotulo: string;
+    tipo: string;
+    obrigatorio: boolean;
+    visivel: boolean;
+    valor: string;
+    bruto: string | null;
+    erro: string | null;
+  }[];
+  tarefas: {
+    id: number;
+    titulo: string;
+    status: string;
+    responsaveis: string[];
+    responsavel_descricao: string;
+    criada_em: string;
+    prazo: string | null;
+    decisao: string | null;
+    observacao: string | null;
+    concluida_por: string | null;
+    concluida_em: string | null;
+  }[];
+  execucoes: {
+    em: string;
+    etapa: string;
+    procedure: string;
+    parametros: Record<string, string>;
+    sucesso: boolean;
+    resultado: string | null;
+    erro: string | null;
+    duracao_ms: number;
+  }[];
 }
 
 /** Erro 422 da API com mensagens por campo. */
@@ -366,6 +458,13 @@ export const api = {
     }),
   meusPedidos: () => requisicao<PedidoResumo[]>("/api/pedidos/meus"),
   pedido: (protocolo: string) => requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}`),
+  cancelarPedido: (protocolo: string, motivo: string) =>
+    requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}/cancelar`, {
+      method: "POST",
+      body: JSON.stringify({ motivo }),
+    }),
+  avisos: () => requisicao<{ nao_lidos: number; avisos: Aviso[] }>("/api/avisos"),
+  marcarAvisosLidos: () => semCorpo("/api/avisos/lidos", "POST"),
   comentar: (protocolo: string, texto: string) =>
     requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}/comentarios`, {
       method: "POST",
@@ -435,6 +534,9 @@ export const api = {
       body: JSON.stringify({ funcoes }),
     }),
   logAcessos: () => requisicao<AcessoLog[]>("/api/admin/acessos"),
+  protocolos: (busca: string, filtro: FiltroProtocolo) =>
+    requisicao<ProtocoloResumo[]>(`/api/admin/protocolos?${new URLSearchParams({ busca, filtro })}`),
+  suporte: (protocolo: string) => requisicao<Suporte>(`/api/admin/protocolos/${encodeURIComponent(protocolo)}`),
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
   removerUsuario: (id: number) => semCorpo(`/api/admin/usuarios/${id}`, "DELETE"),
   funcoes: () => requisicao<Funcao[]>("/api/admin/funcoes"),

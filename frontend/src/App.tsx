@@ -13,6 +13,8 @@ import Login from "./pages/Login";
 import MinhasTarefas from "./pages/MinhasTarefas";
 import PedidoDetalhe from "./pages/PedidoDetalhe";
 import LogAcessos from "./pages/LogAcessos";
+import Protocolos from "./pages/Protocolos";
+import ProtocoloSuporte from "./pages/ProtocoloSuporte";
 import Usuarios from "./pages/Usuarios";
 
 export default function App() {
@@ -61,6 +63,8 @@ export default function App() {
             <Route path="admin" element={<Navigate to="/admin/usuarios" replace />} />
             <Route path="admin/usuarios" element={<Usuarios eu={usuario} />} />
             <Route path="admin/acessos" element={<LogAcessos />} />
+            <Route path="admin/protocolos" element={<Protocolos />} />
+            <Route path="admin/protocolos/:protocolo" element={<ProtocoloSuporte />} />
             <Route path="admin/construtor" element={<ConstrutorLista />} />
             <Route path="admin/construtor/:codigo" element={<ConstrutorEditor />} />
             <Route

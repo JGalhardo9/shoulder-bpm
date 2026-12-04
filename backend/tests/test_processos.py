@@ -225,3 +225,134 @@ def test_consulta_por_procedure_acha_funcionario_pelo_cpf() -> None:
     assert achou is not None and achou["nome"] == "FELIPE MARTINS CRUZ"
     assert achou["tipo"] == "matriz"
     assert cat.consultar(nome, {"@cpf": "999"}) is None
+
+
+def test_tarefa_nova_vira_aviso_e_cancelar_tira_a_tarefa(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "bruno.costa")
+    avisos = c.get("/api/avisos").json()
+    assert avisos["nao_lidos"] == 1
+    assert avisos["avisos"][0]["protocolo"] == protocolo
+    assert avisos["avisos"][0]["titulo"].startswith("Nova tarefa")
+    assert c.post("/api/avisos/lidos").status_code == 204
+    assert c.get("/api/avisos").json()["nao_lidos"] == 0
+    # quem está com a tarefa não cancela o pedido
+    assert not c.get(f"/api/pedidos/{protocolo}").json()["pode_cancelar"]
+    r = c.post(f"/api/pedidos/{protocolo}/cancelar", json={"motivo": "x"})
+    assert r.status_code == 403
+
+    entrar(c, "ana.ribeiro")
+    assert c.get(f"/api/pedidos/{protocolo}").json()["pode_cancelar"]
+    assert c.post(f"/api/pedidos/{protocolo}/cancelar", json={"motivo": " "}).status_code == 409
+    r = c.post(f"/api/pedidos/{protocolo}/cancelar", json={"motivo": "Abri por engano"})
+    assert r.status_code == 200
+    pedido = r.json()
+    assert (pedido["status"], pedido["situacao"], pedido["pode_cancelar"]) == (
+        "cancelada",
+        "Cancelada",
+        False,
+    )
+    assert pedido["eventos"][0]["detalhe"] == "Abri por engano"
+    assert (
+        c.post(f"/api/pedidos/{protocolo}/cancelar", json={"motivo": "de novo"}).status_code == 409
+    )
+
+    # a tarefa sai das pendências de quem estava com ela, que recebe um aviso
+    entrar(c, "bruno.costa")
+    assert c.get("/api/tarefas/minhas").json() == []
+    assert c.get("/api/avisos").json()["avisos"][0]["tipo"] == "cancelado"
+
+
+# ---------- protocolos (suporte dos admins) ----------
+
+
+def test_suporte_procura_e_mostra_tudo_do_pedido(c: TestClient) -> None:
+    ok = enviar(c, "CML.01", CML01_LOJA)
+    # a vendedora nova é a que já está no ticket: a procedure (simulada) recusa
+    falha = enviar(c, "CML.01", {**CML01_LOJA, "nova_vendedora": "E101"})
+    entrar(c, "bruno.costa")
+    tarefas = {t["protocolo"]: t for t in c.get("/api/tarefas/minhas").json()}
+    for protocolo in (ok, falha):
+        t = tarefas[protocolo]
+        r = c.post(f"/api/tarefas/{t['id']}/decisao", json={"decisao": "aprovado", "versao": 1})
+        assert r.status_code == 200, r.text
+
+    # só admin entra
+    assert c.get("/api/admin/protocolos").status_code == 403
+    entrar(c, "admin")
+    todos = c.get("/api/admin/protocolos").json()
+    assert {p["protocolo"] for p in todos} == {ok, falha}
+    assert [p["protocolo"] for p in c.get(f"/api/admin/protocolos?busca=%23{falha}").json()] == [
+        falha
+    ]
+    assert len(c.get("/api/admin/protocolos?busca=ana cml01").json()) == 2
+    assert c.get("/api/admin/protocolos?busca=ninguem").json() == []
+    atencao = c.get("/api/admin/protocolos?filtro=atencao").json()
+    assert [p["protocolo"] for p in atencao] == [falha]
+
+    s = c.get(f"/api/admin/protocolos/{falha}").json()
+    assert s["pedido"]["status"] == "erro_automacao"
+    assert s["alertas"][0]["nivel"] == "erro"
+    assert "E101" in s["alertas"][0]["detalhe"]
+    x = s["execucoes"][0]
+    assert (x["procedure"], x["sucesso"]) == ("CML01_ALTERAR_VENDEDOR_VENDA_NEW", False)
+    assert x["parametros"]["@nova_vendedora"] == "E101"
+    assert x["parametros"]["@protocolo"] == falha
+    campo = next(f for f in s["campos"] if f["id"] == "nova_vendedora")
+    assert (campo["bruto"], campo["erro"]) == ("E101", None)
+    assert s["tarefas"][0]["decisao"] == "aprovado"
+    assert s["atual"] is None
+
+    s = c.get(f"/api/admin/protocolos/{ok}").json()
+    assert s["pedido"]["status"] == "concluida"
+    assert s["execucoes"][0]["sucesso"] and s["alertas"] == []
+    assert c.get("/api/admin/protocolos/999999").status_code == 404
+
+
+def test_suporte_mostra_com_quem_esta_e_avisa_quando_ninguem_pode_fazer(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "admin")
+    s = c.get(f"/api/admin/protocolos/{protocolo}").json()
+    assert s["atual"]["titulo"] == "Aprovação Gerência Comercial"
+    assert [p["login"] for p in s["atual"]["responsaveis"]] == ["bruno.costa"]
+    assert s["alertas"] == []
+
+    # a função ficou sem ninguém antes do pedido chegar na aprovação
+    f = c.get("/api/admin/funcoes").json()
+    gc = next(x for x in f if x["id"] == "gerencia_comercial")
+    assert (
+        c.put(
+            "/api/admin/funcoes/gerencia_comercial", json={"nome": gc["nome"], "membros": []}
+        ).status_code
+        == 200
+    )
+    entrar(c, "ana.ribeiro")
+    sem_ninguem = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "admin")
+    s = c.get(f"/api/admin/protocolos/{sem_ninguem}").json()
+    assert s["alertas"][0]["nivel"] == "erro"
+    assert "sem ninguém" in s["alertas"][0]["titulo"]
+    resumo = c.get(f"/api/admin/protocolos?busca={sem_ninguem}").json()[0]
+    assert (resumo["com_quem"], resumo["alertas"]) == ("Ninguém", 1)
+
+
+def test_erro_de_automacao_so_admin_ve_o_motivo(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", {**CML01_LOJA, "nova_vendedora": "E101"})
+    entrar(c, "bruno.costa")
+    t = c.get("/api/tarefas/minhas").json()[0]
+    c.post(f"/api/tarefas/{t['id']}/decisao", json={"decisao": "aprovado", "versao": 1})
+
+    entrar(c, "ana.ribeiro")
+    p = c.get(f"/api/pedidos/{protocolo}").json()
+    assert p["situacao"] == "Erro interno · a TI foi avisada"
+    assert p["motivo_erro"] is None
+    erro = next(e for e in p["eventos"] if e["tipo"] == "erro")
+    assert erro["detalhe"] is None and "E101" not in erro["titulo"]
+
+    entrar(c, "admin")
+    p = c.get(f"/api/pedidos/{protocolo}").json()
+    assert p["situacao"] == "Erro de automação"
+    assert "E101" in p["motivo_erro"]
+    assert c.get(f"/api/admin/protocolos?busca={protocolo}").json()[0]["situacao"] == (
+        "Erro de automação"
+    )

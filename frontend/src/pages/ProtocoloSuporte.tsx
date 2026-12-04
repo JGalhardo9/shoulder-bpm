@@ -1,0 +1,394 @@
+import {
+  ArrowLeft,
+  CircleAlert,
+  CircleCheck,
+  Clock,
+  Copy,
+  ExternalLink,
+  Info,
+  TriangleAlert,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api, type AlertaSuporte, type Suporte } from "@/api";
+import { toast } from "@/components/ui/avisos";
+import { Card, Skeleton } from "@/components/ui/basicos";
+import { Button } from "@/components/ui/button";
+import { Segmentado } from "@/components/ui/escolhas";
+import { cn } from "@/lib/utils";
+import { diaMes, quando } from "./formatos";
+import { ESTADO, EVENTO } from "./PedidoDetalhe";
+import { SeloProtocolo, SeloSigla, SeloStatus } from "./visual";
+
+type Aba = "formulario" | "etapas" | "automacoes" | "historico";
+
+const ALERTA: Record<AlertaSuporte["nivel"], { icone: LucideIcon; cor: string }> = {
+  erro: { icone: CircleAlert, cor: "border-red-200 bg-red-50 text-red-800" },
+  atencao: { icone: TriangleAlert, cor: "border-amber-200 bg-amber-50 text-amber-900" },
+  info: { icone: Info, cor: "border-border bg-muted/50 text-foreground" },
+};
+
+const DECISAO: Record<string, string> = { aprovado: "Aprovou", reprovado: "Reprovou", concluido: "Concluiu" };
+
+/** Texto simples com o resumo do pedido, para colar num chamado ou numa conversa. */
+function resumoEmTexto(s: Suporte) {
+  const p = s.pedido;
+  const linhas = [
+    `Protocolo #${p.protocolo} · ${p.processo} ${p.nome_processo} (versão ${s.versao})`,
+    `Aberto por ${p.solicitante} (${s.solicitante_login}) em ${quando(p.criada_em)}`,
+    `Situação: ${p.situacao}`,
+  ];
+  if (s.atual) linhas.push(`Com: ${s.atual.responsaveis.map((r) => r.nome).join(", ") || "ninguém"} desde ${quando(s.atual.desde)}`);
+  for (const a of s.alertas) linhas.push(`! ${a.titulo}${a.detalhe ? `: ${a.detalhe}` : ""}`);
+  linhas.push("", "Formulário:");
+  for (const c of s.campos.filter((c) => c.visivel)) linhas.push(`- ${c.rotulo}: ${c.valor}${c.erro ? `  [${c.erro}]` : ""}`);
+  if (s.execucoes.length) {
+    linhas.push("", "Automações:");
+    for (const x of s.execucoes) {
+      linhas.push(`- ${quando(x.em)} ${x.procedure}: ${x.sucesso ? "ok" : `ERRO ${x.erro}`}`);
+      linhas.push(`  ${Object.entries(x.parametros).map(([k, v]) => `${k}=${v}`).join(", ")}`);
+    }
+  }
+  return linhas.join("\n");
+}
+
+function Dado({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-xs text-muted-foreground">{rotulo}</dt>
+      <dd className="text-sm font-medium break-words">{children}</dd>
+    </div>
+  );
+}
+
+/** Administração › Protocolos › #protocolo: tudo do pedido num lugar só, para o suporte. */
+export default function ProtocoloSuporte() {
+  const { protocolo = "" } = useParams();
+  const [s, setS] = useState<Suporte | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aba, setAba] = useState<Aba>("formulario");
+  const [escondidos, setEscondidos] = useState(false);
+
+  useEffect(() => {
+    setS(null);
+    api.suporte(protocolo).then((r) => {
+      setS(r);
+      if (r.pedido.status === "erro_automacao") setAba("automacoes");
+    }).catch((e: Error) => setErro(e.message));
+  }, [protocolo]);
+
+  const passos = useMemo(() => {
+    const grupos = new Map<string, Suporte["campos"]>();
+    for (const c of s?.campos ?? []) {
+      if (!c.visivel && !escondidos) continue;
+      grupos.set(c.passo, [...(grupos.get(c.passo) ?? []), c]);
+    }
+    return [...grupos.entries()];
+  }, [s, escondidos]);
+
+  if (erro) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Link to="/admin/protocolos" className="voltar self-start"><ArrowLeft aria-hidden="true" /> Protocolos</Link>
+        <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{erro}</p>
+      </div>
+    );
+  }
+  if (!s) return <div className="flex flex-col gap-4"><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-24 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></div>;
+
+  const p = s.pedido;
+  const errosForm = s.campos.filter((c) => c.erro).length;
+  const falhas = s.execucoes.filter((x) => !x.sucesso).length;
+
+  const copiar = async () => {
+    try {
+      await navigator.clipboard.writeText(resumoEmTexto(s));
+      toast.success("Resumo copiado. É só colar no chamado.");
+    } catch {
+      toast.error("O navegador não deixou copiar.");
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* ---------- cabeçalho ---------- */}
+      <Card className="gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link to="/admin/protocolos" className="voltar"><ArrowLeft aria-hidden="true" /> Protocolos</Link>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={copiar}><Copy /> Copiar resumo</Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link to={`/pedidos/${p.protocolo}`}><ExternalLink /> Ver como o usuário vê</Link>
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <SeloSigla>{p.processo}</SeloSigla>
+              versão {s.versao}
+              {s.versao_atual !== null && s.versao_atual !== s.versao && <span>(a publicada hoje é a {s.versao_atual})</span>}
+            </div>
+            <h1 className="text-3xl font-semibold tracking-tight">{p.nome_processo}</h1>
+            <SeloStatus status={p.status} className="self-start">{p.situacao}</SeloStatus>
+          </div>
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-xs text-muted-foreground">Protocolo</span>
+            <SeloProtocolo grande>{p.protocolo}</SeloProtocolo>
+          </div>
+        </div>
+        <dl className="grid gap-x-6 gap-y-3 border-t border-border/70 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Dado rotulo="Solicitante">{p.solicitante} <span className="font-normal text-muted-foreground">· {s.solicitante_login}</span></Dado>
+          <Dado rotulo="Aberto em">{quando(p.criada_em)}</Dado>
+          <Dado rotulo="Última mudança">{quando(s.atualizado_em)}</Dado>
+          <Dado rotulo={p.concluida_em ? "Encerrado em" : "Encerrado"}>{p.concluida_em ? quando(p.concluida_em) : "Ainda não"}</Dado>
+        </dl>
+      </Card>
+
+      {/* ---------- o que precisa de atenção ---------- */}
+      {s.alertas.length === 0 ? (
+        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <CircleCheck className="size-5 shrink-0" />
+          Nada de errado encontrado: formulário válido{s.execucoes.length ? ", automações sem erro" : ""} e etapa com responsável.
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2" role="alert">
+          {s.alertas.map((a, i) => {
+            const al = ALERTA[a.nivel];
+            const Icone = al.icone;
+            return (
+              <div key={i} className={cn("flex gap-3 rounded-xl border px-4 py-3", al.cor)}>
+                <Icone className="mt-0.5 size-5 shrink-0" />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <strong className="text-sm font-semibold">{a.titulo}</strong>
+                  {a.detalhe && <span className="text-sm break-words opacity-90">{a.detalhe}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ---------- onde está agora ---------- */}
+      {s.atual && (
+        <Card className="gap-4">
+          <div className="flex items-center gap-3">
+            <span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary"><Clock className="size-4" /></span>
+            <div>
+              <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Onde está agora</p>
+              <h2 className="text-lg font-semibold">{s.atual.titulo}</h2>
+            </div>
+          </div>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Dado rotulo={s.atual.responsavel_descricao ? `Com (${s.atual.responsavel_descricao})` : "Com"}>
+              {s.atual.responsaveis.length === 0 ? (
+                <span className="text-red-600">Ninguém</span>
+              ) : (
+                <span className="flex flex-col gap-1">
+                  {s.atual.responsaveis.map((r) => (
+                    <span key={r.login} className="inline-flex items-center gap-1.5">
+                      <UserRound className="size-3.5 text-muted-foreground" />
+                      {r.nome}
+                      <span className="font-normal text-muted-foreground">· {r.login}</span>
+                      {!r.ativo && <span className="rounded-full bg-red-50 px-1.5 text-[11px] text-red-700 ring-1 ring-red-200">sem acesso</span>}
+                    </span>
+                  ))}
+                </span>
+              )}
+            </Dado>
+            <Dado rotulo="Desde">{quando(s.atual.desde)}</Dado>
+            <Dado rotulo="Parado há">{s.atual.dias_parado === 0 ? "Menos de 1 dia" : `${s.atual.dias_parado} dia${s.atual.dias_parado === 1 ? "" : "s"}`}</Dado>
+            <Dado rotulo="Prazo">
+              {s.atual.prazo
+                ? <span className={cn(s.atual.atrasado && "text-red-600")}>{s.atual.atrasado ? "Atrasado · era até " : "Até "}{diaMes(s.atual.prazo)}</span>
+                : "Sem limite"}
+            </Dado>
+          </dl>
+        </Card>
+      )}
+
+      {/* ---------- detalhes ---------- */}
+      <Segmentado<Aba> rotulo="Detalhes do pedido" valor={aba} aoMudar={setAba}
+        opcoes={[
+          { valor: "formulario", rotulo: errosForm ? `Formulário · ${errosForm} com problema` : "Formulário" },
+          { valor: "etapas", rotulo: "Etapas e tarefas", contagem: s.tarefas.length },
+          { valor: "automacoes", rotulo: falhas ? `Automações · ${falhas} com erro` : "Automações", contagem: falhas ? undefined : s.execucoes.length },
+          { valor: "historico", rotulo: "Histórico", contagem: p.eventos.length },
+        ]} />
+
+      {aba === "formulario" && (
+        <Card className="gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              O que a pessoa preencheu. “Gravado” é o valor guardado no pedido, que é o que vai para as procedures.
+            </p>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" checked={escondidos} onChange={(e) => setEscondidos(e.target.checked)} className="size-4 accent-[var(--color-primary)]" />
+              Mostrar campos escondidos pela condição
+            </label>
+          </div>
+          {passos.map(([passo, campos]) => (
+            <div key={passo} className="flex flex-col gap-2">
+              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{passo}</h3>
+              <div className="overflow-x-auto rounded-lg border border-border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                    <tr>
+                      <th scope="col" className="w-[30%] px-3 py-2 font-semibold">Campo</th>
+                      <th scope="col" className="w-[35%] px-3 py-2 font-semibold">Valor</th>
+                      <th scope="col" className="px-3 py-2 font-semibold">Gravado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {campos.map((c) => (
+                      <tr key={c.id} className={cn("border-t border-border/70 align-top transition-colors hover:bg-muted/30",
+                        c.erro && "bg-red-50/60 hover:bg-red-50", !c.visivel && "text-muted-foreground")}>
+                        <td className="px-3 py-2.5">
+                          <span className="font-medium">{c.rotulo}</span>
+                          {c.obrigatorio && <span className="text-red-500"> *</span>}
+                          <span className="block font-mono text-[11px] text-muted-foreground">{c.id} · {c.tipo}</span>
+                          {!c.visivel && <span className="text-[11px] italic">escondido pela condição</span>}
+                        </td>
+                        <td className="px-3 py-2.5 break-words">
+                          {c.valor}
+                          {c.erro && <span className="mt-1 flex items-center gap-1 text-xs font-medium text-red-600"><CircleAlert className="size-3.5" /> {c.erro}</span>}
+                        </td>
+                        <td className="max-w-80 px-3 py-2.5 font-mono text-xs break-all text-muted-foreground">{c.bruto ?? "NULL"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </Card>
+      )}
+
+      {aba === "etapas" && (
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <Card>
+            <h2 className="text-lg font-semibold">Etapas</h2>
+            <ol className="flex flex-col">
+              {p.etapas.map((e, i) => {
+                const est = ESTADO[e.estado];
+                const Icone = est.icone;
+                return (
+                  <li key={e.id} className="relative flex gap-4 pb-5 last:pb-0">
+                    {i < p.etapas.length - 1 && <span aria-hidden="true" className="absolute top-8 bottom-0 left-[15px] w-0.5 bg-border" />}
+                    <span className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full", est.bola)}>
+                      <Icone className="size-4" strokeWidth={2.5} />
+                    </span>
+                    <span className="flex min-w-0 flex-col pt-1">
+                      <strong className="text-[15px] font-medium">{e.titulo}</strong>
+                      <span className="text-sm text-muted-foreground">
+                        {[est.rotulo, e.responsavel, e.concluida_por ? `por ${e.concluida_por}` : null].filter(Boolean).join(" · ")}
+                      </span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </Card>
+          <Card>
+            <h2 className="text-lg font-semibold">Tarefas</h2>
+            {s.tarefas.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Este pedido não teve etapas com pessoas.</p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {s.tarefas.map((t) => (
+                  <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-border p-4 transition-colors hover:border-zinc-300">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-sm font-semibold">{t.titulo}</strong>
+                      <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium ring-1",
+                        t.status === "aberta" ? "bg-indigo-50 text-indigo-700 ring-indigo-200"
+                          : t.status === "cancelada" ? "bg-zinc-100 text-zinc-600 ring-zinc-200"
+                            : t.decisao === "reprovado" ? "bg-red-50 text-red-700 ring-red-200" : "bg-emerald-50 text-emerald-700 ring-emerald-200")}>
+                        {t.status === "aberta" ? "Aberta" : t.status === "cancelada" ? "Cancelada" : DECISAO[t.decisao ?? ""] ?? "Concluída"}
+                      </span>
+                    </div>
+                    <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+                      <Dado rotulo={`Responsáveis (${t.responsavel_descricao})`}>{t.responsaveis.join(", ") || <span className="text-red-600">Ninguém</span>}</Dado>
+                      <Dado rotulo="Criada em">{quando(t.criada_em)}{t.prazo ? ` · prazo ${diaMes(t.prazo)}` : ""}</Dado>
+                      {t.concluida_por && <Dado rotulo="Decidida por">{t.concluida_por} em {quando(t.concluida_em)}</Dado>}
+                      {t.observacao && <Dado rotulo="Observação">{t.observacao}</Dado>}
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {aba === "automacoes" && (
+        <Card>
+          <h2 className="text-lg font-semibold">Chamadas de procedure</h2>
+          {s.execucoes.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhuma automação rodou neste pedido ainda.</p>
+          ) : (
+            <ul className="flex flex-col gap-4">
+              {s.execucoes.map((x, i) => (
+                <li key={i} className={cn("flex flex-col gap-3 rounded-lg border p-4", x.sucesso ? "border-border" : "border-red-200 bg-red-50/40")}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-col">
+                      <code className="font-mono text-sm font-semibold break-all">{x.procedure}</code>
+                      <span className="text-xs text-muted-foreground">{x.etapa} · {quando(x.em)} · {x.duracao_ms} ms</span>
+                    </div>
+                    <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1",
+                      x.sucesso ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-red-50 text-red-700 ring-red-200")}>
+                      {x.sucesso ? <CircleCheck className="size-3.5" /> : <CircleAlert className="size-3.5" />}
+                      {x.sucesso ? "Sucesso" : "Erro"}
+                    </span>
+                  </div>
+                  {x.erro && <p className="rounded-md border border-red-200 bg-white px-3 py-2 font-mono text-xs break-words text-red-700">{x.erro}</p>}
+                  <div className="overflow-x-auto rounded-md border border-border bg-card">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/50 text-left text-muted-foreground">
+                        <tr><th scope="col" className="px-3 py-1.5 font-semibold">Parâmetro</th><th scope="col" className="px-3 py-1.5 font-semibold">Valor enviado</th></tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(x.parametros).map(([k, v]) => (
+                          <tr key={k} className="border-t border-border/70">
+                            <td className="px-3 py-1.5 font-mono whitespace-nowrap">{k}</td>
+                            <td className="px-3 py-1.5 font-mono break-all">{v}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {x.resultado && (
+                    <p className="text-xs text-muted-foreground">Devolveu: <code className="font-mono break-all text-foreground">{x.resultado}</code></p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      {aba === "historico" && (
+        <Card>
+          <h2 className="text-lg font-semibold">Histórico</h2>
+          <ul className="flex flex-col">
+            {p.eventos.map((ev, i) => {
+              const tipo = EVENTO[ev.tipo] ?? EVENTO.tarefa;
+              const Icone = tipo.icone;
+              return (
+                <li key={i} className="flex gap-3 border-t border-border/70 py-3 first:border-t-0">
+                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", tipo.cor)}><Icone className="size-4" /></span>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-sm font-medium">{ev.tipo === "comentario" ? `${ev.usuario} comentou` : ev.titulo}</span>
+                    <span className="text-xs text-muted-foreground">{quando(ev.em)}{ev.usuario && ev.tipo !== "comentario" ? ` · por ${ev.usuario}` : ""}</span>
+                    {ev.detalhe && <p className="mt-1 rounded-lg bg-muted/60 px-3 py-2 text-sm break-words whitespace-pre-wrap">{ev.detalhe}</p>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+    </div>
+  );
+}

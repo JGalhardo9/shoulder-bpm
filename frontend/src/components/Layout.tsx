@@ -4,6 +4,7 @@ import {
   Briefcase,
   ChevronsLeft,
   ClipboardList,
+  FileSearch,
   Database,
   LayoutGrid,
   ListChecks,
@@ -18,6 +19,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useOutlet } from "react-router-dom";
 import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
+import { SinoAvisos } from "@/components/SinoAvisos";
 import { Marca } from "@/components/Marca";
 import { Avatar } from "@/components/ui/basicos";
 import {
@@ -133,6 +135,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
     { rotulo: "Construtor", para: "/admin/construtor", icone: Workflow },
     { rotulo: "Fontes de dados", para: "/admin/catalogo", icone: Database },
     { rotulo: "Fila de atenção", para: "/admin/atencao", icone: ShieldAlert },
+    { rotulo: "Protocolos", para: "/admin/protocolos", icone: FileSearch },
     { rotulo: "Log de acessos", para: "/admin/acessos", icone: ClipboardList },
   ];
   const itens = naAdmin ? admin : workspace;
@@ -181,11 +184,13 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
           className="sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-r border-border bg-card md:flex"
         >
-          <div className={cn("flex h-16 items-center px-5", recolhido && "justify-center px-0")}>
+          <div className={cn("flex h-16 items-center justify-between px-5 pr-3", recolhido && "justify-center px-0")}>
             <Link to={naAdmin ? "/admin" : "/processos"} aria-label="Ir para a tela inicial">
               <Marca compacta={recolhido} />
             </Link>
+            {!recolhido && <SinoAvisos lado="bottom" />}
           </div>
+          {recolhido && <div className="mb-2 flex justify-center"><SinoAvisos lado="right" /></div>}
 
           {usuario.eh_dev && !recolhido && (
             <div className="mx-4 mb-4 grid grid-cols-2 bg-muted p-1 rounded-xl">
@@ -235,6 +240,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
           <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur md:hidden">
             <Link to="/processos" aria-label="Ir para a tela inicial"><Marca /></Link>
             <div className="flex items-center gap-1">
+              <SinoAvisos />
               <button type="button" className="p-2" aria-label="Busca rápida" onClick={() => setBusca(true)}>
                 <Search className="size-5" />
               </button>

@@ -1,0 +1,59 @@
+/* Peças visuais das telas do Workspace: cabeçalho da página, selo de status e estado vazio. */
+import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import type { StatusPedido } from "@/api";
+import { cn } from "@/lib/utils";
+
+const COR_STATUS: Record<StatusPedido, string> = {
+  em_andamento: "bg-indigo-50 text-indigo-700 ring-indigo-200",
+  concluida: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  reprovada: "bg-red-50 text-red-700 ring-red-200",
+  erro_automacao: "bg-amber-50 text-amber-800 ring-amber-200",
+  cancelada: "bg-zinc-100 text-zinc-600 ring-zinc-200",
+};
+
+/** A situação do pedido numa pílula colorida pelo status. */
+export function SeloStatus({ status, children, className }: { status: StatusPedido; children: ReactNode; className?: string }) {
+  return (
+    <span className={cn("inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1", COR_STATUS[status], className)}>
+      <span className="size-1.5 shrink-0 rounded-full bg-current opacity-70" aria-hidden="true" />
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** Sigla do processo (ex.: CML.01) em destaque. */
+export function SeloSigla({ children }: { children: ReactNode }) {
+  return <span className="selo-sigla">{children}</span>;
+}
+
+/** Protocolo do pedido em destaque. */
+export function SeloProtocolo({ children, grande = false }: { children: ReactNode; grande?: boolean }) {
+  return <span className={cn("selo-protocolo", grande && "h-8 px-3 text-[15px]")}>#{children}</span>;
+}
+
+export function CabecalhoPagina({ titulo, subtitulo, acoes }: { titulo: ReactNode; subtitulo?: ReactNode; acoes?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex min-w-0 flex-col gap-1">
+        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">{titulo}</h1>
+        {subtitulo && <p className="text-sm text-muted-foreground">{subtitulo}</p>}
+      </div>
+      {acoes}
+    </div>
+  );
+}
+
+export function Vazio({ icone: Icone, titulo, children }: { icone: LucideIcon; titulo: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-card/50 px-6 py-14 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <Icone className="size-6" />
+      </span>
+      <div className="flex flex-col gap-1">
+        <p className="font-medium">{titulo}</p>
+        {children && <p className="text-sm text-muted-foreground">{children}</p>}
+      </div>
+    </div>
+  );
+}
