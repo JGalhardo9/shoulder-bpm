@@ -103,3 +103,15 @@
 .modelador-bpmn .djs-direct-editing-parent { font-family: Inter, sans-serif !important; }
 .modelador-bpmn .djs-context-pad .entry[data-action="append.intermediate-event"],
 .modelador-bpmn .djs-context-pad .entry[data-action="append.text-annotation"] { display: none; }
+
+/* Fluxo do pedido (Protocolos): etapas pintadas conforme o andamento */
+.fluxo-pedido .djs-element.etapa-feito .djs-visual > :is(rect, circle, polygon) { fill: #d1fae5 !important; stroke: #059669 !important; }
+.fluxo-pedido .djs-element.etapa-atual .djs-visual > :is(rect, circle, polygon) { fill: #e0e7ff !important; stroke: #4f46e5 !important; stroke-width: 3px !important; }
+.fluxo-pedido .djs-element.etapa-erro .djs-visual > :is(rect, circle, polygon) { fill: #fee2e2 !important; stroke: #dc2626 !important; stroke-width: 3px !important; }
+.fluxo-pedido .djs-element.etapa-cancelado .djs-visual > :is(rect, circle, polygon) { fill: #f4f4f5 !important; stroke: #a1a1aa !important; }
+.fluxo-pedido .djs-element.etapa-cancelado .djs-visual text { fill: #a1a1aa !important; }
+.fluxo-pedido .djs-element.seta-percorrida .djs-visual > path { stroke: #059669 !important; stroke-width: 2.5px !important; }
+.fluxo-pedido .djs-element.etapa-atual .djs-visual > rect { animation: etapa-pulsa 1.6s ease-in-out infinite; }
+@keyframes etapa-pulsa { 50% { stroke-opacity: 0.45; } }
+.fluxo-pedido, .fluxo-pedido * { user-select: none; }
+.fluxo-pedido :focus, .fluxo-pedido:focus, .fluxo-pedido .djs-container:focus { outline: none !important; box-shadow: none !important; }

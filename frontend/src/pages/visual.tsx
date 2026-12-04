@@ -29,7 +29,7 @@ export function SeloSigla({ children }: { children: ReactNode }) {
 
 /** Protocolo do pedido em destaque. */
 export function SeloProtocolo({ children, grande = false }: { children: ReactNode; grande?: boolean }) {
-  return <span className={cn("selo-protocolo", grande && "h-8 px-3 text-[15px]")}>#{children}</span>;
+  return <span className={cn("selo-protocolo", grande && "h-9 px-3.5 text-lg font-normal")}>#{children}</span>;
 }
 
 export function CabecalhoPagina({ titulo, subtitulo, acoes }: { titulo: ReactNode; subtitulo?: ReactNode; acoes?: ReactNode }) {

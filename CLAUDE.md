@@ -133,7 +133,7 @@ Procedures de aviso e de prazo, como `CML03_NOTIFICA_SLA_ATRASO_ATIVIDADE`, pode
 
 **Execução.** Sempre pelo pyodbc com parâmetros nomeados e tipados (`EXEC dbo.procedure @param = ?`), com o nome da procedure conferido contra o catálogo antes de cada chamada; nunca SQL montado com texto vindo do usuário. O sistema usa um login de banco próprio, com permissão só de `EXECUTE` nas procedures liberadas e de leitura e escrita no schema `bpm`. Só procedures marcadas como habilitadas no catálogo podem ser usadas.
 
-**Falhas.** Cada chamada gera um registro em `ExecucaoAutomacao`. A política padrão é tentar de novo 3 vezes com intervalo crescente; se ainda falhar, o pedido fica com status "Erro na automação" e cai numa fila de atenção da TI, que pode reexecutar depois de corrigir a causa. Esse é o único ponto em que a TI atua num pedido.
+**Falhas.** Cada chamada gera um registro em `ExecucaoAutomacao`. A política padrão é tentar de novo 3 vezes com intervalo crescente; se ainda falhar, **o pedido se encerra sozinho** (decidido em 04/12/2026), com status "Erro de automação". Quem pediu recebe um aviso de que o pedido foi encerrado por erro no sistema, sem o motivo técnico, e a orientação de abrir um chamado com a TI informando o protocolo. A TI vê o motivo em Administração › Protocolos.
 
 **Prazos.** Um job periódico calcula prazos em dias úteis (com calendário de feriados), manda lembrete antes do vencimento e marca atraso. Se a etapa estiver configurada para isso, o atraso repassa a tarefa ao gestor.
 
@@ -273,13 +273,16 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Tela Usuários (04/12/2026):** colunas Usuário, Acesso, Funções, Subfunção e Última entrada. Funções e subfunção são editadas na própria linha (painel lateral), e também escolhidas ao adicionar o usuário. O filtro é por **função** (e "Sem função"). As mensagens somem sozinhas depois de alguns segundos.
   - **Remover usuário (03/12/2026):** tira o acesso (o registro fica, `ativo = False`, para o histórico dos pedidos). A pessoa não entra mais (403 no login) e sai de todas as funções. Ninguém remove a si mesmo, o último admin não sai e admin pelo AD só sai pelo AD. Adicionar de novo devolve o acesso.
 - **Protocolos, o suporte dos admins (04/12/2026).** Aba em Administração (`/admin/protocolos`, logo acima do Log de acessos) para procurar qualquer pedido por protocolo, processo ou quem pediu, com o filtro "Precisam de atenção". O resumo do pedido (`backend/app/api/suporte.py`, só leitura) mostra:
-  - os alertas: erro da procedure, campo do formulário inválido, etapa sem ninguém (função vazia ou pessoas sem acesso) e atraso;
+  - os alertas: campo do formulário inválido, etapa sem ninguém (função vazia ou pessoas sem acesso) e atraso. O erro de automação não vira alerta: aparece na situação e, com o motivo, na aba Automações;
   - onde o pedido está, com quem, desde quando e o prazo;
+  - o **fluxo em imagem** (aba Fluxo, antes do Histórico; só para ver: sempre com o fluxo inteiro na tela, sem arrastar nem zoom): o desenho BPMN da versão do pedido, com as etapas feitas em verde, a atual em índigo, a com erro em vermelho e o caminho percorrido destacado (`pages/FluxoPedido.tsx`);
   - o formulário com o valor que a pessoa vê e o valor gravado, que é o que vai para as procedures;
-  - as etapas e tarefas com quem decidiu e a observação;
+  - as etapas, com quem fez cada uma e quando;
   - cada chamada de procedure com os parâmetros enviados, o retorno, o erro e a duração (o motor guarda em `Instancia.execucoes`, que no MVP é a tabela `ExecucaoAutomacao`);
   - o histórico.
 
+  Na lista, clicar no número do protocolo copia só o número (para colar numa consulta no banco).
+  As abas não mostram contagem; Formulário e Automações ficam em vermelho quando têm problema.
   A lista mostra só a etapa em que o pedido está (ou "Erro de automação", sem explicação), a última mudança e quando foi aberto; os detalhes ficam dentro do protocolo.
   Botões "Copiar resumo" (texto para colar num chamado) e "Ver como o usuário vê". No protótipo, a automação simulada do CML.01 falha de propósito quando a vendedora nova já é a do ticket, para demonstrar o suporte.
 - **Log de acessos (04/12/2026).** Aba em Administração (`/admin/acessos`) com cada entrada, saída e tentativa barrada (acesso removido): quando, quem, como entrou (Okta ou login de desenvolvimento) e IP. No protótipo fica na memória (`backend/app/infra/acessos.py`); no MVP vira `bpm.Evento`.
@@ -328,7 +331,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Acompanhar:** os pedidos da pessoa com barra de progresso, com filtro Todos / Em andamento / Encerrados.
   - **Visual novo (04/12/2026):** Processos, Preencher, Pendências, Acompanhar e a página do pedido já usam os componentes novos (peças comuns em `pages/visual.tsx`).
   - **Cancelar pedido (04/12/2026):** só o solicitante (ou um DEV), enquanto o pedido está em andamento ou com erro na automação. O motivo é obrigatório. As tarefas abertas saem das Pendências de quem estava com elas, e o pedido fica "Cancelada". Não dá para desfazer.
-  - **Erro de automação (04/12/2026):** quem não é admin vê só "Erro interno · a TI foi avisada", sem o motivo técnico (nem no histórico). O admin vê "Erro de automação" com o motivo e um atalho para o protocolo no suporte.
+  - **Erro de automação (04/12/2026):** o pedido **se encerra sozinho** e não pode mais ser cancelado. Na página do pedido aparece só "Erro de automação · pedido encerrado sozinho", para todos, sem o motivo técnico; no histórico, "Erro no sistema". Quem pediu recebe um aviso no sino. O motivo fica só em Administração › Protocolos, na aba Automações.
   - **Avisos dentro do sistema (04/12/2026):** um sino no menu (`components/SinoAvisos.tsx`). Avisa quando chega uma tarefa nova e quando um pedido em que a pessoa estava é cancelado, com um aviso flutuante e o botão "Abrir". No protótipo a tela consulta a cada 15 segundos e os avisos ficam na memória (`backend/app/infra/avisos.py`). No MVP viram uma tabela do schema `bpm`, que é a implementação "dentro do sistema" do `Notificador`.
 - **Frontend profissional (02/12/2026).** A pilha visual passa a ser:
   - **Tailwind CSS v4** e **componentes no padrão shadcn/ui sobre Radix UI**, escritos à mão em `frontend/src/components/ui/`, porque o instalador do shadcn trava pedindo respostas no terminal;

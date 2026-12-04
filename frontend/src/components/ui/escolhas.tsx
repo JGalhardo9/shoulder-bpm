@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./sobreposicoes";
 
 /** Botões lado a lado (um ativo), com o destaque deslizando entre eles. */
 export function Segmentado<T extends string>({ opcoes, valor, aoMudar, rotulo }: {
-  opcoes: { valor: T; rotulo: ReactNode; contagem?: number }[];
+  opcoes: { valor: T; rotulo: ReactNode; contagem?: number; perigo?: boolean }[]; // perigo: botão em vermelho
   valor: T;
   aoMudar: (v: T) => void;
   rotulo: string;
@@ -27,13 +27,15 @@ export function Segmentado<T extends string>({ opcoes, valor, aoMudar, rotulo }:
             onClick={() => aoMudar(o.valor)}
             className={cn(
               "relative inline-flex h-8 items-center gap-2 px-3 text-[13px] font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
-              ativo ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+              o.perigo
+                ? "text-red-600 hover:text-red-700"
+                : ativo ? "text-foreground" : "text-muted-foreground hover:text-foreground",
             )}
           >
             {ativo && (
               <motion.span
                 layoutId={`seg-${id}`}
-                className="absolute inset-0 bg-card shadow-sm ring-1 ring-black/5 rounded-lg"
+                className={cn("absolute inset-0 shadow-sm ring-1 rounded-lg", o.perigo ? "bg-red-50 ring-red-200" : "bg-card ring-black/5")}
                 transition={{ type: "spring", stiffness: 500, damping: 38 }}
               />
             )}

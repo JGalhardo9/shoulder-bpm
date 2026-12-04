@@ -19,18 +19,17 @@ import { Button } from "@/components/ui/button";
 import { Segmentado } from "@/components/ui/escolhas";
 import { cn } from "@/lib/utils";
 import { diaMes, quando } from "./formatos";
+import FluxoPedido from "./FluxoPedido";
 import { ESTADO, EVENTO } from "./PedidoDetalhe";
 import { SeloProtocolo, SeloSigla, SeloStatus } from "./visual";
 
-type Aba = "formulario" | "etapas" | "automacoes" | "historico";
+type Aba = "fluxo" | "formulario" | "etapas" | "automacoes" | "historico";
 
 const ALERTA: Record<AlertaSuporte["nivel"], { icone: LucideIcon; cor: string }> = {
   erro: { icone: CircleAlert, cor: "border-red-200 bg-red-50 text-red-800" },
   atencao: { icone: TriangleAlert, cor: "border-amber-200 bg-amber-50 text-amber-900" },
   info: { icone: Info, cor: "border-border bg-muted/50 text-foreground" },
 };
-
-const DECISAO: Record<string, string> = { aprovado: "Aprovou", reprovado: "Reprovou", concluido: "Concluiu" };
 
 /** Texto simples com o resumo do pedido, para colar num chamado ou numa conversa. */
 function resumoEmTexto(s: Suporte) {
@@ -102,6 +101,16 @@ export default function ProtocoloSuporte() {
   const errosForm = s.campos.filter((c) => c.erro).length;
   const falhas = s.execucoes.filter((x) => !x.sucesso).length;
 
+  // clicar no número copia só o protocolo, para colar numa consulta no banco
+  const copiarProtocolo = async () => {
+    try {
+      await navigator.clipboard.writeText(p.protocolo);
+      toast.success(`Protocolo ${p.protocolo} copiado.`);
+    } catch {
+      toast.error("O navegador não deixou copiar.");
+    }
+  };
+
   const copiar = async () => {
     try {
       await navigator.clipboard.writeText(resumoEmTexto(s));
@@ -124,20 +133,25 @@ export default function ProtocoloSuporte() {
             </Button>
           </div>
         </div>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <SeloSigla>{p.processo}</SeloSigla>
               versão {s.versao}
               {s.versao_atual !== null && s.versao_atual !== s.versao && <span>(a publicada hoje é a {s.versao_atual})</span>}
             </div>
-            <h1 className="text-3xl font-semibold tracking-tight">{p.nome_processo}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <h1 className="text-3xl font-semibold tracking-tight">{p.nome_processo}</h1>
+              <span className="inline-flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Protocolo</span>
+                <button type="button" title="Copiar o protocolo" aria-label={`Copiar o protocolo ${p.protocolo}`}
+                  onClick={() => void copiarProtocolo()}
+                  className="group/copiar inline-flex items-center gap-1.5 rounded-lg transition-transform active:scale-95">
+                  <SeloProtocolo grande>{p.protocolo}</SeloProtocolo>
+                  <Copy className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover/copiar:opacity-100" />
+                </button>
+              </span>
+            </div>
             <SeloStatus status={p.status} className="self-start">{p.situacao}</SeloStatus>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <span className="text-xs text-muted-foreground">Protocolo</span>
-            <SeloProtocolo grande>{p.protocolo}</SeloProtocolo>
-          </div>
         </div>
         <dl className="grid gap-x-6 gap-y-3 border-t border-border/70 pt-4 sm:grid-cols-2 lg:grid-cols-4">
           <Dado rotulo="Solicitante">{p.solicitante} <span className="font-normal text-muted-foreground">· {s.solicitante_login}</span></Dado>
@@ -148,12 +162,7 @@ export default function ProtocoloSuporte() {
       </Card>
 
       {/* ---------- o que precisa de atenção ---------- */}
-      {s.alertas.length === 0 ? (
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <CircleCheck className="size-5 shrink-0" />
-          Nada de errado encontrado: formulário válido{s.execucoes.length ? ", automações sem erro" : ""} e etapa com responsável.
-        </div>
-      ) : (
+      {s.alertas.length > 0 && (
         <div className="flex flex-col gap-2" role="alert">
           {s.alertas.map((a, i) => {
             const al = ALERTA[a.nivel];
@@ -212,11 +221,19 @@ export default function ProtocoloSuporte() {
       {/* ---------- detalhes ---------- */}
       <Segmentado<Aba> rotulo="Detalhes do pedido" valor={aba} aoMudar={setAba}
         opcoes={[
-          { valor: "formulario", rotulo: errosForm ? `Formulário · ${errosForm} com problema` : "Formulário" },
-          { valor: "etapas", rotulo: "Etapas e tarefas", contagem: s.tarefas.length },
-          { valor: "automacoes", rotulo: falhas ? `Automações · ${falhas} com erro` : "Automações", contagem: falhas ? undefined : s.execucoes.length },
-          { valor: "historico", rotulo: "Histórico", contagem: p.eventos.length },
+          { valor: "formulario", rotulo: "Formulário", perigo: errosForm > 0 },
+          { valor: "etapas", rotulo: "Etapas" },
+          { valor: "automacoes", rotulo: "Automações", perigo: falhas > 0 },
+          { valor: "fluxo", rotulo: "Fluxo" },
+          { valor: "historico", rotulo: "Histórico" },
         ]} />
+
+      {aba === "fluxo" && (
+        <Card className="gap-4">
+          <h2 className="text-lg font-semibold">Fluxo do processo <span className="text-sm font-normal text-muted-foreground">· versão {s.versao}</span></h2>
+          <FluxoPedido xml={s.bpmn} estados={s.estados} />
+        </Card>
+      )}
 
       {aba === "formulario" && (
         <Card className="gap-5">
@@ -267,7 +284,7 @@ export default function ProtocoloSuporte() {
       )}
 
       {aba === "etapas" && (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <div>
           <Card>
             <h2 className="text-lg font-semibold">Etapas</h2>
             <ol className="flex flex-col">
@@ -283,41 +300,13 @@ export default function ProtocoloSuporte() {
                     <span className="flex min-w-0 flex-col pt-1">
                       <strong className="text-[15px] font-medium">{e.titulo}</strong>
                       <span className="text-sm text-muted-foreground">
-                        {[est.rotulo, e.responsavel, e.concluida_por ? `por ${e.concluida_por}` : null].filter(Boolean).join(" · ")}
+                        {[est.rotulo, e.concluida_por ? `por ${e.concluida_por} em ${quando(e.concluida_em)}` : e.responsavel].filter(Boolean).join(" · ")}
                       </span>
                     </span>
                   </li>
                 );
               })}
             </ol>
-          </Card>
-          <Card>
-            <h2 className="text-lg font-semibold">Tarefas</h2>
-            {s.tarefas.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Este pedido não teve etapas com pessoas.</p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {s.tarefas.map((t) => (
-                  <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-border p-4 transition-colors hover:border-zinc-300">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong className="text-sm font-semibold">{t.titulo}</strong>
-                      <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium ring-1",
-                        t.status === "aberta" ? "bg-indigo-50 text-indigo-700 ring-indigo-200"
-                          : t.status === "cancelada" ? "bg-zinc-100 text-zinc-600 ring-zinc-200"
-                            : t.decisao === "reprovado" ? "bg-red-50 text-red-700 ring-red-200" : "bg-emerald-50 text-emerald-700 ring-emerald-200")}>
-                        {t.status === "aberta" ? "Aberta" : t.status === "cancelada" ? "Cancelada" : DECISAO[t.decisao ?? ""] ?? "Concluída"}
-                      </span>
-                    </div>
-                    <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-                      <Dado rotulo={`Responsáveis (${t.responsavel_descricao})`}>{t.responsaveis.join(", ") || <span className="text-red-600">Ninguém</span>}</Dado>
-                      <Dado rotulo="Criada em">{quando(t.criada_em)}{t.prazo ? ` · prazo ${diaMes(t.prazo)}` : ""}</Dado>
-                      {t.concluida_por && <Dado rotulo="Decidida por">{t.concluida_por} em {quando(t.concluida_em)}</Dado>}
-                      {t.observacao && <Dado rotulo="Observação">{t.observacao}</Dado>}
-                    </dl>
-                  </li>
-                ))}
-              </ul>
-            )}
           </Card>
         </div>
       )}

@@ -327,7 +327,6 @@ export interface Pedido {
   dados: { titulo: string; campos: { rotulo: string; valor: string; linhas: Record<string, string>[] | null }[] }[];
   minha_tarefa: { id: number; titulo: string; tipo: string; versao: number } | null;
   pode_cancelar: boolean;
-  motivo_erro: string | null; // só vem para admins
 }
 
 // ---------- protocolos (suporte dos admins) ----------
@@ -408,6 +407,8 @@ export interface Suporte {
     erro: string | null;
     duracao_ms: number;
   }[];
+  bpmn: string;
+  estados: Record<string, string>;
 }
 
 /** Erro 422 da API com mensagens por campo. */

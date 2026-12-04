@@ -17,7 +17,8 @@ from pydantic import BaseModel
 from app.api.deps import RepoUsuariosDep, UsuarioDep, usuario_dev
 from app.api.pedidos import Pedido, _nomes, _pedido, _situacao, _texto, _versao_do_pedido
 from app.api.processos import CatalogoDep, RepoDep, agora_local
-from app.construtor.definicao import Processo
+from app.construtor.bpmn import gerar as gerar_bpmn
+from app.construtor.definicao import Processo, TipoEtapa
 from app.formularios.esquema import TipoCampo
 from app.formularios.validacao import campos_visiveis, validar_respostas
 from app.motor.motor import Instancia, Status
@@ -25,7 +26,7 @@ from app.motor.motor import Instancia, Status
 router = APIRouter(prefix="/api/admin", tags=["suporte"], dependencies=[Depends(usuario_dev)])
 
 Filtro = Literal["todos", "abertos", "atencao", "encerrados"]
-ABERTOS = (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO)
+ABERTOS = (Status.EM_ANDAMENTO,)
 
 
 # ---------- modelos ----------
@@ -119,6 +120,8 @@ class Suporte(BaseModel):
     campos: list[CampoSuporte]
     tarefas: list[TarefaSuporte]
     execucoes: list[ExecucaoSuporte]
+    bpmn: str  # desenho da versão em que o pedido foi aberto
+    estados: dict[str, str]  # etapa -> feito, atual, erro, pendente ou cancelado
 
 
 # ---------- apoio ----------
@@ -140,17 +143,21 @@ def _atualizado(inst: Instancia) -> datetime:
     return inst.eventos[-1].em if inst.eventos else inst.criada_em
 
 
+def _estados(p: Processo, pedido: Pedido, inst: Instancia) -> dict[str, str]:
+    """Estado de cada etapa, para pintar o desenho do fluxo."""
+    estados = {e.id: e.estado for e in pedido.etapas}
+    passou = {e.etapa_id for e in inst.eventos if e.etapa_id}
+    for etapa in p.etapas:
+        if etapa.tipo == TipoEtapa.INICIO:
+            estados[etapa.id] = "feito"
+        elif etapa.id not in estados:  # regras e avisos: feitos se o pedido passou por eles
+            estados[etapa.id] = "feito" if etapa.id in passou else "pendente"
+    return estados
+
+
 def _alertas(inst: Instancia, p: Processo, ativos: dict[str, bool], hoje: date) -> list[Alerta]:
     saida: list[Alerta] = []
-    if inst.status == Status.ERRO_AUTOMACAO:
-        erro = next((e for e in reversed(inst.eventos) if e.tipo == "erro"), None)
-        saida.append(
-            Alerta(
-                nivel="erro",
-                titulo=erro.titulo if erro else "Erro na automação",
-                detalhe=(erro.detalhe if erro and erro.detalhe else None),
-            )
-        )
+    # o erro de automação já aparece na situação e na aba Automações: não vira alerta
     erros_form = validar_respostas(p.formulario, inst.dados)
     if erros_form:
         n = len(erros_form)
@@ -259,7 +266,8 @@ def _resumo(
         atrasado=bool(t and t.prazo and t.prazo < hoje),
         criada_em=inst.criada_em,
         atualizado_em=_atualizado(inst),
-        alertas=sum(1 for a in _alertas(inst, p, ativos, hoje) if a.nivel != "info"),
+        alertas=sum(1 for a in _alertas(inst, p, ativos, hoje) if a.nivel != "info")
+        + (inst.status == Status.ERRO_AUTOMACAO),
     )
 
 
@@ -331,8 +339,11 @@ def detalhar(
     ativos = {u.login: u.ativo for u in usuarios.listar()}
     hoje = agora_local().date()
     atual = repo.obter(inst.processo)
+    pedido = _pedido(inst, p, usuario, nomes, catalogo)
     return Suporte(
-        pedido=_pedido(inst, p, usuario, nomes, catalogo),
+        pedido=pedido,
+        bpmn=p.bpmn or gerar_bpmn(p)[0],
+        estados=_estados(p, pedido, inst),
         versao=inst.versao_processo,
         versao_atual=atual.versao if atual else None,
         solicitante_login=inst.solicitante,

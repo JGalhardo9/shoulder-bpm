@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api", tags=["pedidos"])
 SITUACAO = {
     Status.CONCLUIDA: "Concluída",
     Status.REPROVADA: "Reprovada",
-    Status.ERRO_AUTOMACAO: "Erro interno · a TI foi avisada",
+    Status.ERRO_AUTOMACAO: "Encerrado por erro no sistema",
     Status.CANCELADA: "Cancelada",
 }
 
@@ -102,7 +102,6 @@ class Pedido(BaseModel):
     dados: list[PassoLido]
     minha_tarefa: TarefaAberta | None
     pode_cancelar: bool = False  # quem pediu (ou um admin), enquanto o pedido está aberto
-    motivo_erro: str | None = None  # só para admins: o que a automação respondeu
 
 
 class Cancelamento(BaseModel):
@@ -250,7 +249,7 @@ def _situacao(inst: Instancia, nomes: dict[str, str], admin: bool = False) -> st
 
 
 def _pode_cancelar(inst: Instancia, usuario: UsuarioLogado) -> bool:
-    aberto = inst.status in (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO)
+    aberto = inst.status == Status.EM_ANDAMENTO
     return aberto and (usuario.login == inst.solicitante or usuario.eh_dev)
 
 
@@ -287,21 +286,23 @@ def _pedido(
         criada_em=inst.criada_em,
         concluida_em=inst.concluida_em,
         etapas=_etapas(p, inst, nomes),
-        eventos=[_evento(e, nomes, usuario.eh_dev) for e in reversed(inst.eventos)],
+        eventos=[_evento(e, nomes) for e in reversed(inst.eventos)],
         dados=_dados_legiveis(p, inst, catalogo),
         minha_tarefa=minha,
         pode_cancelar=_pode_cancelar(inst, usuario),
-        motivo_erro=_motivo_erro(inst) if usuario.eh_dev else None,
     )
 
 
-def _evento(e: Evento, nomes: dict[str, str], admin: bool) -> EventoSaida:
-    """Quem não é admin vê só que houve um erro interno; o motivo técnico fica com a TI."""
-    if e.tipo == "erro" and not admin:
+def _evento(e: Evento, nomes: dict[str, str]) -> EventoSaida:
+    """No histórico o erro aparece só como "Erro no sistema", para todos.
+
+    O motivo técnico fica só na aba Automações do protocolo (Administração).
+    """
+    if e.tipo == "erro":
         return EventoSaida(
             em=e.em,
             tipo=e.tipo,
-            titulo="Erro interno · a TI foi avisada",
+            titulo="Erro no sistema",
             detalhe=None,
             usuario=None,
         )
@@ -312,13 +313,6 @@ def _evento(e: Evento, nomes: dict[str, str], admin: bool) -> EventoSaida:
         detalhe=e.detalhe,
         usuario=nomes.get(e.usuario, e.usuario) if e.usuario else None,
     )
-
-
-def _motivo_erro(inst: Instancia) -> str | None:
-    if inst.status != Status.ERRO_AUTOMACAO:
-        return None
-    erro = next((e for e in reversed(inst.eventos) if e.tipo == "erro"), None)
-    return erro.detalhe or erro.titulo if erro else None
 
 
 def _instancia_visivel(repo: RepoDep, protocolo: str, usuario: UsuarioLogado) -> Instancia:

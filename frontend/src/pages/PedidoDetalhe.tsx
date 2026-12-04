@@ -44,6 +44,7 @@ export const EVENTO: Record<string, { icone: LucideIcon; cor: string }> = {
   erro: { icone: CircleAlert, cor: "bg-amber-50 text-amber-700" },
   concluido: { icone: CircleCheck, cor: "bg-emerald-50 text-emerald-600" },
   cancelado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
+  encerrado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
   comentario: { icone: MessageSquare, cor: "bg-indigo-50 text-indigo-600" },
 };
 
@@ -177,19 +178,19 @@ export default function PedidoDetalhe() {
             </Button>
           )}
         </div>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <SeloSigla>{pedido.processo}</SeloSigla>
               aberto por <strong className="font-medium text-foreground">{pedido.solicitante}</strong> em {quando(pedido.criada_em)}
             </div>
-            <h1 className="text-3xl font-semibold tracking-tight">{pedido.nome_processo}</h1>
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <h1 className="text-3xl font-semibold tracking-tight">{pedido.nome_processo}</h1>
+              <span className="inline-flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Protocolo</span>
+                <SeloProtocolo grande>{pedido.protocolo}</SeloProtocolo>
+              </span>
+            </div>
             <SeloStatus status={pedido.status} className="self-start">{pedido.situacao}</SeloStatus>
-          </div>
-          <div className="flex flex-col items-end gap-1">
-            <span className="text-xs text-muted-foreground">Protocolo</span>
-            <SeloProtocolo grande>{pedido.protocolo}</SeloProtocolo>
-          </div>
         </div>
       </Card>
 
@@ -207,22 +208,9 @@ export default function PedidoDetalhe() {
       )}
 
       {pedido.status === "erro_automacao" && (
-        <div role="alert" className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <CircleAlert className="mt-0.5 size-5 shrink-0" />
-          {!pedido.motivo_erro ? (
-            <span>
-              <strong className="font-semibold">Deu um erro interno ao processar o pedido.</strong> A TI já foi avisada e vai resolver.
-              Não precisa fazer nada nem abrir outro pedido.
-            </span>
-          ) : (
-            <span className="flex min-w-0 flex-col gap-1">
-              <strong className="font-semibold">Erro de automação</strong>
-              <span className="break-words">{pedido.motivo_erro}</span>
-              <Link to={`/admin/protocolos/${pedido.protocolo}`} className="self-start font-medium underline-offset-2 hover:underline">
-                Ver os detalhes no suporte
-              </Link>
-            </span>
-          )}
+        <div role="alert" className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <CircleAlert className="size-5 shrink-0" />
+          <strong className="font-semibold">Erro de automação · pedido encerrado sozinho</strong>
         </div>
       )}
 

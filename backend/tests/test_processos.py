@@ -292,8 +292,7 @@ def test_suporte_procura_e_mostra_tudo_do_pedido(c: TestClient) -> None:
 
     s = c.get(f"/api/admin/protocolos/{falha}").json()
     assert s["pedido"]["status"] == "erro_automacao"
-    assert s["alertas"][0]["nivel"] == "erro"
-    assert "E101" in s["alertas"][0]["detalhe"]
+    assert s["alertas"] == []  # o motivo fica só na aba Automações
     x = s["execucoes"][0]
     assert (x["procedure"], x["sucesso"]) == ("CML01_ALTERAR_VENDEDOR_VENDA_NEW", False)
     assert x["parametros"]["@nova_vendedora"] == "E101"
@@ -314,6 +313,10 @@ def test_suporte_mostra_com_quem_esta_e_avisa_quando_ninguem_pode_fazer(c: TestC
     entrar(c, "admin")
     s = c.get(f"/api/admin/protocolos/{protocolo}").json()
     assert s["atual"]["titulo"] == "Aprovação Gerência Comercial"
+    assert "<bpmn:definitions" in s["bpmn"]
+    assert s["estados"]["aprovacao_gerencia"] == "atual"
+    assert s["estados"]["alterar_vendedora"] == "pendente"
+    assert 'id="aprovacao_gerencia"' in s["bpmn"]
     assert [p["login"] for p in s["atual"]["responsaveis"]] == ["bruno.costa"]
     assert s["alertas"] == []
 
@@ -344,15 +347,23 @@ def test_erro_de_automacao_so_admin_ve_o_motivo(c: TestClient) -> None:
 
     entrar(c, "ana.ribeiro")
     p = c.get(f"/api/pedidos/{protocolo}").json()
-    assert p["situacao"] == "Erro interno · a TI foi avisada"
-    assert p["motivo_erro"] is None
+    assert p["situacao"] == "Encerrado por erro no sistema"
+    assert p["concluida_em"] is not None and not p["pode_cancelar"]
+    encerrado = p["eventos"][0]
+    assert encerrado["tipo"] == "encerrado" and "erro no sistema" in encerrado["detalhe"]
+    assert "E101" not in encerrado["detalhe"]
+    aviso = c.get("/api/avisos").json()["avisos"][0]
+    assert aviso["titulo"] == f"Pedido #{protocolo} encerrado" and "E101" not in aviso["texto"]
+    assert "motivo_erro" not in p
     erro = next(e for e in p["eventos"] if e["tipo"] == "erro")
     assert erro["detalhe"] is None and "E101" not in erro["titulo"]
 
     entrar(c, "admin")
     p = c.get(f"/api/pedidos/{protocolo}").json()
     assert p["situacao"] == "Erro de automação"
-    assert "E101" in p["motivo_erro"]
+    assert "motivo_erro" not in p  # o motivo fica só no protocolo
+    erro = next(e for e in p["eventos"] if e["tipo"] == "erro")
+    assert (erro["titulo"], erro["detalhe"]) == ("Erro no sistema", None)
     assert c.get(f"/api/admin/protocolos?busca={protocolo}").json()[0]["situacao"] == (
         "Erro de automação"
     )

@@ -91,6 +91,15 @@ def criar_motor(
                 inst.protocolo,
             )
 
+    def avisar_encerrado(inst: Instancia) -> None:
+        deps.get_avisos().registrar(
+            inst.solicitante,
+            "cancelado",
+            f"Pedido #{inst.protocolo} encerrado",
+            "Deu um erro no sistema. Abra um chamado com a TI para resolver.",
+            inst.protocolo,
+        )
+
     return Motor(
         executor=catalogo,
         relogio=agora_local,
@@ -99,6 +108,7 @@ def criar_motor(
         membros_da_funcao=funcoes.membros if funcoes else lambda _f: (),
         ao_mudar=exportar_pedido,
         ao_criar_tarefa=avisar_tarefa,
+        ao_encerrar_por_erro=avisar_encerrado,
     )
 
 

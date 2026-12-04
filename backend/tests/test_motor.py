@@ -163,9 +163,12 @@ def test_regra_desvia_o_caminho() -> None:
     assert muitos.tarefa_aberta() is not None
 
 
-def test_erro_na_automacao_para_o_pedido() -> None:
+def test_erro_na_automacao_encerra_o_pedido_sozinho() -> None:
     inst = _inst()
     _motor(ExecutorFalso(falhar=True)).iniciar(_processo([AUTOMACAO, FIM]), inst)
     assert inst.status == Status.ERRO_AUTOMACAO
-    assert inst.eventos[-1].tipo == "erro"
-    assert inst.eventos[-1].detalhe == "timeout"
+    assert inst.concluida_em is not None and inst.etapa_atual is None
+    assert inst.eventos[-2].tipo == "erro"
+    assert inst.eventos[-2].detalhe == "timeout"
+    assert inst.eventos[-1].tipo == "encerrado"
+    assert "timeout" not in (inst.eventos[-1].detalhe or "")

@@ -139,7 +139,10 @@ class Motor:
         gerentes_da_loja: Callable[[str], tuple[str, ...]] = lambda _l: (),
         ao_mudar: Callable[[Processo, "Instancia"], None] = lambda _p, _i: None,
         ao_criar_tarefa: Callable[["Tarefa", "Instancia"], None] = lambda _t, _i: None,
+        ao_encerrar_por_erro: Callable[["Instancia"], None] = lambda _i: None,
     ) -> None:
+        # avisa quem pediu que o pedido foi encerrado por erro
+        self._ao_encerrar_por_erro = ao_encerrar_por_erro
         # avisa os responsáveis (no protótipo, o aviso dentro do sistema; no MVP, também e-mail)
         self._ao_criar_tarefa = ao_criar_tarefa
         # chamado depois de cada mudança do pedido (ex.: exportar os dados da transação)
@@ -212,7 +215,7 @@ class Motor:
 
     def cancelar(self, processo: Processo, inst: Instancia, usuario: str, motivo: str) -> None:
         """Encerra o pedido sem concluir; as tarefas abertas saem da lista de quem as tinha."""
-        if inst.status not in (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO):
+        if inst.status != Status.EM_ANDAMENTO:
             raise DecisaoInvalida("Este pedido já foi encerrado e não pode ser cancelado.")
         motivo = motivo.strip()
         if not motivo:
@@ -320,18 +323,31 @@ class Motor:
 
         try:
             linhas = self._executor.executar(etapa.procedure, params)
-        except Exception as erro:  # qualquer falha da procedure vai para a fila de atenção
+        except Exception as erro:  # falha da procedure: o pedido se encerra sozinho
             registrar(False, [], str(erro))
+            agora = self._agora()
             inst.status = Status.ERRO_AUTOMACAO
+            inst.etapa_atual = None
+            inst.concluida_em = agora
             inst.eventos.append(
                 Evento(
-                    self._agora(),
+                    agora,
                     "erro",
                     f"{etapa.titulo}: erro na automação",
                     str(erro),
                     etapa_id=etapa.id,
                 )
             )
+            inst.eventos.append(
+                Evento(
+                    agora,
+                    "encerrado",
+                    "Pedido encerrado automaticamente",
+                    "O pedido foi encerrado porque deu um erro no sistema. "
+                    "Abra um chamado com a TI informando o protocolo para resolver a situação.",
+                )
+            )
+            self._ao_encerrar_por_erro(inst)
             return False
         registrar(True, [dict(linha) for linha in linhas], None)
         resultado = str(linhas[0].get("resultado")) if linhas and "resultado" in linhas[0] else None
