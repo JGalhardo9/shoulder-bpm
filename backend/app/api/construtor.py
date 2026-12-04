@@ -284,6 +284,27 @@ def restaurar_versao(codigo: str, versao: int, repo: RepoDep, catalogo: Catalogo
     return _saida(repo, repo.salvar_rascunho(_com_desenho(p)), catalogo)
 
 
+@router.delete(
+    "/construtor/processos/{codigo}/versoes/{versao}", status_code=status.HTTP_204_NO_CONTENT
+)
+def apagar_versao(codigo: str, versao: int, eu: DevDep, repo: RepoDep) -> None:
+    """Só sem pedidos (eles terminam na versão em que começaram) e nunca a única."""
+    todas = repo.versoes(codigo)
+    if not any(p.versao == versao for p in todas):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão não encontrada")
+    if any(i.versao_processo == versao for i in repo.instancias_do_processo(codigo)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"A versão {versao} tem pedidos, por isso não pode ser apagada.",
+        )
+    if len(todas) == 1:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "É a única versão publicada. Para tirar o processo do ar, use Apagar processo.",
+        )
+    repo.apagar_versao(codigo, versao)
+
+
 @router.delete("/construtor/processos/{codigo}", status_code=status.HTTP_204_NO_CONTENT)
 def apagar(codigo: str, eu: DevDep, repo: RepoDep) -> None:
     """Some do Workspace e do Construtor; os pedidos já feitos continuam consultáveis."""

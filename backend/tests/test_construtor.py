@@ -358,3 +358,28 @@ def test_verificacao_dos_valores_por_condicao() -> None:
     assert any("regra 1" in m and "nao_existe" in m for m in msgs)
     assert any("regra 2" in m and "próprio componente" in m for m in msgs)
     assert any("regra 2" in m and "não está nas opções" in m for m in msgs)
+
+
+def test_apagar_versao(c: TestClient) -> None:
+    # única versão: não apaga
+    assert c.delete(f"{URL}/CML.01/versoes/1").status_code == 409
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    c.put(f"{URL}/CML.01/rascunho", json=p)
+    assert c.post(f"{URL}/CML.01/publicar").json()["versao_publicada"] == 2
+
+    # versão com pedido: não apaga
+    entrar(c, "ana.ribeiro")
+    enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "admin")
+    r = c.delete(f"{URL}/CML.01/versoes/2")
+    assert r.status_code == 409
+    assert "tem pedidos" in r.json()["detail"]
+
+    # versão 3 sem pedidos: apaga e a 2 volta ao ar
+    c.put(f"{URL}/CML.01/rascunho", json=p)
+    assert c.post(f"{URL}/CML.01/publicar").json()["versao_publicada"] == 3
+    assert c.delete(f"{URL}/CML.01/versoes/3").status_code == 204
+    versoes = c.get(f"{URL}/CML.01/versoes").json()
+    assert [v["versao"] for v in versoes] == [2, 1]
+    assert versoes[0]["atual"]
+    assert c.get(f"{URL}/CML.01/rascunho").json()["processo"]["versao"] == 3

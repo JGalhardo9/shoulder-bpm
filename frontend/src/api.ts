@@ -563,6 +563,8 @@ export const api = {
       `/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes/${versao}/restaurar`,
       { method: "POST" },
     ),
+  apagarVersao: (codigo: string, versao: number) =>
+    semCorpo(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes/${versao}`, "DELETE"),
   apagarProcesso: (codigo: string) =>
     semCorpo(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}`, "DELETE"),
 };

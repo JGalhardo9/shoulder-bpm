@@ -118,6 +118,18 @@ class RepositorioProcessosMemoria:
         self._rascunhos[p.codigo] = p
         return p
 
+    def apagar_versao(self, codigo: str, versao: int) -> None:
+        """Só para versão sem pedidos (quem chama confere). Se era a do ar, a anterior volta."""
+        self._versoes[codigo] = [p for p in self._versoes.get(codigo, []) if p.versao != versao]
+        self._publicacoes[codigo] = [
+            x for x in self._publicacoes.get(codigo, []) if x.versao != versao
+        ]
+        rascunho = self._rascunhos.get(codigo)
+        if rascunho is not None:  # o rascunho fica com o número seguinte ao da versão no ar
+            self._rascunhos[codigo] = rascunho.model_copy(
+                update={"versao": self._versoes[codigo][-1].versao + 1}
+            )
+
     def descartar_rascunho(self, codigo: str) -> None:
         self._rascunhos.pop(codigo, None)
 

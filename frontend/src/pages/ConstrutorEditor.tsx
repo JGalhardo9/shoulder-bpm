@@ -35,6 +35,7 @@ export default function ConstrutorEditor() {
   const [processo, setProcesso] = useState<Processo | null>(null);
   const [problemas, setProblemas] = useState<ProblemaVerificacao[]>([]);
   const [versaoPublicada, setVersaoPublicada] = useState<number | null>(null);
+  const [confirmarPublicar, setConfirmarPublicar] = useState(false);
   const [catalogo, setCatalogo] = useState<ProcedureCatalogo[]>([]);
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
@@ -108,6 +109,7 @@ export default function ConstrutorEditor() {
     ) : null;
 
   const publicar = async () => {
+    setConfirmarPublicar(false);
     setAviso(null);
     try {
       window.clearTimeout(timer.current);
@@ -323,7 +325,12 @@ export default function ConstrutorEditor() {
       )}
 
       {aba === "versoes" && (
-        <Versoes codigo={processo.codigo} temAlteracoes aoRestaurar={() => void recarregarRascunho()} />
+        <Versoes codigo={processo.codigo} temAlteracoes aoRestaurar={() => void recarregarRascunho()}
+          aoApagar={() => void api.rascunho(processo.codigo).then((r) => {
+            setProcesso(r.processo);
+            setProblemas(r.problemas);
+            setVersaoPublicada(r.versao_publicada);
+          })} />
       )}
 
       <Confirmacao
@@ -333,6 +340,19 @@ export default function ConstrutorEditor() {
         botao="Apagar processo"
         aoConfirmar={() => void apagar()}
         aoFechar={() => setApagando(false)}
+      />
+
+      <Confirmacao
+        aberto={confirmarPublicar}
+        titulo={`Publicar a versão ${processo.versao}?`}
+        texto={versaoPublicada
+          ? `Vai ser criada a versão ${processo.versao}, e os pedidos novos passam a usá-la. Os pedidos em andamento terminam na versão ${versaoPublicada}.`
+          : `Vai ser criada a versão ${processo.versao}, e o processo entra no ar: as pessoas já poderão abrir pedidos.`}
+        botao={`Publicar versão ${processo.versao}`}
+        perigo={false}
+        icone={<Rocket />}
+        aoConfirmar={() => void publicar()}
+        aoFechar={() => setConfirmarPublicar(false)}
       />
 
       {aba === "formulario" && (
@@ -377,7 +397,7 @@ export default function ConstrutorEditor() {
             </ul>
           )}
           <div className="flex flex-wrap gap-2 border-t border-border/70 pt-4">
-            <Button type="button" size="lg" disabled={problemas.length > 0 || salvo === "salvando"} onClick={publicar}>
+            <Button type="button" size="lg" disabled={problemas.length > 0 || salvo === "salvando"} onClick={() => setConfirmarPublicar(true)}>
               {problemas.length === 0 ? <Rocket /> : <CloudUpload />} Publicar versão {processo.versao}
             </Button>
             {versaoPublicada && (

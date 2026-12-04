@@ -1,7 +1,7 @@
 /* Versões publicadas de um processo: ver o desenho de qualquer uma e restaurar como rascunho. */
 import NavigatedViewer from "bpmn-js/lib/NavigatedViewer";
 import { motion } from "motion/react";
-import { History, RotateCcw } from "lucide-react";
+import { History, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type Processo, type VersaoProcesso } from "@/api";
 import { toast } from "@/components/ui/avisos";
@@ -24,25 +24,45 @@ function Desenho({ xml }: { xml: string }) {
   return <div ref={ref} className="modelador-bpmn h-[460px] w-full" />;
 }
 
-export default function Versoes({ codigo, temAlteracoes, aoRestaurar }: {
+export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }: {
   codigo: string;
   temAlteracoes: boolean;
   aoRestaurar: () => void;
+  /** Depois de apagar: a versão no ar e o número do rascunho podem ter mudado. */
+  aoApagar: () => void;
 }) {
   const [versoes, setVersoes] = useState<VersaoProcesso[] | null>(null);
   const [escolhida, setEscolhida] = useState<number | null>(null);
   const [processo, setProcesso] = useState<Processo | null>(null);
   const [confirmar, setConfirmar] = useState(false);
+  const [confirmarApagar, setConfirmarApagar] = useState(false);
   const [ocupado, setOcupado] = useState(false);
 
-  useEffect(() => {
+  const carregar = () =>
     api.versoes(codigo)
       .then((v) => {
         setVersoes(v);
         setEscolhida(v[0]?.versao ?? null);
       })
       .catch((e: Error) => toast.error(e.message));
-  }, [codigo]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void carregar(), [codigo]);
+
+  const apagar = async () => {
+    if (escolhida === null) return;
+    setOcupado(true);
+    try {
+      await api.apagarVersao(codigo, escolhida);
+      toast.success(`Versão ${escolhida} apagada.`);
+      setConfirmarApagar(false);
+      await carregar();
+      aoApagar();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
 
   useEffect(() => {
     if (escolhida === null) return;
@@ -119,11 +139,23 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar }: {
               </p>
             )}
           </div>
-          {atual && !atual.atual && (
-            <Button variant="outline" onClick={() => setConfirmar(true)}>
-              <RotateCcw /> Restaurar esta versão
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {atual && !atual.atual && (
+              <Button variant="outline" onClick={() => setConfirmar(true)}>
+                <RotateCcw /> Restaurar esta versão
+              </Button>
+            )}
+            {atual && (atual.pedidos === 0 && versoes.length > 1 ? (
+              <Button variant="outline" onClick={() => setConfirmarApagar(true)}
+                className="border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/5 hover:text-destructive">
+                <Trash2 /> Apagar esta versão
+              </Button>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {atual.pedidos > 0 ? "Tem pedidos: não pode ser apagada." : "Única versão: não pode ser apagada."}
+              </span>
+            ))}
+          </div>
         </div>
         <div className="overflow-hidden rounded-lg border border-border bg-[radial-gradient(circle,#e4e4e7_1px,transparent_1px)] [background-size:18px_18px]">
           {processo?.bpmn ? <Desenho xml={processo.bpmn} /> : <Skeleton className="h-[460px] w-full" />}
@@ -138,6 +170,17 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar }: {
         ocupado={ocupado}
         aoConfirmar={restaurar}
         aoFechar={() => setConfirmar(false)}
+      />
+      <Confirmacao
+        aberto={confirmarApagar}
+        titulo={`Apagar a versão ${escolhida}?`}
+        texto={atual?.atual
+          ? `A versão ${escolhida} sai do ar e a versão ${versoes.find((v) => !v.atual)?.versao} volta a valer para os pedidos novos. Não dá para desfazer.`
+          : `A versão ${escolhida} some da lista de versões. Não dá para desfazer.`}
+        botao="Apagar versão"
+        ocupado={ocupado}
+        aoConfirmar={apagar}
+        aoFechar={() => setConfirmarApagar(false)}
       />
     </div>
   );
