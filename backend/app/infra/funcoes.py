@@ -19,6 +19,8 @@ class Funcao:
     id: str
     nome: str
     membros: tuple[str, ...] = ()  # logins
+    # quem tem a função também tem subfunção (as lojas em que atua), ex.: gerência de loja
+    tem_subfuncao: bool = False
     criada_por: str | None = None
     criada_em: datetime = field(default_factory=agora)
 
@@ -64,7 +66,9 @@ class RepositorioFuncoesMemoria:
         if any(f.nome.lower() == nome.lower() and f.id != exceto for f in self._funcoes.values()):
             raise RegraFuncaoViolada(f"Já existe a função “{nome}”.")
 
-    def criar(self, nome: str, membros: tuple[str, ...], por: str) -> Funcao:
+    def criar(
+        self, nome: str, membros: tuple[str, ...], por: str, tem_subfuncao: bool = False
+    ) -> Funcao:
         nome = _nome_limpo(nome)
         self._nome_livre(nome)
         base = _slug(nome)
@@ -73,11 +77,23 @@ class RepositorioFuncoesMemoria:
             if fid not in self._funcoes:
                 break
             fid = f"{base}_{n}"
-        f = Funcao(id=fid, nome=nome, membros=tuple(sorted(set(membros))), criada_por=por)
+        f = Funcao(
+            id=fid,
+            nome=nome,
+            membros=tuple(sorted(set(membros))),
+            tem_subfuncao=tem_subfuncao,
+            criada_por=por,
+        )
         self._funcoes[fid] = f
         return f
 
-    def atualizar(self, funcao_id: str, nome: str, membros: tuple[str, ...]) -> Funcao:
+    def atualizar(
+        self,
+        funcao_id: str,
+        nome: str,
+        membros: tuple[str, ...],
+        tem_subfuncao: bool | None = None,
+    ) -> Funcao:
         f = self._funcoes.get(funcao_id)
         if f is None:
             raise FuncaoNaoEncontrada
@@ -85,6 +101,8 @@ class RepositorioFuncoesMemoria:
         self._nome_livre(nome, exceto=funcao_id)
         f.nome = nome
         f.membros = tuple(sorted(set(membros)))
+        if tem_subfuncao is not None:
+            f.tem_subfuncao = tem_subfuncao
         return f
 
     def remover(self, funcao_id: str) -> None:

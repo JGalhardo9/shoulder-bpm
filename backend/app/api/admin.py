@@ -117,6 +117,10 @@ class FuncoesDaPessoa(BaseModel):
     funcoes: list[str] = []
 
 
+class Espelho(BaseModel):
+    de: int  # id do usuário de quem as funções e a subfunção são copiadas
+
+
 class AcessoSaida(BaseModel):
     em: datetime
     login: str
@@ -203,6 +207,17 @@ def lojas(catalogo: LojasDep) -> list[Loja]:
 def criar_loja(dados: NovaLoja, eu: DevDep, catalogo: LojasDep) -> Loja:
     try:
         x = catalogo.criar(dados.nome, dados.marca, por=eu.login)
+    except RegraLojaViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    return Loja(id=x.id, nome=x.nome, marca=x.marca, origem=x.origem, criada_por=x.criada_por)
+
+
+@router.put("/lojas/{codigo}")
+def editar_loja(codigo: str, dados: NovaLoja, catalogo: LojasDep) -> Loja:
+    try:
+        x = catalogo.editar(codigo, dados.nome, dados.marca)
+    except LojaNaoEncontrada as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Loja não encontrada") from erro
     except RegraLojaViolada as erro:
         raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
     return Loja(id=x.id, nome=x.nome, marca=x.marca, origem=x.origem, criada_por=x.criada_por)
@@ -322,6 +337,29 @@ def mudar_funcoes(
     return _com_funcoes(_saida(r, settings.grupo_dev, catalogo), funcoes)
 
 
+@router.post("/usuarios/{usuario_id}/espelhar")
+def espelhar_usuario(
+    usuario_id: int,
+    dados: Espelho,
+    eu: DevDep,
+    repo: RepoUsuariosDep,
+    settings: SettingsDep,
+    catalogo: LojasDep,
+    funcoes: RepoFuncoesDep,
+) -> UsuarioAdmin:
+    """A pessoa fica com as mesmas funções e subfunção de outra (o acesso não é copiado)."""
+    ativos = {u.id: u for u in repo.listar() if u.ativo}
+    alvo, origem = ativos.get(usuario_id), ativos.get(dados.de)
+    if alvo is None or origem is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
+    if alvo.id == origem.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Escolha outra pessoa para copiar.")
+    ids = tuple(f.id for f in funcoes.listar() if origem.login in f.membros)
+    funcoes.definir_da_pessoa(alvo.login, ids)
+    r = repo.definir_subfuncao(alvo.id, origem.marcas, origem.lojas, por=eu.login)
+    return _com_funcoes(_saida(r, settings.grupo_dev, catalogo), funcoes)
+
+
 @router.delete("/usuarios/{usuario_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remover_usuario(
     usuario_id: int,
@@ -332,6 +370,37 @@ def remover_usuario(
 ) -> None:
     try:
         r = repo.remover(usuario_id, por=eu.login, grupo_dev=settings.grupo_dev)
+    except UsuarioNaoEncontrado as erro:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado") from erro
+    except RegraUsuarioViolada as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    funcoes.tirar_pessoa(r.login)
+
+
+@router.post("/usuarios/{usuario_id}/apagar", status_code=status.HTTP_204_NO_CONTENT)
+def apagar_usuario(
+    usuario_id: int,
+    eu: DevDep,
+    repo: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
+    settings: SettingsDep,
+    processos: RepoDep,
+) -> None:
+    """Apaga de vez. Quem já pediu ou cuidou de algum pedido só pode ter o acesso removido."""
+    r = next((u for u in repo.listar() if u.id == usuario_id), None)
+    if r is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado")
+    if any(
+        i.solicitante == r.login
+        or any(r.login in t.responsaveis or t.concluida_por == r.login for t in i.tarefas)
+        for i in processos.todas_instancias()
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{r.nome} aparece em pedidos, por isso não pode ser apagado. Use Remover acesso.",
+        )
+    try:
+        repo.apagar(usuario_id, por=eu.login, grupo_dev=settings.grupo_dev)
     except UsuarioNaoEncontrado as erro:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Usuário não encontrado") from erro
     except RegraUsuarioViolada as erro:
@@ -372,6 +441,7 @@ class FuncaoSaida(BaseModel):
     id: str
     nome: str
     membros: list[str]
+    tem_subfuncao: bool
     criada_por: str | None
     criada_em: datetime
 
@@ -379,6 +449,7 @@ class FuncaoSaida(BaseModel):
 class FuncaoEntrada(BaseModel):
     nome: str
     membros: list[str] = []
+    tem_subfuncao: bool | None = None  # na criação, vazio = não tem
 
 
 def _funcao(f: Funcao) -> FuncaoSaida:
@@ -386,6 +457,7 @@ def _funcao(f: Funcao) -> FuncaoSaida:
         id=f.id,
         nome=f.nome,
         membros=list(f.membros),
+        tem_subfuncao=f.tem_subfuncao,
         criada_por=f.criada_por,
         criada_em=f.criada_em,
     )
@@ -408,7 +480,12 @@ def criar_funcao(
     dados: FuncaoEntrada, eu: DevDep, funcoes: RepoFuncoesDep, usuarios: RepoUsuariosDep
 ) -> FuncaoSaida:
     try:
-        f = funcoes.criar(dados.nome, _membros_validos(dados.membros, usuarios), por=eu.login)
+        f = funcoes.criar(
+            dados.nome,
+            _membros_validos(dados.membros, usuarios),
+            por=eu.login,
+            tem_subfuncao=bool(dados.tem_subfuncao),
+        )
     except RegraFuncaoViolada as erro:
         raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
     return _funcao(f)
@@ -419,7 +496,12 @@ def alterar_funcao(
     funcao_id: str, dados: FuncaoEntrada, funcoes: RepoFuncoesDep, usuarios: RepoUsuariosDep
 ) -> FuncaoSaida:
     try:
-        f = funcoes.atualizar(funcao_id, dados.nome, _membros_validos(dados.membros, usuarios))
+        f = funcoes.atualizar(
+            funcao_id,
+            dados.nome,
+            _membros_validos(dados.membros, usuarios),
+            tem_subfuncao=dados.tem_subfuncao,
+        )
     except FuncaoNaoEncontrada as erro:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Função não encontrada") from erro
     except RegraFuncaoViolada as erro:

@@ -23,7 +23,12 @@ def usuarios_exemplo() -> list[RegistroUsuario]:
 
 def funcoes_exemplo() -> list[Funcao]:
     return [
-        Funcao(id="gerencia_comercial", nome="Gerência Comercial", membros=("bruno.costa",)),
+        Funcao(
+            id="gerencia_comercial",
+            nome="Gerência Comercial",
+            membros=("bruno.costa",),
+            tem_subfuncao=True,
+        ),
         Funcao(id="rh", nome="RH", membros=("carla.souza",)),
         Funcao(id="compras", nome="Compras", membros=("diego.lima",)),
     ]

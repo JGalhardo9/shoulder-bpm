@@ -84,7 +84,7 @@ export interface EventoUsuario {
   em: string;
   por: string;
   alvo: string;
-  acao: "cadastrou" | "mudou_perfil" | "mudou_subfuncao" | "removeu";
+  acao: "cadastrou" | "mudou_perfil" | "mudou_subfuncao" | "removeu" | "apagou";
   perfil: Perfil;
   marcas: string[];
   lojas: string[];
@@ -94,6 +94,8 @@ export interface Funcao {
   id: string;
   nome: string;
   membros: string[];
+  /** Quem tem a função também tem subfunção (as lojas em que atua). */
+  tem_subfuncao: boolean;
   criada_por: string | null;
   criada_em: string;
 }
@@ -526,6 +528,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ perfil }),
     }),
+  /** Apaga de vez (só quem não aparece em pedidos; os outros só têm o acesso removido). */
+  apagarUsuario: (id: number) => semCorpo(`/api/admin/usuarios/${id}/apagar`, "POST"),
+  /** A pessoa `id` fica com as mesmas funções e subfunção de `de` (o acesso não é copiado). */
+  espelharUsuario: (id: number, de: number) =>
+    requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}/espelhar`, { method: "POST", body: JSON.stringify({ de }) }),
   mudarSubfuncao: (id: number, marcas: string[], lojas: string[]) =>
     requisicao<UsuarioAdmin>(`/api/admin/usuarios/${id}/subfuncao`, {
       method: "PUT",
@@ -543,16 +550,18 @@ export const api = {
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
   removerUsuario: (id: number) => semCorpo(`/api/admin/usuarios/${id}`, "DELETE"),
   funcoes: () => requisicao<Funcao[]>("/api/admin/funcoes"),
-  criarFuncao: (nome: string, membros: string[]) =>
-    requisicao<Funcao>("/api/admin/funcoes", { method: "POST", body: JSON.stringify({ nome, membros }) }),
-  alterarFuncao: (id: string, nome: string, membros: string[]) =>
+  criarFuncao: (nome: string, membros: string[], tem_subfuncao: boolean) =>
+    requisicao<Funcao>("/api/admin/funcoes", { method: "POST", body: JSON.stringify({ nome, membros, tem_subfuncao }) }),
+  alterarFuncao: (id: string, nome: string, membros: string[], tem_subfuncao: boolean) =>
     requisicao<Funcao>(`/api/admin/funcoes/${encodeURIComponent(id)}`, {
       method: "PUT",
-      body: JSON.stringify({ nome, membros }),
+      body: JSON.stringify({ nome, membros, tem_subfuncao }),
     }),
   apagarFuncao: (id: string) => semCorpo(`/api/admin/funcoes/${encodeURIComponent(id)}`, "DELETE"),
   criarLoja: (nome: string, marca: string) =>
     requisicao<Loja>("/api/admin/lojas", { method: "POST", body: JSON.stringify({ nome, marca }) }),
+  editarLoja: (codigo: string, nome: string, marca: string) =>
+    requisicao<Loja>(`/api/admin/lojas/${encodeURIComponent(codigo)}`, { method: "PUT", body: JSON.stringify({ nome, marca }) }),
   apagarLoja: (codigo: string) => semCorpo(`/api/admin/lojas/${encodeURIComponent(codigo)}`, "DELETE"),
   versoes: (codigo: string) =>
     requisicao<VersaoProcesso[]>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes`),

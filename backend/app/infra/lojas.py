@@ -7,7 +7,7 @@ nada muda no banco da empresa.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,12 +41,27 @@ class RepositorioLojasMemoria:
         self._ler = ler_procedure
         self._criadas: dict[str, Loja] = {}
         self._apagadas: set[str] = set()  # lojas da procedure escondidas no BPM
+        # lojas da procedure com nome ou marca trocados no BPM (o banco da empresa não muda)
+        self._editadas: dict[str, tuple[str, str]] = {}
         self._seq = 0
 
     def _do_sistema(self) -> list[Loja]:
-        return [
-            Loja(id=str(f["id"]), nome=str(f["rotulo"]), marca=str(f["marca"])) for f in self._ler()
-        ]
+        lojas = []
+        for f in self._ler():
+            nome, marca = self._editadas.get(str(f["id"]), (str(f["rotulo"]), str(f["marca"])))
+            lojas.append(Loja(id=str(f["id"]), nome=nome, marca=marca))
+        return lojas
+
+    def _conferir(self, nome: str, marca: str, exceto: str | None = None) -> tuple[str, str]:
+        nome = " ".join(nome.split()).upper()
+        if not 2 <= len(nome) <= 80:
+            raise RegraLojaViolada("O nome da loja precisa ter de 2 a 80 caracteres.")
+        marca = next((m for m in self.marcas() if m.lower() == marca.strip().lower()), "")
+        if not marca:
+            raise RegraLojaViolada("Escolha uma das marcas.")
+        if any(x.nome == nome and x.id != exceto for x in self.listar()):
+            raise RegraLojaViolada(f"Já existe a loja {nome}.")
+        return nome, marca
 
     def listar(self) -> list[Loja]:
         sistema = [x for x in self._do_sistema() if x.id not in self._apagadas]
@@ -58,14 +73,7 @@ class RepositorioLojasMemoria:
         return sorted({x.marca for x in self.listar()} | {x.marca for x in self._do_sistema()})
 
     def criar(self, nome: str, marca: str, por: str) -> Loja:
-        nome = " ".join(nome.split()).upper()
-        if not 2 <= len(nome) <= 80:
-            raise RegraLojaViolada("O nome da loja precisa ter de 2 a 80 caracteres.")
-        marca = next((m for m in self.marcas() if m.lower() == marca.strip().lower()), "")
-        if not marca:
-            raise RegraLojaViolada("Escolha uma das marcas.")
-        if any(x.nome == nome for x in self.listar()):
-            raise RegraLojaViolada(f"Já existe a loja {nome}.")
+        nome, marca = self._conferir(nome, marca)
         ocupados = {x.id for x in self._do_sistema()} | set(self._criadas)
         while True:
             self._seq += 1
@@ -75,6 +83,18 @@ class RepositorioLojasMemoria:
         loja = Loja(codigo, nome, marca, origem="bpm", criada_por=por, criada_em=agora())
         self._criadas[codigo] = loja
         return loja
+
+    def editar(self, codigo: str, nome: str, marca: str) -> Loja:
+        """Troca nome e marca (só no BPM; o código não muda)."""
+        atual = next((x for x in self.listar() if x.id == codigo), None)
+        if atual is None:
+            raise LojaNaoEncontrada
+        nome, marca = self._conferir(nome, marca, exceto=codigo)
+        if codigo in self._criadas:
+            self._criadas[codigo] = replace(atual, nome=nome, marca=marca)
+        else:
+            self._editadas[codigo] = (nome, marca)
+        return replace(atual, nome=nome, marca=marca)
 
     def remover(self, codigo: str) -> Loja:
         if codigo in self._criadas:

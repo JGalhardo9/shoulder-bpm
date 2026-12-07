@@ -275,3 +275,101 @@ def test_subfuncoes_cadastrar_e_apagar_loja(cliente: TestClient) -> None:
     assert "101" not in {x["id"] for x in cliente.get(url).json()}
     assert cliente.delete(f"{url}/101").status_code == 404
     assert cliente.delete(f"{url}/{loja['id']}").status_code == 204
+
+
+def test_funcao_pode_ter_subfuncao(cliente: TestClient) -> None:
+    _entrar(cliente, "admin")
+    r = cliente.post("/api/admin/funcoes", json={"nome": "Supervisão", "tem_subfuncao": True})
+    assert r.json()["tem_subfuncao"] is True
+    # editar sem dizer mantém; dizendo, troca
+    url = f"/api/admin/funcoes/{r.json()['id']}"
+    assert cliente.put(url, json={"nome": "Supervisão"}).json()["tem_subfuncao"] is True
+    assert (
+        cliente.put(url, json={"nome": "Supervisão", "tem_subfuncao": False}).json()[
+            "tem_subfuncao"
+        ]
+        is False
+    )
+    assert cliente.post("/api/admin/funcoes", json={"nome": "Sem"}).json()["tem_subfuncao"] is False
+
+
+def test_editar_loja(cliente: TestClient) -> None:
+    _entrar(cliente, "admin")
+    url = "/api/admin/lojas"
+    # loja do sistema: o nome e a marca mudam só no BPM; o código fica
+    r = cliente.put(f"{url}/101", json={"nome": "Loja renomeada", "marca": "Oriba"})
+    assert r.status_code == 200
+    assert (r.json()["id"], r.json()["nome"], r.json()["marca"]) == (
+        "101",
+        "LOJA RENOMEADA",
+        "Oriba",
+    )
+    assert next(x for x in cliente.get(url).json() if x["id"] == "101")["marca"] == "Oriba"
+    # loja criada no BPM
+    nova = cliente.post(url, json={"nome": "Teste", "marca": "Haight"}).json()
+    assert (
+        cliente.put(f"{url}/{nova['id']}", json={"nome": "Teste 2", "marca": "Haight"}).json()[
+            "nome"
+        ]
+        == "TESTE 2"
+    )
+    # nome repetido e loja que não existe
+    assert (
+        cliente.put(
+            f"{url}/{nova['id']}", json={"nome": "Loja renomeada", "marca": "Haight"}
+        ).status_code
+        == 409
+    )
+    assert (
+        cliente.put(f"{url}/nao_existe", json={"nome": "X Y", "marca": "Haight"}).status_code == 404
+    )
+
+
+def test_espelhar_usuario(cliente: TestClient) -> None:
+    _entrar(cliente, "admin")
+    url = "/api/admin/usuarios"
+    origem = cliente.post(
+        url,
+        json={
+            "email": "origem@empresa.com",
+            "funcoes": ["rh"],
+            "marcas": ["Oriba"],
+            "lojas": ["201"],
+        },
+    ).json()
+    alvo = cliente.post(url, json={"email": "alvo@empresa.com", "funcoes": ["compras"]}).json()
+
+    r = cliente.post(f"{url}/{alvo['id']}/espelhar", json={"de": origem["id"]})
+    assert r.status_code == 200
+    copia = r.json()
+    assert (copia["funcoes"], copia["marcas"], copia["lojas"]) == (["rh"], ["Oriba"], ["201"])
+    assert copia["perfil_marcado"] == alvo["perfil_marcado"]  # o acesso não é copiado
+
+    assert cliente.post(f"{url}/{alvo['id']}/espelhar", json={"de": alvo["id"]}).status_code == 409
+    assert cliente.post(f"{url}/{alvo['id']}/espelhar", json={"de": 9999}).status_code == 404
+
+
+def test_apagar_usuario(cliente: TestClient) -> None:
+    from tests.test_processos import CML01_LOJA, enviar
+
+    _entrar(cliente, "admin")
+    url = "/api/admin/usuarios"
+    novo = cliente.post(url, json={"email": "temp@empresa.com", "funcoes": ["rh"]}).json()
+    assert cliente.post(f"{url}/{novo['id']}/apagar").status_code == 204
+    assert novo["login"] not in {u["login"] for u in cliente.get(url).json()}
+    rh = next(f for f in cliente.get("/api/admin/funcoes").json() if f["id"] == "rh")
+    assert novo["login"] not in rh["membros"]
+    assert cliente.get(f"{url}/historico").json()[0]["acao"] == "apagou"
+    # pode ser cadastrado de novo, do zero
+    assert cliente.post(url, json={"email": "temp@empresa.com"}).status_code == 201
+
+    # quem tem pedido só pode ter o acesso removido
+    _entrar(cliente, "ana.ribeiro")
+    enviar(cliente, "CML.01", CML01_LOJA)
+    _entrar(cliente, "admin")
+    ana = next(u for u in cliente.get(url).json() if u["login"] == "ana.ribeiro")
+    r = cliente.post(f"{url}/{ana['id']}/apagar")
+    assert r.status_code == 409 and "Remover acesso" in r.json()["detail"]
+    # nem a si mesmo
+    eu = next(u for u in cliente.get(url).json() if u["login"] == "admin")
+    assert cliente.post(f"{url}/{eu['id']}/apagar").status_code == 409

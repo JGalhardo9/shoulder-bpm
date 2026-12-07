@@ -1,10 +1,10 @@
-/* Criar ou editar uma função (nome + pessoas). Usado na tela Usuários e no construtor. */
+/* Criar ou editar uma função (nome, se tem subfunção e pessoas). Usado na tela Usuários e no construtor. */
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Funcao, type UsuarioAdmin } from "@/api";
 import { toast } from "@/components/ui/avisos";
 import { Input, Label } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
-import { SelecaoMultipla } from "@/components/ui/escolhas";
+import { Segmentado, SelecaoMultipla } from "@/components/ui/escolhas";
 import { Dialog, DialogContent } from "@/components/ui/sobreposicoes";
 
 export function DialogoFuncao({ aberto, funcao, usuarios, aoFechar, aoSalvar }: {
@@ -16,12 +16,14 @@ export function DialogoFuncao({ aberto, funcao, usuarios, aoFechar, aoSalvar }: 
 }) {
   const [nome, setNome] = useState("");
   const [membros, setMembros] = useState<string[]>([]);
+  const [temSubfuncao, setTemSubfuncao] = useState<"sim" | "nao">("nao");
   const [ocupado, setOcupado] = useState(false);
 
   useEffect(() => {
     if (aberto) {
       setNome(funcao?.nome ?? "");
       setMembros(funcao?.membros ?? []);
+      setTemSubfuncao(funcao?.tem_subfuncao ? "sim" : "nao");
     }
   }, [aberto, funcao]);
 
@@ -30,8 +32,8 @@ export function DialogoFuncao({ aberto, funcao, usuarios, aoFechar, aoSalvar }: 
     setOcupado(true);
     try {
       const f = funcao
-        ? await api.alterarFuncao(funcao.id, nome.trim(), membros)
-        : await api.criarFuncao(nome.trim(), membros);
+        ? await api.alterarFuncao(funcao.id, nome.trim(), membros, temSubfuncao === "sim")
+        : await api.criarFuncao(nome.trim(), membros, temSubfuncao === "sim");
       toast.success(funcao ? `Função “${f.nome}” salva.` : `Função “${f.nome}” criada.`);
       aoSalvar(f);
     } catch (err) {
@@ -49,6 +51,11 @@ export function DialogoFuncao({ aberto, funcao, usuarios, aoFechar, aoSalvar }: 
             <Label htmlFor="funcao-nome">Nome</Label>
             <Input id="funcao-nome" required autoFocus minLength={2} maxLength={60}
               placeholder="Ex.: Gerência Comercial" value={nome} onChange={(e) => setNome(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label>Esta função tem subfunção?</Label>
+            <Segmentado<"sim" | "nao"> rotulo="Esta função tem subfunção?" valor={temSubfuncao} aoMudar={setTemSubfuncao}
+              opcoes={[{ valor: "nao", rotulo: "Não" }, { valor: "sim", rotulo: "Sim" }]} />
           </div>
           <div className="flex flex-col gap-2">
             <Label>Pessoas</Label>

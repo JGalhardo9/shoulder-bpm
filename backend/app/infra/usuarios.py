@@ -60,7 +60,7 @@ class EventoUsuario:
     em: datetime
     por: str
     alvo: str
-    acao: str  # "cadastrou", "mudou_perfil", "mudou_subfuncao" ou "removeu"
+    acao: str  # "cadastrou", "mudou_perfil", "mudou_subfuncao", "removeu" ou "apagou"
     perfil: str
     marcas: tuple[str, ...] = ()
     lojas: tuple[str, ...] = ()
@@ -101,6 +101,10 @@ class RepositorioUsuarios(Protocol):
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
         """Tira o acesso (o registro fica, para o histórico dos pedidos)."""
+        ...
+
+    def apagar(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
+        """Apaga de vez (só para quem não tem pedidos; quem chama confere)."""
         ...
 
     def historico(self) -> list[EventoUsuario]: ...
@@ -224,11 +228,30 @@ class RepositorioUsuariosMemoria:
         return r
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
+        r = self._pode_tirar(usuario_id, por, grupo_dev)
+        r.ativo = False
+        self._registrar(por, r.login, "removeu", r.perfil, (), ())
+        return r
+
+    def apagar(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
+        r = self._pode_tirar(usuario_id, por, grupo_dev, "apagar a sua própria conta")
+        del self._usuarios[usuario_id]
+        self._registrar(por, r.login, "apagou", r.perfil, (), ())
+        return r
+
+    def _pode_tirar(
+        self,
+        usuario_id: int,
+        por: str,
+        grupo_dev: str,
+        proprio: str = "remover o seu próprio acesso",
+    ) -> RegistroUsuario:
+        """Regras para remover ou apagar: não a si mesmo, nem admin do AD, nem o último admin."""
         r = self._usuarios.get(usuario_id)
         if r is None or not r.ativo:
             raise UsuarioNaoEncontrado
         if r.login == por:
-            raise RegraUsuarioViolada("Você não pode remover o seu próprio acesso.")
+            raise RegraUsuarioViolada(f"Você não pode {proprio}.")
         if grupo_dev in r.grupos:
             raise RegraUsuarioViolada(
                 f"{r.nome} é admin pelo grupo {grupo_dev} do AD; tire pelo AD."
@@ -237,8 +260,6 @@ class RepositorioUsuariosMemoria:
             u.id != r.id and u.eh_admin(grupo_dev) for u in self._usuarios.values()
         ):
             raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
-        r.ativo = False
-        self._registrar(por, r.login, "removeu", r.perfil, (), ())
         return r
 
     def historico(self) -> list[EventoUsuario]:
@@ -318,6 +339,9 @@ class RepositorioUsuariosSql:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
+        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+
+    def apagar(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
         raise NotImplementedError("Gestão de usuários com banco entra no MVP")
 
     def historico(self) -> list[EventoUsuario]:
