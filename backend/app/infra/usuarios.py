@@ -122,6 +122,8 @@ def _ordenar(itens: tuple[str, ...]) -> tuple[str, ...]:
 class RepositorioUsuariosMemoria:
     """Protótipo: usuários na memória da API (somem quando ela reinicia)."""
 
+    _PERSISTIR = ("_usuarios", "_eventos")  # o que vai para o arquivo do protótipo
+
     def __init__(self, iniciais: list[RegistroUsuario] | None = None) -> None:
         self._usuarios: dict[int, RegistroUsuario] = {}
         self._eventos: list[EventoUsuario] = []

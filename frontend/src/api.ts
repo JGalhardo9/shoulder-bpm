@@ -17,6 +17,33 @@ async function requisicao<T>(caminho: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+/** Arquivo anexado: o pedido guarda só isto; o arquivo fica na API (id = null: anexo antigo, só o nome). */
+export interface AnexoPedido {
+  id: string | null;
+  nome: string;
+  tamanho: number;
+  tipo?: string;
+}
+
+/** Endereço para abrir o arquivo de um anexo. */
+export const enderecoAnexo = (id: string) => `/api/anexos/${encodeURIComponent(id)}`;
+
+/** Envia o arquivo para a API (corpo = o arquivo) e devolve o que o pedido guarda. */
+export async function enviarAnexo(arquivo: File): Promise<AnexoPedido> {
+  const r = await fetch(`/api/anexos?nome=${encodeURIComponent(arquivo.name)}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": arquivo.type || "application/octet-stream" },
+    body: arquivo,
+  });
+  if (r.status === 401) throw new NaoAutenticado();
+  if (!r.ok) {
+    const corpo = await r.json().catch(() => ({}));
+    throw new Error(typeof corpo.detail === "string" ? corpo.detail : `Não deu para enviar ${arquivo.name}.`);
+  }
+  return r.json() as Promise<AnexoPedido>;
+}
+
 /** Requisição sem resposta (204), com a mesma tradução de erros. */
 async function semCorpo(caminho: string, method: string): Promise<void> {
   const r = await fetch(caminho, { method, credentials: "same-origin" });
@@ -328,7 +355,7 @@ export interface Pedido {
   concluida_em: string | null;
   etapas: EtapaLinha[];
   eventos: EventoPedido[];
-  dados: { titulo: string; campos: { rotulo: string; valor: string; linhas: Record<string, string>[] | null }[] }[];
+  dados: { titulo: string; campos: { rotulo: string; valor: string; linhas: Record<string, string>[] | null; anexos: AnexoPedido[] | null }[] }[];
   minha_tarefa: { id: number; titulo: string; tipo: string; versao: number } | null;
   pode_cancelar: boolean;
 }

@@ -7,6 +7,10 @@ import {
   CircleCheck,
   Clock,
   Cog,
+  Download,
+  ExternalLink,
+  FileText,
+  ImageIcon,
   MessageSquare,
   Send,
   ThumbsDown,
@@ -16,7 +20,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { api, type Pedido } from "../api";
+import { api, enderecoAnexo, type AnexoPedido, type Pedido } from "../api";
 import { Card, Label, Skeleton, Textarea } from "@/components/ui/basicos";
 import { toast } from "@/components/ui/avisos";
 import { Button } from "@/components/ui/button";
@@ -116,7 +120,8 @@ function Decisao({ pedido, aoDecidir }: { pedido: Pedido; aoDecidir: (p: Pedido)
 
 // ---------------- página ----------------
 
-export default function PedidoDetalhe() {
+/** `modo="tarefa"`: aberto pelas Pendências, com a decisão; senão, só para acompanhar. */
+export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa" | "acompanhar" }) {
   const { protocolo = "" } = useParams();
   const local = useLocation();
   const recemEnviado = Boolean((local.state as { enviado?: boolean } | null)?.enviado);
@@ -165,12 +170,133 @@ export default function PedidoDetalhe() {
     }
   };
 
+  const etapas = (
+    <>
+    {/* etapas ---------- */}
+    <Card>
+      <h2 className="text-lg font-semibold">Etapas</h2>
+      <ol className="flex flex-col">
+        {[
+          { id: "_envio", titulo: "Solicitação enviada", estado: "feito" as Estado, legenda: `${pedido.solicitante} · ${quando(pedido.criada_em)}` },
+          ...pedido.etapas.map((e) => ({
+            id: e.id,
+            titulo: e.titulo,
+            estado: e.estado,
+            legenda: [
+              ESTADO[e.estado].rotulo,
+              e.responsavel && e.tipo !== "fim" && !e.concluida_por ? e.responsavel : null,
+              e.estado === "atual" && e.prazo ? `até ${diaMes(e.prazo)}` : null,
+              e.concluida_por ? `por ${e.concluida_por} em ${quando(e.concluida_em)}` : null,
+            ].filter(Boolean).join(" · "),
+          })),
+        ].map((e, i, todas) => {
+          const est = ESTADO[e.estado];
+          const Icone = est.icone;
+          return (
+            <li key={e.id} className="relative flex gap-4 pb-5 last:pb-0">
+              {i < todas.length - 1 && (
+                <span aria-hidden="true" className={cn("absolute top-8 bottom-0 left-[15px] w-0.5",
+                  e.estado === "feito" ? "bg-primary/40" : "bg-border")} />
+              )}
+              <span className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full", est.bola)}>
+                <Icone className="size-4" strokeWidth={2.5} />
+              </span>
+              <span className="flex min-w-0 flex-col pt-1">
+                <strong className={cn("text-[15px] font-medium", e.estado === "cancelado" && "text-muted-foreground line-through decoration-zinc-300")}>{e.titulo}</strong>
+                <span className="text-sm text-muted-foreground">{e.legenda}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </Card>
+    </>
+  );
+  const historico = (
+    <>
+    {/* histórico ---------- */}
+    <Card>
+      <h2 className="text-lg font-semibold">Histórico</h2>
+      <form onSubmit={comentar} className="flex flex-col gap-2">
+        <Label htmlFor="comentario" className="sr-only">Comentário</Label>
+        <Textarea id="comentario" rows={2} placeholder="Escreva um comentário para quem está no pedido"
+          value={comentario} onChange={(e) => setComentario(e.target.value)} />
+        <Button type="submit" variant="outline" size="sm" className="self-end" disabled={!comentario.trim()}>
+          <MessageSquare /> Comentar
+        </Button>
+      </form>
+      <ul className="flex flex-col">
+        {pedido.eventos.map((ev, i) => {
+          const tipo = EVENTO[ev.tipo] ?? EVENTO.tarefa;
+          const Icone = tipo.icone;
+          return (
+            <li key={i} className="flex gap-3 border-t border-border/70 py-3 first:border-t-0">
+              <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", tipo.cor)}>
+                <Icone className="size-4" />
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-medium">{ev.tipo === "comentario" ? `${ev.usuario} comentou` : ev.titulo}</span>
+                <span className="text-xs text-muted-foreground">
+                  {quando(ev.em)}{ev.usuario && ev.tipo !== "comentario" ? ` · por ${ev.usuario}` : ""}
+                </span>
+                {ev.detalhe && (
+                  <p className="mt-1 rounded-lg bg-muted/60 px-3 py-2 text-sm whitespace-pre-wrap">{ev.detalhe}</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+    </>
+  );
+  const dados = (
+    <>
+    {/* dados ---------- */}
+    <Card>
+      <h2 className="text-lg font-semibold">Dados do pedido</h2>
+      {pedido.dados.map((passo) => (
+        <div key={passo.titulo} className="flex flex-col gap-3 border-t border-border/70 pt-4 first-of-type:border-t-0 first-of-type:pt-0">
+          <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{passo.titulo}</h3>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+            {passo.campos.map((c) => (
+              <div key={c.rotulo} className={cn("flex min-w-0 flex-col gap-0.5", (c.linhas || c.anexos?.length) && "sm:col-span-2")}>
+                <dt className="text-xs text-muted-foreground">{c.rotulo}</dt>
+                {c.anexos?.length ? (
+                  <dd><ListaAnexos anexos={c.anexos} /></dd>
+                ) : c.linhas ? (
+                  <dd className="overflow-x-auto rounded-lg border border-border">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50">
+                        <tr>{Object.keys(c.linhas[0] ?? {}).map((k) => <th key={k} scope="col" className="px-3 py-2 text-left text-xs font-semibold text-muted-foreground">{k}</th>)}</tr>
+                      </thead>
+                      <tbody>
+                        {c.linhas.map((l, i) => (
+                          <tr key={i} className="border-t border-border/70">{Object.values(l).map((v, j) => <td key={j} className="px-3 py-2">{v}</td>)}</tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </dd>
+                ) : (
+                  <dd className="text-sm font-medium break-words">{c.valor}</dd>
+                )}
+              </div>
+            ))}
+          </dl>
+        </div>
+      ))}
+    </Card>
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-6">
       {/* ---------- cabeçalho ---------- */}
       <Card className="gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link to="/acompanhar" className="voltar"><ArrowLeft aria-hidden="true" /> Acompanhar</Link>
+          {modo === "tarefa"
+            ? <Link to="/tarefas" className="voltar"><ArrowLeft aria-hidden="true" /> Pendências</Link>
+            : <Link to="/acompanhar" className="voltar"><ArrowLeft aria-hidden="true" /> Acompanhar</Link>}
           {pedido.pode_cancelar && (
             <Button variant="outline" size="sm" onClick={() => setCancelando(true)}
               className="border-red-200 text-red-700 hover:border-red-300 hover:bg-red-50">
@@ -214,118 +340,33 @@ export default function PedidoDetalhe() {
         </div>
       )}
 
-      {pedido.minha_tarefa && (
-        <Decisao pedido={pedido} aoDecidir={(p) => { setPedido(p); setDecidido(true); window.scrollTo({ top: 0 }); }} />
-      )}
-
-      {/* ---------- etapas ---------- */}
-      <Card>
-        <h2 className="text-lg font-semibold">Etapas</h2>
-        <ol className="flex flex-col">
-          {[
-            { id: "_envio", titulo: "Solicitação enviada", estado: "feito" as Estado, legenda: `${pedido.solicitante} · ${quando(pedido.criada_em)}` },
-            ...pedido.etapas.map((e) => ({
-              id: e.id,
-              titulo: e.titulo,
-              estado: e.estado,
-              legenda: [
-                ESTADO[e.estado].rotulo,
-                e.responsavel && e.tipo !== "fim" && !e.concluida_por ? e.responsavel : null,
-                e.estado === "atual" && e.prazo ? `até ${diaMes(e.prazo)}` : null,
-                e.concluida_por ? `por ${e.concluida_por} em ${quando(e.concluida_em)}` : null,
-              ].filter(Boolean).join(" · "),
-            })),
-          ].map((e, i, todas) => {
-            const est = ESTADO[e.estado];
-            const Icone = est.icone;
-            return (
-              <li key={e.id} className="relative flex gap-4 pb-5 last:pb-0">
-                {i < todas.length - 1 && (
-                  <span aria-hidden="true" className={cn("absolute top-8 bottom-0 left-[15px] w-0.5",
-                    e.estado === "feito" ? "bg-primary/40" : "bg-border")} />
-                )}
-                <span className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full", est.bola)}>
-                  <Icone className="size-4" strokeWidth={2.5} />
-                </span>
-                <span className="flex min-w-0 flex-col pt-1">
-                  <strong className={cn("text-[15px] font-medium", e.estado === "cancelado" && "text-muted-foreground line-through decoration-zinc-300")}>{e.titulo}</strong>
-                  <span className="text-sm text-muted-foreground">{e.legenda}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-      </Card>
-
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        {/* ---------- histórico ---------- */}
-        <Card>
-          <h2 className="text-lg font-semibold">Histórico</h2>
-          <form onSubmit={comentar} className="flex flex-col gap-2">
-            <Label htmlFor="comentario" className="sr-only">Comentário</Label>
-            <Textarea id="comentario" rows={2} placeholder="Escreva um comentário para quem está no pedido"
-              value={comentario} onChange={(e) => setComentario(e.target.value)} />
-            <Button type="submit" variant="outline" size="sm" className="self-end" disabled={!comentario.trim()}>
-              <MessageSquare /> Comentar
-            </Button>
-          </form>
-          <ul className="flex flex-col">
-            {pedido.eventos.map((ev, i) => {
-              const tipo = EVENTO[ev.tipo] ?? EVENTO.tarefa;
-              const Icone = tipo.icone;
-              return (
-                <li key={i} className="flex gap-3 border-t border-border/70 py-3 first:border-t-0">
-                  <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", tipo.cor)}>
-                    <Icone className="size-4" />
-                  </span>
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="text-sm font-medium">{ev.tipo === "comentario" ? `${ev.usuario} comentou` : ev.titulo}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {quando(ev.em)}{ev.usuario && ev.tipo !== "comentario" ? ` · por ${ev.usuario}` : ""}
-                    </span>
-                    {ev.detalhe && (
-                      <p className="mt-1 rounded-lg bg-muted/60 px-3 py-2 text-sm whitespace-pre-wrap">{ev.detalhe}</p>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-
-        {/* ---------- dados ---------- */}
-        <Card>
-          <h2 className="text-lg font-semibold">Dados do pedido</h2>
-          {pedido.dados.map((passo) => (
-            <div key={passo.titulo} className="flex flex-col gap-3 border-t border-border/70 pt-4 first-of-type:border-t-0 first-of-type:pt-0">
-              <h3 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{passo.titulo}</h3>
-              <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-                {passo.campos.map((c) => (
-                  <div key={c.rotulo} className={cn("flex min-w-0 flex-col gap-0.5", c.linhas && "sm:col-span-2")}>
-                    <dt className="text-xs text-muted-foreground">{c.rotulo}</dt>
-                    {c.linhas ? (
-                      <dd className="overflow-x-auto rounded-lg border border-border">
-                        <table className="w-full text-sm">
-                          <thead className="bg-muted/50">
-                            <tr>{Object.keys(c.linhas[0] ?? {}).map((k) => <th key={k} scope="col" className="px-3 py-2 text-left text-xs font-semibold text-muted-foreground">{k}</th>)}</tr>
-                          </thead>
-                          <tbody>
-                            {c.linhas.map((l, i) => (
-                              <tr key={i} className="border-t border-border/70">{Object.values(l).map((v, j) => <td key={j} className="px-3 py-2">{v}</td>)}</tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </dd>
-                    ) : (
-                      <dd className="text-sm font-medium break-words">{c.valor}</dd>
-                    )}
-                  </div>
-                ))}
-              </dl>
+      {modo === "tarefa" ? (
+        // vindo de Pendências: primeiro os dados, depois as etapas e a decisão
+        <>
+          {dados}
+          {etapas}
+          {pedido.minha_tarefa && (
+            <Decisao pedido={pedido} aoDecidir={(p) => { setPedido(p); setDecidido(true); window.scrollTo({ top: 0 }); }} />
+          )}
+          {historico}
+        </>
+      ) : (
+        // Acompanhar (e os outros caminhos): só para ver; aprovar e reprovar só em Pendências
+        <>
+          {pedido.minha_tarefa && (
+            <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
+              <Clock className="size-5 shrink-0 text-primary" />
+              <span className="flex-1"><strong className="font-semibold">{pedido.minha_tarefa.titulo}</strong> está com você.</span>
+              <Button asChild size="sm"><Link to={`/tarefas/${pedido.protocolo}`}>Abrir em Pendências</Link></Button>
             </div>
-          ))}
-        </Card>
-      </div>
+          )}
+          {etapas}
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            {historico}
+            {dados}
+          </div>
+        </>
+      )}
 
       {/* ---------- cancelar ---------- */}
       <Dialog open={cancelando} onOpenChange={setCancelando}>
@@ -347,5 +388,69 @@ export default function PedidoDetalhe() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+const ehImagem = (a: AnexoPedido) => (a.tipo ?? "").startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(a.nome);
+
+function tamanho(bytes: number) {
+  if (!bytes) return "";
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Anexos do pedido: imagens com miniatura (abrem ampliadas), PDFs abrem numa aba nova. */
+function ListaAnexos({ anexos }: { anexos: AnexoPedido[] }) {
+  const [aberta, setAberta] = useState<AnexoPedido | null>(null);
+  return (
+    <>
+      <ul className="mt-1 flex flex-wrap gap-3">
+        {anexos.map((a, i) => {
+          const conteudo = (
+            <>
+              <span className="flex h-24 w-32 items-center justify-center overflow-hidden rounded-md bg-muted">
+                {a.id && ehImagem(a) ? (
+                  <img src={enderecoAnexo(a.id)} alt="" loading="lazy"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                ) : ehImagem(a) ? <ImageIcon className="size-7 text-muted-foreground" /> : <FileText className="size-7 text-muted-foreground" />}
+              </span>
+              <span className="w-32 truncate text-xs font-medium" title={a.nome}>{a.nome}</span>
+              <span className="text-[11px] text-muted-foreground">{a.id ? tamanho(a.tamanho) : "Arquivo não guardado"}</span>
+            </>
+          );
+          const classe = "group flex flex-col gap-1 rounded-lg border border-border p-2 text-left text-foreground no-underline transition-all";
+          return (
+            <li key={`${a.id ?? a.nome}-${i}`}>
+              {!a.id ? (
+                <div className={cn(classe, "opacity-70")} title="Anexo enviado antes de os arquivos serem guardados: só o nome ficou.">{conteudo}</div>
+              ) : ehImagem(a) ? (
+                <button type="button" onClick={() => setAberta(a)} aria-label={`Abrir ${a.nome}`}
+                  className={cn(classe, "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md")}>{conteudo}</button>
+              ) : (
+                <a href={enderecoAnexo(a.id)} target="_blank" rel="noopener noreferrer" aria-label={`Abrir ${a.nome}`}
+                  className={cn(classe, "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md")}>{conteudo}</a>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Dialog open={aberta !== null} onOpenChange={(v) => !v && setAberta(null)}>
+        {aberta?.id && (
+          <DialogContent titulo={aberta.nome} className="max-w-4xl">
+            <div className="flex flex-col gap-3">
+              <img src={enderecoAnexo(aberta.id)} alt={aberta.nome}
+                className="max-h-[70vh] w-full rounded-lg bg-muted object-contain" />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" asChild>
+                  <a href={enderecoAnexo(aberta.id)} target="_blank" rel="noopener noreferrer"><ExternalLink /> Abrir em nova aba</a>
+                </Button>
+                <Button variant="outline" asChild>
+                  <a href={enderecoAnexo(aberta.id)} download={aberta.nome}><Download /> Baixar</a>
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+    </>
   );
 }

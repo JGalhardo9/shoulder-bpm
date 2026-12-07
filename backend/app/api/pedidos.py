@@ -2,16 +2,25 @@
 
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import AvisosDep, RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.deps import (
+    AnexosDep,
+    AvisosDep,
+    RepoFuncoesDep,
+    RepoUsuariosDep,
+    UsuarioDep,
+    UsuarioLogado,
+)
 from app.api.processos import CatalogoDep, RepoDep, agora_local, criar_motor, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo, TipoEtapa
 from app.formularios.esquema import Campo, TipoCampo
 from app.formularios.validacao import campos_visiveis
+from app.infra.anexos import LIMITE_BYTES
 from app.motor.motor import DecisaoInvalida, Evento, Instancia, Status, TarefaJaConcluida
 
 router = APIRouter(prefix="/api", tags=["pedidos"])
@@ -70,10 +79,18 @@ class EventoSaida(BaseModel):
     usuario: str | None
 
 
+class AnexoLido(BaseModel):
+    id: str | None  # None: anexo antigo, de quando só o nome era guardado
+    nome: str
+    tamanho: int = 0
+    tipo: str = ""  # image/png, application/pdf…
+
+
 class CampoLido(BaseModel):
     rotulo: str
     valor: str
     linhas: list[dict[str, str]] | None = None  # tabelas
+    anexos: list[AnexoLido] | None = None  # anexos (para abrir o arquivo)
 
 
 class PassoLido(BaseModel):
@@ -159,6 +176,30 @@ def _texto(campo: Campo, valor: Any, dados: dict[str, Any], catalogo: CatalogoSi
     return str(valor)
 
 
+def _anexos_lidos(valor: Any) -> list[AnexoLido]:
+    if not isinstance(valor, list):
+        return []
+    return [
+        AnexoLido(
+            id=a.get("id") if isinstance(a.get("id"), str) else None,
+            nome=str(a.get("nome")),
+            tamanho=a.get("tamanho") if isinstance(a.get("tamanho"), int) else 0,
+            tipo=a.get("tipo") if isinstance(a.get("tipo"), str) else "",
+        )
+        for a in valor
+        if isinstance(a, dict)
+    ]
+
+
+def _cita_anexo(valor: Any, anexo_id: str) -> bool:
+    """O anexo aparece nos dados do pedido (num campo ou numa linha de tabela)?"""
+    if isinstance(valor, dict):
+        return valor.get("id") == anexo_id or any(_cita_anexo(v, anexo_id) for v in valor.values())
+    if isinstance(valor, list):
+        return any(_cita_anexo(v, anexo_id) for v in valor)
+    return False
+
+
 def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) -> list[PassoLido]:
     visiveis = {c.id for c in campos_visiveis(p.formulario, inst.dados)}
     saida = []
@@ -180,7 +221,10 @@ def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) ->
                 ]
             campos.append(
                 CampoLido(
-                    rotulo=c.rotulo, valor=_texto(c, valor, inst.dados, catalogo), linhas=linhas
+                    rotulo=c.rotulo,
+                    valor=_texto(c, valor, inst.dados, catalogo),
+                    linhas=linhas,
+                    anexos=_anexos_lidos(valor) if c.tipo == TipoCampo.ANEXO else None,
                 )
             )
         if campos:
@@ -503,3 +547,60 @@ def meus_avisos(usuario: UsuarioDep, avisos: AvisosDep) -> Avisos:
 @router.post("/avisos/lidos", status_code=status.HTTP_204_NO_CONTENT)
 def marcar_avisos_lidos(usuario: UsuarioDep, avisos: AvisosDep) -> None:
     avisos.marcar_lidos(usuario.login)
+
+
+# ---------- anexos: o arquivo vai antes, o pedido guarda só id, nome e tamanho ----------
+
+# abertos no navegador; o resto (ex.: SVG, que pode ter script) só é baixado
+_ABRE_NO_NAVEGADOR = {"image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"}
+
+
+class AnexoEnviado(BaseModel):
+    id: str
+    nome: str
+    tamanho: int
+    tipo: str
+
+
+@router.post("/anexos", status_code=status.HTTP_201_CREATED)
+async def enviar_anexo(
+    request: Request, nome: str, usuario: UsuarioDep, anexos: AnexosDep
+) -> AnexoEnviado:
+    """Corpo da requisição = o arquivo; o tipo vem no Content-Type."""
+    tipo = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if not (tipo.startswith("image/") or tipo == "application/pdf"):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Envie imagens ou PDF.")
+    conteudo = await request.body()
+    if not conteudo:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "O arquivo está vazio.")
+    if len(conteudo) > LIMITE_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Arquivo maior que 10 MB.")
+    nome = nome.strip()[:200] or "arquivo"
+    a = anexos.guardar(nome, tipo, conteudo, usuario.login)
+    return AnexoEnviado(id=a.id, nome=a.nome, tamanho=len(conteudo), tipo=a.tipo)
+
+
+@router.get("/anexos/{anexo_id}")
+def abrir_anexo(anexo_id: str, usuario: UsuarioDep, anexos: AnexosDep, repo: RepoDep) -> Response:
+    """Quem enviou, ou quem pode ver um pedido que cita o anexo."""
+    a = anexos.obter(anexo_id)
+    pode = a is not None and (
+        a.enviado_por == usuario.login
+        or any(
+            _pode_ver(inst, usuario) and _cita_anexo(inst.dados, anexo_id)
+            for inst in repo.todas_instancias()
+        )
+    )
+    if a is None or not pode:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Anexo não encontrado")
+    modo = "inline" if a.tipo in _ABRE_NO_NAVEGADOR else "attachment"
+    nome_seguro = quote(a.nome)
+    return Response(
+        a.conteudo,
+        media_type=a.tipo if a.tipo in _ABRE_NO_NAVEGADOR else "application/octet-stream",
+        headers={
+            "Content-Disposition": f"{modo}; filename*=UTF-8''{nome_seguro}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=3600",
+        },
+    )

@@ -34,7 +34,9 @@ class Responsavel(Modelo):
     parametros: dict[str, str] = {}
     grupo: str | None = None
     usuarios: list[str] = []
-    campo_loja: str | None = None  # para gerente_loja: campo do formulário com a loja
+    # campo do formulário com a loja do pedido: gerente_loja, ou função com subfunção
+    # (aí a tarefa vai só para os membros que têm a loja)
+    campo_loja: str | None = None
     funcao: str | None = None  # para funcao: id da função
 
     def tipo_efetivo(self) -> TipoResponsavel | None:

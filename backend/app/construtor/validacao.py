@@ -211,6 +211,12 @@ def _verificar_etapas(
                     erro(e.id, f"A etapa {nome} usa uma função que foi apagada.")
                 elif funcoes is not None and not funcoes[r.funcao]:
                     erro(e.id, f"A função “{r.descricao}” não tem ninguém: adicione pessoas.")
+                if r.campo_loja and r.campo_loja not in campos:
+                    erro(
+                        e.id,
+                        f"A função “{r.descricao}” pega a loja do campo “{r.campo_loja}”, "
+                        "que não existe.",
+                    )
             elif tipo == TipoResponsavel.GRUPO and not (r.grupo or "").strip():
                 erro(e.id, f"A etapa {nome} não diz qual grupo do AD é o responsável.")
             elif tipo == TipoResponsavel.USUARIOS and not r.usuarios:

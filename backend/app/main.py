@@ -1,21 +1,63 @@
 """Ponto de entrada da API: uvicorn app.main:app"""
 
-from fastapi import FastAPI, Request
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import admin, auth, construtor, pedidos, processos, suporte
+from app.api import admin, auth, construtor, deps, pedidos, processos, suporte
 from app.config import Ambiente, Settings, get_settings
 from app.infra.db import BancoNaoConfigurado
 from app.infra.logs import configurar_logs
 from app.infra.okta import criar_oauth
+from app.infra.persistencia import ArquivoDados
+
+_ALTERA = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def arquivo_do_prototipo(caminho: str) -> ArquivoDados:
+    """Os repositórios em memória que vão para o arquivo (lidos na hora: os testes os trocam)."""
+    return ArquivoDados(
+        caminho,
+        {
+            "usuarios": lambda: deps._repo_memoria,
+            "funcoes": lambda: deps._repo_funcoes,
+            "acessos": lambda: deps._log_acessos,
+            "avisos": lambda: deps._avisos,
+            "anexos": lambda: deps._anexos,
+            "processos": lambda: processos._repo,
+            "lojas": lambda: processos._lojas,
+        },
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configurar_logs()
 
-    app = FastAPI(title="Novo BPM", version="0.1.0")
+    arquivo = arquivo_do_prototipo(settings.arquivo_dados) if settings.guardar_em_arquivo else None
+
+    @asynccontextmanager
+    async def ciclo(_app: FastAPI) -> AsyncIterator[None]:
+        if arquivo:
+            arquivo.carregar()
+        yield
+
+    app = FastAPI(title="Novo BPM", version="0.1.0", lifespan=ciclo)
+
+    if arquivo:
+
+        @app.middleware("http")
+        async def _guardar(
+            req: Request, seguir: Callable[[Request], Awaitable[Response]]
+        ) -> Response:
+            resposta = await seguir(req)
+            if req.method in _ALTERA or req.url.path.startswith("/auth"):
+                arquivo.salvar()  # depois de toda alteração (e de entrar/sair, pelo log)
+            return resposta
+
     app.state.oauth = criar_oauth(settings)
     app.add_middleware(
         SessionMiddleware,

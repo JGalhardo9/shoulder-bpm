@@ -458,7 +458,12 @@ CML01: dict[str, Any] = {
             "id": "aprovacao_gerencia",
             "tipo": "aprovacao",
             "titulo": "Aprovação Gerência Comercial",
-            "responsavel": {"descricao": "Gerência Comercial", "funcao": "gerencia_comercial"},
+            # Gerência Comercial tem subfunção: vai só para quem tem a filial do pedido
+            "responsavel": {
+                "descricao": "Gerência Comercial",
+                "funcao": "gerencia_comercial",
+                "campoLoja": "filial",
+            },
             "prazoDiasUteis": 2,
         },
         {

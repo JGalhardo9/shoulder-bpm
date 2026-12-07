@@ -1,3 +1,8 @@
+# ruff: noqa: E402
+import os
+
+os.environ["BPM_ARQUIVO_DADOS"] = ""  # os testes nunca leem nem gravam o arquivo do protótipo
+
 from collections.abc import Iterator
 
 import pytest
@@ -6,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.api import deps, processos
 from app.api.deps import get_repositorio_usuarios
 from app.config import Ambiente, Settings, get_settings
+from app.infra.anexos import AnexosMemoria
 from app.infra.avisos import AvisosMemoria
 from app.infra.exemplos import funcoes_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
@@ -22,6 +28,7 @@ def repo() -> RepositorioUsuariosMemoria:
 def _cliente(settings: Settings, repo: RepositorioUsuariosMemoria) -> Iterator[TestClient]:
     deps._repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())  # cada teste do zero
     deps._avisos = AvisosMemoria()
+    deps._anexos = AnexosMemoria()
     processos._lojas = RepositorioLojasMemoria(
         lambda: processos._catalogo.listar("GER_LISTA_LOJAS", {})
     )

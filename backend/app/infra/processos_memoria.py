@@ -34,6 +34,16 @@ class Publicacao:
 class RepositorioProcessosMemoria:
     """Versões publicadas são imutáveis; o rascunho é a única coisa editável."""
 
+    _PERSISTIR = (  # o que vai para o arquivo do protótipo
+        "_versoes",
+        "_publicacoes",
+        "_rascunhos",
+        "_excluidos",
+        "_instancias",
+        "_proximo_protocolo",
+        "_proxima_tarefa",
+    )
+
     def __init__(self, processos: list[Processo]) -> None:
         self._versoes: dict[str, list[Processo]] = {p.codigo: [p] for p in processos}
         self._publicacoes: dict[str, list[Publicacao]] = {}

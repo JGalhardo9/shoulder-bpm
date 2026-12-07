@@ -102,6 +102,21 @@ function meioDaSeta(pontos: { x: number; y: number }[]) {
   return pontos[pontos.length - 1];
 }
 
+/** Campo que diz a loja do pedido: uma lista de filial/loja, de preferência. */
+function campoDaLoja(processo: Processo): string | null {
+  const listas = todosCampos(processo).filter((c) => c.tipo === "lista");
+  const c = listas.find((x) => /filial|loja/i.test(`${x.id} ${x.rotulo}`)) ?? listas[0];
+  return c?.id ?? null;
+}
+
+/** Troca o responsável de uma raia (e cria a raia na definição, se ainda não estiver lá). */
+function comResponsavel(processo: Processo, raiaId: string, nome: string, resp: Responsavel) {
+  const atuais = processo.raias;
+  return atuais.some((r) => r.id === raiaId)
+    ? atuais.map((r) => (r.id === raiaId ? { ...r, nome, responsavel: resp } : r))
+    : [...atuais, { id: raiaId, nome, responsavel: resp }];
+}
+
 interface Props {
   processo: Processo;
   catalogo: ProcedureCatalogo[];
@@ -285,12 +300,12 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
     const lane = servico("elementRegistry").get(raiaId);
     if (!lane) return;
     if ((lane.businessObject.name ?? "") !== f.nome) servico("modeling").updateLabel(lane, f.nome);
-    const resp: Responsavel = { descricao: f.nome, tipo: "funcao", funcao: f.id };
-    const atuais = processoRef.current.raias;
-    const raias = atuais.some((r) => r.id === raiaId)
-      ? atuais.map((r) => (r.id === raiaId ? { ...r, nome: f.nome, responsavel: resp } : r))
-      : [...atuais, { id: raiaId, nome: f.nome, responsavel: resp }];
-    void sincronizar({ raias });
+    const p = processoRef.current;
+    // função com subfunção: a tarefa vai só para quem tem a loja do pedido (campo sugerido)
+    const anterior = p.raias.find((r) => r.id === raiaId)?.responsavel?.campoLoja;
+    const campoLoja = f.tem_subfuncao ? (anterior ?? campoDaLoja(p)) : null;
+    const resp: Responsavel = { descricao: f.nome, tipo: "funcao", funcao: f.id, campoLoja };
+    void sincronizar({ raias: comResponsavel(p, raiaId, f.nome, resp) });
   };
 
   const acaoQuadro = (acao: "mais" | "menos" | "ajustar" | "desfazer" | "refazer") => {
@@ -475,6 +490,22 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
         </Campo_>
         {tipo === "funcao" && !funcao && (
           <p className="text-xs text-destructive">A função escolhida foi apagada. Escolha outra.</p>
+        )}
+        {funcao?.tem_subfuncao && (
+          <Campo_ rotulo="Loja do pedido">
+            <Select value={resp.campoLoja ?? ""}
+              onValueChange={(v) => void sincronizar({
+                raias: comResponsavel(processo, elemento.id, funcao.nome, { ...resp, campoLoja: v }),
+              })}>
+              <SelectTrigger><SelectValue placeholder="Campo com a loja…" /></SelectTrigger>
+              <SelectContent>
+                {campos.map((c) => <SelectItem key={c.id} value={c.id}>{c.rotulo}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              As atividades vão só para quem desta função tem a loja do pedido.
+            </p>
+          </Campo_>
         )}
         {funcao && (
           <div className="flex flex-col gap-2 rounded-lg border border-border p-3">

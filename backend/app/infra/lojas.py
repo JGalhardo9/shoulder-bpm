@@ -37,6 +37,8 @@ class LojaNaoEncontrada(Exception):
 class RepositorioLojasMemoria:
     """Lojas da procedure (menos as apagadas no BPM) + as cadastradas no BPM."""
 
+    _PERSISTIR = ("_criadas", "_apagadas", "_editadas", "_seq")  # o que vai para o arquivo
+
     def __init__(self, ler_procedure: Callable[[], list[dict[str, Any]]]) -> None:
         self._ler = ler_procedure
         self._criadas: dict[str, Loja] = {}

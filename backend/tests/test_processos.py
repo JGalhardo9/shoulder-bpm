@@ -367,3 +367,28 @@ def test_erro_de_automacao_so_admin_ve_o_motivo(c: TestClient) -> None:
     assert c.get(f"/api/admin/protocolos?busca={protocolo}").json()[0]["situacao"] == (
         "Erro de automação"
     )
+
+
+def test_anexo_abre_para_quem_ve_o_pedido(c: TestClient) -> None:
+    png = b"\x89PNG\r\n\x1a\nimagem"
+    r = c.post("/api/anexos?nome=cupom.png", content=png, headers={"content-type": "image/png"})
+    assert r.status_code == 201, r.text
+    anexo = r.json()
+    assert anexo["tamanho"] == len(png)
+    # só imagem e PDF
+    ruim = c.post("/api/anexos?nome=x.html", content=b"<b>", headers={"content-type": "text/html"})
+    assert ruim.status_code == 415
+
+    protocolo = enviar(c, "CML.01", {**CML01_LOJA, "evidencias": [anexo]})
+    lido = c.get(f"/api/pedidos/{protocolo}").json()
+    campos = [x for p in lido["dados"] for x in p["campos"] if x.get("anexos")]
+    assert campos[0]["anexos"][0]["id"] == anexo["id"]
+
+    entrar(c, "bruno.costa")  # aprova o pedido: vê o anexo
+    aberto = c.get(f"/api/anexos/{anexo['id']}")
+    assert aberto.status_code == 200 and aberto.content == png
+    assert aberto.headers["content-type"] == "image/png"
+    assert aberto.headers["content-disposition"].startswith("inline")
+
+    entrar(c, "diego.lima")  # não tem nada com o pedido
+    assert c.get(f"/api/anexos/{anexo['id']}").status_code == 404

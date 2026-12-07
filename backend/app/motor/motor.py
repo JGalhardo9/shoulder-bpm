@@ -268,6 +268,12 @@ class Motor:
             logins = tuple(str(linha["login"]) for linha in linhas)
         elif resp and tipo == TipoResponsavel.FUNCAO and resp.funcao:
             logins = self._membros_funcao(resp.funcao)
+            loja = inst.dados.get(resp.campo_loja) if resp.campo_loja else None
+            if loja not in (None, ""):
+                # função com subfunção: só quem tem a loja do pedido; se ninguém tiver,
+                # a função inteira (a tarefa nunca fica sem dono)
+                da_loja = set(self._gerentes(str(loja)))
+                logins = tuple(m for m in logins if m in da_loja) or logins
         elif resp and tipo == TipoResponsavel.GRUPO and resp.grupo:
             logins = self._membros(resp.grupo)
         elif resp and tipo == TipoResponsavel.SOLICITANTE:

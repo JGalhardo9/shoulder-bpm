@@ -26,7 +26,8 @@ Se existir o arquivo `SEGUIMENTO.md` na raiz do projeto, **leia-o antes de tudo*
 O projeto hoje é um **protótipo para apresentar à chefia**. Se for aprovado, segue para o MVP descrito abaixo.
 
 - **Sem conexão com nenhum banco**, nem de desenvolvimento nem de produção. Não pedir dados de conexão e não conectar.
-- **Dados em memória ou de exemplo:** usuários, processos, pedidos e tarefas ficam na memória da API ou em arquivos de exemplo dentro do repositório. Tudo some quando a API reinicia, e isso é aceitável.
+- **Dados em memória ou de exemplo:** usuários, processos, pedidos e tarefas ficam na memória da API ou em arquivos de exemplo dentro do repositório.
+  - **Guardados num arquivo local (07/12/2026):** depois de cada alteração, a API grava a memória em `backend/dados/prototipo.pkl` (fora do git, porque tem nomes de pessoas) e a lê de novo ao subir. Assim reiniciar a API não perde nada. Só em `dev` e sem banco; a variável `BPM_ARQUIVO_DADOS` troca o caminho (vazia, desliga). Apagar o arquivo volta aos dados de exemplo. Código em `backend/app/infra/persistencia.py`; cada repositório em memória diz o que guardar em `_PERSISTIR`. Os testes nunca usam o arquivo. No MVP isso sai: os dados vão para o schema `bpm`.
 - **Procedures simuladas:** listas e automações devolvem dados de exemplo. Os nomes e parâmetros podem imitar os reais, mas nenhuma chamada sai da máquina.
 - **Okta adiado:** só o login de desenvolvimento.
 - **O que importa é a demonstração:** telas completas, fluxo navegável de ponta a ponta e visual da marca. O código continua organizado como no MVP (motor isolado, interfaces injetadas), para que trocar a memória pelo banco depois seja só uma nova implementação dos repositórios.
@@ -293,6 +294,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - No desenho, cada raia do BPMN é uma **função**: as atividades dela vão para os membros (`Responsavel.tipo = "funcao"`).
   - Função em uso num processo (publicado ou rascunho) não pode ser apagada; a verificação ao publicar acusa função apagada ou sem ninguém.
   - **Função com subfunção (07/12/2026):** ao criar (ou editar) a função, pergunta-se se ela tem subfunção. Só quem tem uma função com subfunção recebe lojas: nas outras pessoas a coluna Subfunção mostra "—", e ao adicionar usuário a parte de lojas só aparece quando uma função escolhida tem subfunção. A Gerência Comercial de exemplo tem subfunção.
+  - **Tarefa só para quem tem a loja (07/12/2026):** numa raia cuja função tem subfunção, o painel pede a **Loja do pedido** (o campo do formulário com a loja; sugere a lista de filial/loja). A atividade vai só para os membros da função que têm essa loja (a loja avulsa ou a marca inteira). Se ninguém da função tiver a loja, ou o pedido não disser a loja, vai para a função inteira, para a tarefa nunca ficar sem dono. Grava `Responsavel.campoLoja`; a verificação ao publicar acusa campo apagado. O CML.01 de exemplo usa a Filial Origem.
   - **Cada botão edita só a sua parte (07/12/2026):** "Adicionar funções" (ou clicar nas funções) abre o painel só com as funções; "Adicionar lojas" (ou clicar nas lojas) só com a subfunção.
   - **Aba Funções (07/12/2026):** o cartão mostra só o nome, quantas pessoas e se tem subfunção; as pessoas aparecem ao clicar no cartão (painel lateral com o selo "Função" ao lado do nome, busca quando são muitas). No painel dá para tirar uma pessoa (ícone ao lado do nome, com confirmação) e "Adicionar pessoa"; as mudanças só são gravadas no "Salvar", que pede confirmação mostrando quem entra e quem sai ("Cancelar" descarta). Editar e apagar a função aparecem ao passar o mouse no cartão.
   - No MVP vira a tabela `bpm.Funcao` (+ membros).
@@ -304,7 +306,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Etapa **Aprovação Gerência Comercial** (prazo de 2 dias úteis). Reprovar exige motivo.
   - Depois vem a automação simulada `CML01_ALTERAR_VENDEDOR_VENDA_NEW`.
   - Ficaram de fora por ora: o lote de pedidos Omni e os botões "Validar pedido" e "Carrega itens do ticket", que no MVP viram listas e validações por procedure.
-  - Os anexos guardam só o nome e o tamanho do arquivo no protótipo.
+  - **Anexos (07/12/2026):** o arquivo vai para a API ao ser escolhido (`POST /api/anexos`, só imagem ou PDF, até 10 MB) e o pedido guarda id, nome, tamanho e tipo. Na página do pedido (Pendências, Acompanhar) as imagens aparecem em miniatura e abrem ampliadas, com "Abrir em nova aba" e "Baixar"; o PDF abre numa aba nova. Só abre o arquivo quem enviou ou quem pode ver o pedido (`GET /api/anexos/{id}`). Anexos de antes disso só têm o nome ("Arquivo não guardado"). No protótipo os arquivos ficam na memória (e no arquivo local); no MVP, `bpm.Anexo`.
 - **Motor no protótipo (02/12/2026).** `backend/app/motor/motor.py`, em Python puro e testado sem banco.
   - Etapas humanas viram tarefas com prazo em dias úteis.
   - Regras desviam o caminho.
@@ -343,6 +345,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
 - **Telas do Workspace (02/12/2026).**
   - **Pendências** (antes "Minhas tarefas"): atrasadas primeiro, com o contador no menu.
   - **Página do pedido:** etapas, histórico com comentários, dados lidos e o painel de decisão quando a etapa está com a pessoa.
+  - **Decidir só em Pendências (07/12/2026):** aberto pelas Pendências (`/tarefas/{protocolo}`, também pelo sino quando chega tarefa nova), o pedido mostra primeiro os **dados**, depois as **etapas**, o bloco de **aprovar/reprovar** e o histórico. Aberto por Acompanhar e pelos outros caminhos (`/pedidos/{protocolo}`), é só para ver: não tem aprovar nem reprovar; se a etapa estiver com a pessoa, aparece "está com você" com o botão "Abrir em Pendências".
   - **Acompanhar:** os pedidos da pessoa com barra de progresso, com filtro Todos / Em andamento / Encerrados.
   - **Visual novo (04/12/2026):** Processos, Preencher, Pendências, Acompanhar e a página do pedido já usam os componentes novos (peças comuns em `pages/visual.tsx`).
   - **Cancelar pedido (04/12/2026):** só o solicitante (ou um DEV), enquanto o pedido está em andamento ou com erro na automação. O motivo é obrigatório. As tarefas abertas saem das Pendências de quem estava com elas, e o pedido fica "Cancelada". Não dá para desfazer.

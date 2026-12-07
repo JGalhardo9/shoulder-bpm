@@ -56,6 +56,7 @@ export default function App() {
         <Route path="processos" element={<Processos usuario={usuario} />} />
         <Route path="processos/:codigo" element={<Preencher />} />
         <Route path="tarefas" element={<MinhasTarefas />} />
+        <Route path="tarefas/:protocolo" element={<PedidoDetalhe modo="tarefa" />} />
         <Route path="acompanhar" element={<Acompanhar />} />
         <Route path="pedidos/:protocolo" element={<PedidoDetalhe />} />
         {usuario.eh_dev && (

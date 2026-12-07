@@ -8,6 +8,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Ambiente, Settings, get_settings
 from app.infra.acessos import Acesso, LogAcessosMemoria, Resultado
+from app.infra.anexos import AnexosMemoria
 from app.infra.avisos import AvisosMemoria
 from app.infra.db import get_session
 from app.infra.exemplos import funcoes_exemplo, usuarios_exemplo
@@ -41,10 +42,15 @@ _repo_memoria = RepositorioUsuariosMemoria(usuarios_exemplo())
 _repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())
 _log_acessos = LogAcessosMemoria()
 _avisos = AvisosMemoria()
+_anexos = AnexosMemoria()
 
 
 def get_avisos() -> AvisosMemoria:
     return _avisos
+
+
+def get_anexos() -> AnexosMemoria:
+    return _anexos
 
 
 def get_log_acessos() -> LogAcessosMemoria:
@@ -133,3 +139,4 @@ RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuario
 RepoFuncoesDep = Annotated[RepositorioFuncoesMemoria, Depends(get_repositorio_funcoes)]
 LogAcessosDep = Annotated[LogAcessosMemoria, Depends(get_log_acessos)]
 AvisosDep = Annotated[AvisosMemoria, Depends(get_avisos)]
+AnexosDep = Annotated[AnexosMemoria, Depends(get_anexos)]

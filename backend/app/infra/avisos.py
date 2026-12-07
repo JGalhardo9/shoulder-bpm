@@ -6,7 +6,6 @@ No protótipo fica na memória da API; no MVP vira uma tabela do schema `bpm`.
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from itertools import count
 
 
 def agora() -> datetime:
@@ -26,12 +25,14 @@ class Aviso:
 
 
 class AvisosMemoria:
+    _PERSISTIR = ("_avisos",)  # o que vai para o arquivo do protótipo
+
     def __init__(self) -> None:
         self._avisos: list[Aviso] = []
-        self._ids = count(1)
 
     def registrar(self, login: str, tipo: str, titulo: str, texto: str, protocolo: str) -> None:
-        self._avisos.append(Aviso(next(self._ids), login, tipo, titulo, texto, protocolo))
+        proximo = max((a.id for a in self._avisos), default=0) + 1
+        self._avisos.append(Aviso(proximo, login, tipo, titulo, texto, protocolo))
 
     def de(self, login: str, limite: int = 30) -> list[Aviso]:
         """Os mais recentes primeiro."""

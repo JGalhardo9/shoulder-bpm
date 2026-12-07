@@ -172,3 +172,33 @@ def test_erro_na_automacao_encerra_o_pedido_sozinho() -> None:
     assert inst.eventos[-2].detalhe == "timeout"
     assert inst.eventos[-1].tipo == "encerrado"
     assert "timeout" not in (inst.eventos[-1].detalhe or "")
+
+
+def test_funcao_com_subfuncao_vai_so_para_quem_tem_a_loja() -> None:
+    ids = iter(range(1, 100))
+    lojas_de = {"101": ("bia", "caio"), "102": ("davi",)}
+    motor = Motor(
+        executor=ExecutorFalso(),
+        relogio=lambda: AGORA,
+        novo_id_tarefa=lambda: next(ids),
+        membros_da_funcao=lambda _f: ("ana", "bia", "davi"),
+        gerentes_da_loja=lambda loja: lojas_de.get(loja, ()),
+    )
+    etapa = {
+        "id": "aprov",
+        "tipo": "aprovacao",
+        "titulo": "Aprovação",
+        "responsavel": {"descricao": "Gerência", "funcao": "g", "campoLoja": "filial"},
+    }
+    p = _processo([etapa, FIM])
+
+    def responsaveis(dados: dict[str, Any]) -> tuple[str, ...]:
+        inst = _inst(dados)
+        motor.iniciar(p, inst)
+        return inst.tarefas[0].responsaveis
+
+    assert responsaveis({"filial": "101"}) == ("bia",)  # caio tem a loja, mas não a função
+    assert responsaveis({"filial": "102"}) == ("davi",)
+    # ninguém da função tem a loja, ou o pedido não diz a loja: a função inteira
+    assert responsaveis({"filial": "900"}) == ("ana", "bia", "davi")
+    assert responsaveis({"quantidade": 1}) == ("ana", "bia", "davi")

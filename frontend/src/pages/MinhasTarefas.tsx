@@ -52,7 +52,7 @@ export default function MinhasTarefas() {
           const prazo = prazoTexto(t.prazo, t.atrasada, t.vence_hoje);
           return (
             <motion.div key={t.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { delay: Math.min(i * 0.03, 0.3) } }}>
-              <Link to={`/pedidos/${t.protocolo}`}
+              <Link to={`/tarefas/${t.protocolo}`}
                 className={cn(
                   "group relative flex items-center gap-4 overflow-hidden rounded-xl border border-border bg-card p-5 pl-6 shadow-xs transition-all duration-200",
                   "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-[0_12px_28px_-16px_rgba(79,70,229,0.45)]",

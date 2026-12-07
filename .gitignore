@@ -28,3 +28,6 @@ frontend/public/marca/fontes/
 
 # Passagem entre sessões (tem dados internos; repositório é público)
 SEGUIMENTO.md
+
+# Dados do protótipo guardados pela API (podem ter nomes de pessoas)
+backend/dados/

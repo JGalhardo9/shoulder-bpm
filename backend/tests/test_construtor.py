@@ -383,3 +383,12 @@ def test_apagar_versao(c: TestClient) -> None:
     assert [v["versao"] for v in versoes] == [2, 1]
     assert versoes[0]["atual"]
     assert c.get(f"{URL}/CML.01/rascunho").json()["processo"]["versao"] == 3
+
+
+def test_verificacao_do_campo_da_loja_da_funcao() -> None:
+    p = processos_exemplo()[1].model_copy(deep=True)  # CML.01
+    aprovacao = next(e for e in p.etapas if e.responsavel and e.responsavel.funcao)
+    assert aprovacao.responsavel is not None
+    aprovacao.responsavel.campo_loja = "sumiu"
+    msgs = [x.mensagem for x in verificar(p, _catalogo())]
+    assert any("loja do campo “sumiu”" in m for m in msgs)

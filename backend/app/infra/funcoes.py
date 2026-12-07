@@ -49,6 +49,8 @@ def _nome_limpo(nome: str) -> str:
 class RepositorioFuncoesMemoria:
     """Protótipo: funções na memória da API."""
 
+    _PERSISTIR = ("_funcoes",)  # o que vai para o arquivo do protótipo
+
     def __init__(self, iniciais: list[Funcao] | None = None) -> None:
         self._funcoes: dict[str, Funcao] = {f.id: f for f in iniciais or []}
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Campo, type OpcaoLista } from "../api";
+import { api, enderecoAnexo, enviarAnexo, type AnexoPedido, type Campo, type OpcaoLista } from "../api";
 import type { Respostas } from "./condicoes";
 import type { BuscarOpcoes } from "./CampoFormulario";
 
@@ -110,36 +110,56 @@ export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, aoMu
   );
 }
 
-type Arquivo = { nome: string; tamanho: number };
-
 function tamanhoLegivel(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** Anexos. No protótipo só o nome e o tamanho são guardados (o arquivo não sai do navegador). */
+/** Anexos: cada arquivo vai para a API ao ser escolhido; o pedido guarda id, nome, tamanho e tipo. */
 export function Anexos({ id, valor, descricao, aoMudar }: {
   id: string;
   valor: unknown;
   descricao?: string;
-  aoMudar: (v: Arquivo[]) => void;
+  aoMudar: (v: AnexoPedido[]) => void;
 }) {
-  const arquivos = (Array.isArray(valor) ? valor : []) as Arquivo[];
+  const arquivos = (Array.isArray(valor) ? valor : []) as AnexoPedido[];
+  const [enviando, setEnviando] = useState(0);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const escolher = async (lista: File[]) => {
+    setErro(null);
+    setEnviando(lista.length);
+    const enviados: AnexoPedido[] = [];
+    for (const f of lista) {
+      try {
+        enviados.push(await enviarAnexo(f));
+      } catch (e) {
+        setErro((e as Error).message);
+      }
+      setEnviando((n) => n - 1);
+    }
+    if (enviados.length) aoMudar([...arquivos, ...enviados].slice(0, 10));
+  };
+
   return (
     <div className="anexos">
       <label className="botao botao-secundario botao-pequeno seletor-arquivo">
-        Escolher arquivos
+        {enviando ? `Enviando ${enviando} arquivo${enviando === 1 ? "" : "s"}…` : "Escolher arquivos"}
         <input id={id} type="file" multiple accept="image/*,application/pdf" aria-describedby={descricao}
+          disabled={enviando > 0}
           onChange={(e) => {
-            const novos = Array.from(e.target.files ?? []).map((f) => ({ nome: f.name, tamanho: f.size }));
-            aoMudar([...arquivos, ...novos].slice(0, 10));
+            const lista = Array.from(e.target.files ?? []);
             e.target.value = "";
+            void escolher(lista);
           }} />
       </label>
+      {erro && <p className="erro-campo" role="alert">{erro}</p>}
       {arquivos.length > 0 && (
         <ul className="lista-anexos">
           {arquivos.map((a, i) => (
-            <li key={`${a.nome}-${i}`}>
-              <span>{a.nome}</span>
+            <li key={`${a.id ?? a.nome}-${i}`}>
+              {a.id ? (
+                <a href={enderecoAnexo(a.id)} target="_blank" rel="noopener noreferrer">{a.nome}</a>
+              ) : <span>{a.nome}</span>}
               <span className="legenda">{tamanhoLegivel(a.tamanho)}</span>
               <button type="button" className="botao-link" aria-label={`Remover ${a.nome}`}
                 onClick={() => aoMudar(arquivos.filter((_, n) => n !== i))}>

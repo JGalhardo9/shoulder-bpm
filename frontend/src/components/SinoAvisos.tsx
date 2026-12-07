@@ -17,9 +17,10 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
   const ultimoVisto = useRef<number | null>(null); // maior id já conhecido (null = ainda não carregou)
   const navegar = useNavigate();
 
-  const abrirPedido = useCallback((protocolo: string) => {
+  // tarefa nova abre em Pendências (onde se decide); o resto, só para acompanhar
+  const abrirPedido = useCallback((protocolo: string, tipo?: string) => {
     setAberto(false);
-    navegar(`/pedidos/${protocolo}`);
+    navegar(tipo === "tarefa" ? `/tarefas/${protocolo}` : `/pedidos/${protocolo}`);
   }, [navegar]);
 
   const atualizar = useCallback(async () => {
@@ -32,7 +33,7 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
           toast(a.titulo, {
             description: a.texto,
             icon: a.tipo === "tarefa" ? <ClipboardCheck className="size-4 text-primary" /> : <XCircle className="size-4 text-destructive" />,
-            action: { label: "Abrir", onClick: () => abrirPedido(a.protocolo) },
+            action: { label: "Abrir", onClick: () => abrirPedido(a.protocolo, a.tipo) },
             duration: 8000,
           });
         }
@@ -98,7 +99,7 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
               <li key={a.id}>
                 <button
                   type="button"
-                  onClick={() => abrirPedido(a.protocolo)}
+                  onClick={() => abrirPedido(a.protocolo, a.tipo)}
                   className={cn("flex w-full gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted", !a.lido && "bg-primary/[0.04]")}
                 >
                   <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",

@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     # No protótipo não há executor de verdade: a exportação é sempre simulada.
     exportacao_gravar: bool = False
 
+    # Protótipo sem banco: arquivo local onde a API guarda os dados da memória (vazio = não guarda).
+    # Só vale em dev e sem BPM_DATABASE_URL; a pasta dados/ fica fora do git.
+    arquivo_dados: str = "dados/prototipo.pkl"
+
     # Login simulado: só existe em desenvolvimento, nunca em hml/prod
     dev_login_habilitado: bool = True
     # Logins que, no login simulado, entram como DEV (ex.: BPM_DEV_LOGIN_ADMINS=["admin","juliano"])
@@ -59,6 +63,14 @@ class Settings(BaseSettings):
     @property
     def okta_configurado(self) -> bool:
         return bool(self.okta_issuer and self.okta_client_id and self.okta_client_secret)
+
+    @property
+    def guardar_em_arquivo(self) -> bool:
+        return (
+            self.ambiente == Ambiente.DESENVOLVIMENTO
+            and self.database_url is None
+            and bool(self.arquivo_dados)
+        )
 
     @property
     def dev_login_ativo(self) -> bool:
