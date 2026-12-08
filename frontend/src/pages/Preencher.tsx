@@ -111,6 +111,7 @@ export default function Preencher() {
       const mudaram = [id];
       if (campo?.lista && extras) {
         for (const [coluna, destino] of Object.entries(campo.lista.preenche)) {
+          if (!destino) continue; // saída ainda sem componente
           novo[destino] = extras[coluna] ?? "";
           mudaram.push(destino);
         }

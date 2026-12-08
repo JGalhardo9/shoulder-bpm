@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { aplicarMascara, soNumeros } from "./mascara";
 import { api, type Campo, type OpcaoLista, type RespostaConsulta } from "../api";
 import { regraQueBate, type Respostas } from "./condicoes";
 import { Anexos, Tabela } from "./Tabela";
@@ -29,6 +30,17 @@ function formatarData(iso: unknown) {
 /** Valores dos campos de que a lista depende, no formato que a API espera. */
 function dependencias(campo: Campo, r: Respostas): Record<string, string> | null {
   const valores: Record<string, string> = {};
+  const objeto = campo.lista?.objeto ?? "proc";
+  if (objeto === "view" || objeto === "tabela") {
+    // view e tabela não recebem parâmetros; esperam só os componentes usados no filtro
+    for (const f of campo.lista?.filtros ?? []) {
+      if (!f.campo) continue;
+      const v = r[f.campo];
+      if (v === undefined || v === null || v === "") return null;
+      valores[f.campo] = String(v);
+    }
+    return valores;
+  }
   for (const idCampo of Object.values(campo.lista?.parametros ?? {})) {
     const v = r[idCampo];
     if (v === undefined || v === null || v === "") return null;
@@ -95,16 +107,95 @@ function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, buscarOpcoes, idIn
   );
 }
 
+/** Objeto de banco de dados como texto ou número: o valor é lido sozinho e a pessoa só vê. */
+function ValorLido({ codigo, campo, respostas, aoMudar, buscarConsulta, idInput, descricao }: Props & {
+  idInput: string;
+  descricao?: string;
+}) {
+  const [estado, setEstado] = useState<"" | "lendo" | "erro">("");
+  const deps = dependencias(campo, respostas);
+  const chave = JSON.stringify(deps);
+  const valor = respostas[campo.id];
+  const fonte = campo.lista;
+
+  useEffect(() => {
+    if (deps === null) {
+      // falta o campo de que ele depende: limpa o que tinha sido lido
+      if (valor !== undefined && valor !== "") aoMudar(campo.id, "", {});
+      return;
+    }
+    let vivo = true;
+    setEstado("lendo");
+    (buscarConsulta ? buscarConsulta(campo, deps) : api.consulta(codigo, campo.id, deps))
+      .then((r) => {
+        if (!vivo) return;
+        const lido = r.encontrado && fonte?.coluna ? r.valores[fonte.coluna] : "";
+        aoMudar(campo.id, lido ?? "", r.encontrado ? r.valores : {});
+        setEstado("");
+      })
+      .catch(() => vivo && setEstado("erro"));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codigo, campo.id, chave, fonte?.procedure, fonte?.coluna, fonte?.objeto]);
+
+  const numero = fonte?.exibicao === "numero";
+  const vazio = valor === undefined || valor === null || valor === "";
+  if (!campo.somenteLeitura) {
+    // sem "Somente leitura": o banco sugere o valor e a pessoa pode mudar
+    return (
+      <input
+        id={idInput}
+        type={numero ? "number" : "text"}
+        inputMode={numero ? "decimal" : undefined}
+        aria-describedby={descricao}
+        disabled={estado === "lendo"}
+        value={estado === "lendo" ? "" : vazio ? "" : String(valor)}
+        placeholder={estado === "lendo" ? "Lendo…" : deps === null ? "Preencha o campo anterior primeiro" : ""}
+        onChange={(e) => aoMudar(campo.id, e.target.value)}
+        onWheel={numero ? (e) => e.currentTarget.blur() : undefined}
+      />
+    );
+  }
+  const texto = vazio
+    ? ""
+    : numero && typeof valor === "number" ? valor.toLocaleString("pt-BR") : String(valor);
+  return (
+    <input
+      id={idInput}
+      readOnly
+      aria-describedby={descricao}
+      className={numero ? "tabular-nums" : undefined}
+      value={estado === "lendo" ? "Lendo…" : texto}
+      placeholder={deps === null ? "Preencha o campo anterior primeiro"
+        : estado === "erro" ? "Não foi possível ler agora" : "Nada encontrado"}
+    />
+  );
+}
+
 /** Botão que chama a procedure de consulta e preenche outros campos com a resposta. */
-function Consulta({ codigo, campo, respostas, aoMudar, buscarConsulta, classe }: Props & { classe: string }) {
+function Consulta({ codigo, campo, respostas, erro, aoMudar, buscarConsulta, classe }: Props & { classe: string }) {
   const [estado, setEstado] = useState<"" | "buscando" | "achou" | "nada" | "falta" | "erro">("");
+  // apertado = true na resposta (o botão obrigatório cobra isso); mudou o que ele envia, vale apertar de novo
+  const chave = JSON.stringify(dependencias(campo, respostas));
+  const apertadoCom = useRef<string | null>(null);
+  useEffect(() => {
+    if (apertadoCom.current !== null && apertadoCom.current !== chave) {
+      apertadoCom.current = null;
+      setEstado("");
+      if (respostas[campo.id] === true) aoMudar(campo.id, "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave]);
   const consultar = async () => {
     const deps = dependencias(campo, respostas);
     if (deps === null) return setEstado("falta");
     setEstado("buscando");
     try {
       const r = await (buscarConsulta ? buscarConsulta(campo, deps) : api.consulta(codigo, campo.id, deps));
-      aoMudar(campo.id, "", r.encontrado ? r.valores : {}); // não achou: limpa o que ela preenche
+      apertadoCom.current = JSON.stringify(deps);
+      aoMudar(campo.id, true, r.encontrado ? r.valores : {}); // não achou: limpa o que ela preenche
       setEstado(r.encontrado ? "achou" : "nada");
     } catch {
       setEstado("erro");
@@ -123,6 +214,7 @@ function Consulta({ codigo, campo, respostas, aoMudar, buscarConsulta, classe }:
       </button>
       {msg && <span className={`legenda${estado === "nada" || estado === "erro" || estado === "falta" ? " erro-consulta" : ""}`} role="status">{msg}</span>}
       {campo.ajuda && !msg && <span className="legenda">{campo.ajuda}</span>}
+      {erro && !msg && <span className="erro-campo">{erro}</span>}
     </div>
   );
 }
@@ -200,7 +292,9 @@ export default function CampoFormulario(props: Props) {
   }
 
   let controle;
-  if (campo.somenteLeitura) {
+  if (campo.tipo === "lista" && campo.lista && (campo.lista.exibicao ?? "lista") !== "lista") {
+    controle = <ValorLido {...props} idInput={idInput} descricao={descricao} />;
+  } else if (campo.somenteLeitura) {
     controle = (
       <input id={idInput} readOnly aria-describedby={descricao}
         value={campo.tipo === "data" ? formatarData(valor) : String(valor ?? "")} />
@@ -229,7 +323,14 @@ export default function CampoFormulario(props: Props) {
         value={String(valor ?? "")}
         aria-describedby={descricao}
         aria-invalid={Boolean(erro)}
-        onChange={(e) => aoMudar(campo.id, e.target.value)}
+        onChange={(e) => aoMudar(campo.id, campo.tipo === "texto" && campo.mascara
+          ? aplicarMascara(e.target.value, campo.mascara) : e.target.value)}
+        {...(campo.tipo === "texto" && campo.mascara && {
+          placeholder: campo.mascara.replace(/[0A*]/g, "_"),
+          maxLength: campo.mascara.length,
+          inputMode: soNumeros(campo.mascara) ? ("numeric" as const) : undefined,
+          className: "font-mono tracking-wide",
+        })}
         {...(campo.tipo === "numero" && {
           inputMode: "decimal" as const,
           // número só se digita: a rodinha do mouse e as setas do teclado não mudam o valor

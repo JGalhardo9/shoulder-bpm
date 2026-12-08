@@ -2,6 +2,7 @@ import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring,
 import { ArrowRight, Check, CircleAlert, GitBranch, KeyRound, LoaderCircle, Play, Users, Zap } from "lucide-react";
 import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api, type ConfigLogin, type Usuario } from "../api";
+import { FaixaAmbiente } from "../components/FaixaAmbiente";
 import { Marca } from "../components/Marca";
 import { Input, Label } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
@@ -87,8 +88,10 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
   };
 
   return (
+    <>
+    <FaixaAmbiente />
     <main onMouseMove={mover}
-      className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-zinc-50 px-4 py-12 [perspective:1200px]">
+      className="relative flex min-h-[calc(100dvh-var(--faixa,0px))] items-center justify-center overflow-hidden bg-zinc-50 px-4 py-12 [perspective:1200px]">
       {/* fundo: grade, luz que segue o mouse e o fluxo ligando as peças */}
       <div aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(0_0_0/0.04)_1px,transparent_1px),linear-gradient(to_bottom,rgb(0_0_0/0.04)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_at_center,black_20%,transparent_80%)]" />
@@ -231,5 +234,6 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
         </div>
       </motion.section>
     </main>
+    </>
   );
 }

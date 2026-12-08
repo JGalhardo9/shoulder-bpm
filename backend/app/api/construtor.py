@@ -6,12 +6,20 @@ Publicar cria uma versão nova e imutável; pedidos abertos terminam na versão 
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, ValidationError
 
-from app.api.deps import UsuarioLogado, get_repositorio_funcoes, usuario_dev
-from app.api.processos import CatalogoDep, RepoDep, agora_local, consultar, opcoes
-from app.catalogo.simulado import CatalogoSimulado
+from app.api.deps import SettingsDep, UsuarioLogado, get_repositorio_funcoes, usuario_dev
+from app.api.processos import (
+    CatalogoDep,
+    RepoDep,
+    agora_local,
+    consultar,
+    le_um_valor,
+    opcoes,
+)
+from app.catalogo.simulado import TIPOS_DO_FORMULARIO, CatalogoSimulado, ProcedureNaoLiberada
+from app.construtor import pacote as pacote_mod
 from app.construtor.bpmn import gerar as gerar_bpmn
 from app.construtor.definicao import Posicao, Processo, TipoEtapa
 from app.construtor.erros import explicar
@@ -57,6 +65,7 @@ class ProcedureSaida(BaseModel):
     descricao: str
     parametros: list[str]
     colunas: list[str] = []
+    objeto: str = "proc"  # proc, view, tabela ou funcao
 
 
 class PedidoOpcoes(BaseModel):
@@ -66,7 +75,12 @@ class PedidoOpcoes(BaseModel):
 
 def _info_catalogo(catalogo: CatalogoSimulado) -> dict[str, ProcedureInfo]:
     return {
-        p.nome: ProcedureInfo(p.tipo, tuple(x for x in p.parametros if x != "@chave_execucao"))
+        p.nome: ProcedureInfo(
+            p.tipo,
+            tuple(x for x in p.parametros if x != "@chave_execucao"),
+            p.objeto,
+            p.colunas,
+        )
         for p in catalogo.procedures()
     }
 
@@ -320,6 +334,15 @@ def apagar(codigo: str, eu: DevDep, repo: RepoDep) -> None:
     repo.excluir(codigo, por=eu.login, em=agora_local())
 
 
+def _no_catalogo(catalogo: CatalogoSimulado, campo: Campo) -> bool:
+    """O objeto do campo existe no catálogo, é de uso do formulário e do tipo escolhido."""
+    fonte = campo.lista
+    return fonte is not None and any(
+        p.nome == fonte.procedure and p.tipo in TIPOS_DO_FORMULARIO and p.objeto == fonte.objeto
+        for p in catalogo.procedures()
+    )
+
+
 @router.post("/construtor/processos/{codigo}/rascunho/opcoes")
 def opcoes_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -> list[Any]:
     """Pré-visualização: opções de uma lista ainda não salva (procedure simulada)."""
@@ -327,11 +350,14 @@ def opcoes_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -
         campo = Campo.model_validate(pedido.campo)
     except ValidationError:
         return []
-    if campo.tipo != TipoCampo.LISTA or campo.lista is None:
+    if campo.tipo != TipoCampo.LISTA or campo.lista is None or le_um_valor(campo):
         return []
-    if campo.lista.procedure not in {p.nome for p in catalogo.procedures() if p.tipo == "lista"}:
+    if not _no_catalogo(catalogo, campo):
         return []
-    return [o.model_dump() for o in opcoes(catalogo, campo, pedido.valores)]
+    try:
+        return [o.model_dump() for o in opcoes(catalogo, campo, pedido.valores)]
+    except ProcedureNaoLiberada:  # parâmetro que o objeto não recebe: a verificação avisa
+        return []
 
 
 @router.post("/construtor/processos/{codigo}/rascunho/consulta")
@@ -341,14 +367,13 @@ def consulta_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep)
         campo = Campo.model_validate(pedido.campo)
     except ValidationError:
         return {"encontrado": False, "valores": {}}
-    nomes = {p.nome for p in catalogo.procedures() if p.tipo == "consulta"}
-    if (
-        campo.tipo != TipoCampo.CONSULTA
-        or campo.lista is None
-        or campo.lista.procedure not in nomes
-    ):
+    botao = campo.tipo == TipoCampo.CONSULTA and campo.lista is not None
+    if not (botao or le_um_valor(campo)) or not _no_catalogo(catalogo, campo):
         return {"encontrado": False, "valores": {}}
-    return consultar(catalogo, campo, pedido.valores).model_dump()
+    try:
+        return consultar(catalogo, campo, pedido.valores).model_dump()
+    except ProcedureNaoLiberada:  # parâmetro que o objeto não recebe: a verificação avisa
+        return {"encontrado": False, "valores": {}}
 
 
 class ComandoPrevia(BaseModel):
@@ -383,6 +408,110 @@ def catalogo_procedures(catalogo: CatalogoDep) -> list[ProcedureSaida]:
             descricao=p.descricao,
             parametros=[x for x in p.parametros if x != "@chave_execucao"],
             colunas=list(p.colunas),
+            objeto=p.objeto,
         )
         for p in catalogo.procedures()
     ]
+
+
+# ---------- levar processo para outro ambiente (homologação → produção) ----------
+
+
+def _nomes_funcoes() -> dict[str, str]:
+    return {f.id: f.nome for f in get_repositorio_funcoes().listar()}
+
+
+@router.get("/construtor/processos/{codigo}/exportar")
+def exportar_processo(
+    codigo: str, eu: DevDep, repo: RepoDep, settings: SettingsDep, versao: int | None = None
+) -> Response:
+    """Arquivo JSON de uma versão publicada (a do ar, se não disser qual)."""
+    todas = repo.versoes(codigo)
+    if not todas:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Publique o processo antes de exportar: só versões publicadas (testadas) vão para "
+            "outro ambiente.",
+        )
+    p = todas[-1] if versao is None else repo.obter_versao(codigo, versao)
+    if p is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão não encontrada")
+    pacote = pacote_mod.exportar(
+        _com_desenho(p), _nomes_funcoes(), settings.ambiente.value, eu.login, agora_local()
+    )
+    nome = f"{codigo.replace('.', '')}_v{p.versao}_{settings.ambiente.value}.json"
+    return Response(
+        pacote.model_dump_json(indent=2),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+    )
+
+
+class PreviaImportacao(BaseModel):
+    codigo: str
+    nome: str
+    area: str
+    ambiente_origem: str
+    versao_origem: int
+    exportado_em: datetime
+    exportado_por: str
+    novo: bool  # o processo ainda não existe aqui
+    versao_no_ar: int | None
+    versao_rascunho: int  # número que o rascunho importado recebe aqui
+    substitui_rascunho: bool  # já havia um rascunho aqui, que será trocado
+    funcoes_faltando: list[str]
+    objetos_faltando: list[str]
+    tabelas_exportacao: list[str]
+    problemas: list[ProblemaSaida]
+
+
+def _ler_pacote(
+    corpo: dict[str, Any], repo: RepoDep, catalogo: CatalogoSimulado
+) -> tuple[pacote_mod.Pacote, pacote_mod.Importado]:
+    try:
+        pacote = pacote_mod.ler(corpo)
+        imp = pacote_mod.importar(pacote, _nomes_funcoes(), (p.nome for p in catalogo.procedures()))
+    except pacote_mod.PacoteInvalido as erro:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
+    codigo = imp.processo.codigo
+    if repo.codigo_apagado(codigo):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"O código {codigo} é de um processo apagado aqui, que tem pedidos no histórico. "
+            "Troque o código na origem e exporte de novo.",
+        )
+    return pacote, imp
+
+
+@router.post("/construtor/importar/previa")
+def previa_importacao(
+    corpo: dict[str, Any], repo: RepoDep, catalogo: CatalogoDep
+) -> PreviaImportacao:
+    """Mostra o que a importação vai fazer, sem gravar nada."""
+    pacote, imp = _ler_pacote(corpo, repo, catalogo)
+    p = imp.processo
+    no_ar = repo.obter(p.codigo)
+    return PreviaImportacao(
+        codigo=p.codigo,
+        nome=p.nome,
+        area=p.area,
+        ambiente_origem=pacote.origem.ambiente,
+        versao_origem=pacote.origem.versao,
+        exportado_em=pacote.origem.exportado_em,
+        exportado_por=pacote.origem.exportado_por,
+        novo=p.codigo not in repo.codigos(),
+        versao_no_ar=no_ar.versao if no_ar else None,
+        versao_rascunho=(no_ar.versao + 1) if no_ar else 1,
+        substitui_rascunho=repo.rascunho(p.codigo) is not None,
+        funcoes_faltando=imp.funcoes_faltando,
+        objetos_faltando=imp.objetos_faltando,
+        tabelas_exportacao=pacote_mod.tabelas_exportacao(p),
+        problemas=_problemas(p, catalogo),
+    )
+
+
+@router.post("/construtor/importar")
+def importar_processo(corpo: dict[str, Any], repo: RepoDep, catalogo: CatalogoDep) -> Rascunho:
+    """O processo do arquivo vira o rascunho daqui; só entra no ar ao publicar."""
+    _pacote, imp = _ler_pacote(corpo, repo, catalogo)
+    return _saida(repo, repo.salvar_rascunho(_com_desenho(imp.processo)), catalogo)

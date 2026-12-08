@@ -10,11 +10,15 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Hand,
   ImageIcon,
+  LoaderCircle,
   MessageSquare,
   Send,
   ThumbsDown,
   ThumbsUp,
+  Undo2,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -25,6 +29,7 @@ import { Card, Label, Skeleton, Textarea } from "@/components/ui/basicos";
 import { toast } from "@/components/ui/avisos";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/sobreposicoes";
+import { Confirmacao } from "@/components/Confirmacao";
 import { cn } from "@/lib/utils";
 import { diaMes, quando } from "./formatos";
 import { SeloProtocolo, SeloSigla, SeloStatus } from "./visual";
@@ -50,16 +55,121 @@ export const EVENTO: Record<string, { icone: LucideIcon; cor: string }> = {
   cancelado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
   encerrado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
   comentario: { icone: MessageSquare, cor: "bg-indigo-50 text-indigo-600" },
+  pegou: { icone: Hand, cor: "bg-primary/10 text-primary" },
+  devolveu: { icone: Undo2, cor: "bg-muted text-muted-foreground" },
 };
+
+// ---------------- pegar para mim (tarefa de função com várias pessoas) ----------------
+
+/** A tarefa cai para várias pessoas: uma pega para si e as outras veem com quem está. */
+function PegarTarefa({ pedido, aoMudar }: { pedido: Pedido; aoMudar: (p: Pedido) => void }) {
+  const tarefa = pedido.minha_tarefa!;
+  const [ocupado, setOcupado] = useState(false);
+  const pegar = async () => {
+    setOcupado(true);
+    try {
+      aoMudar(await api.pegarTarefa(tarefa.id, tarefa.versao));
+      toast.success("A tarefa está com você. As outras pessoas da função veem que você pegou.");
+    } catch (e) {
+      toast.error((e as Error).message);
+      aoMudar(await api.pedido(pedido.protocolo));
+    } finally {
+      setOcupado(false);
+      window.dispatchEvent(new Event("bpm:tarefas-mudaram"));
+    }
+  };
+  return (
+    <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="titulo-pegar"
+      className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed border-primary/30 bg-primary/[0.03] p-6">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Users className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="text-xs font-semibold tracking-wider text-primary uppercase">Com a sua função</p>
+        <h2 id="titulo-pegar" className="text-xl font-semibold">{tarefa.titulo}</h2>
+        <p className="text-sm text-muted-foreground">
+          Esta tarefa está com várias pessoas. Pegue para você para decidir: as outras passam a ver que está com você.
+        </p>
+      </div>
+      <Button disabled={ocupado} onClick={() => void pegar()}>
+        {ocupado ? <LoaderCircle className="animate-spin" /> : <Hand />} Pegar para mim
+      </Button>
+    </motion.section>
+  );
+}
+
+/** Outra pessoa pegou: só mostra com quem está. */
+function PegadaPorOutra({ tarefa }: { tarefa: NonNullable<Pedido["minha_tarefa"]> }) {
+  return (
+    <section className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-5 py-4 text-sm">
+      <Hand className="size-5 shrink-0 text-muted-foreground" />
+      <span className="flex-1">
+        <strong className="font-semibold">{tarefa.pegada_por}</strong> pegou <strong className="font-semibold">{tarefa.titulo}</strong>
+        {tarefa.pegada_em ? ` em ${quando(tarefa.pegada_em)}` : ""}. Só quem pegou decide; se a pessoa devolver, a tarefa volta para você.
+      </span>
+    </section>
+  );
+}
+
+/** Admin: libera para a função uma tarefa que outra pessoa pegou (ex.: a pessoa saiu de férias). */
+function LiberarTarefa({ pedido, aoMudar }: { pedido: Pedido; aoMudar: (p: Pedido) => void }) {
+  const tarefa = pedido.liberar!;
+  const [confirmar, setConfirmar] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const liberar = async () => {
+    setOcupado(true);
+    try {
+      aoMudar(await api.devolverTarefa(tarefa.id, tarefa.versao));
+      toast.success("Tarefa liberada: voltou para todas as pessoas da função.");
+      setConfirmar(false);
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <section className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-950">
+      <Hand className="size-5 shrink-0 text-amber-600" />
+      <span className="flex-1">
+        <strong className="font-semibold">{tarefa.pegada_por}</strong> pegou <strong className="font-semibold">{tarefa.titulo}</strong>
+        {tarefa.pegada_em ? ` em ${quando(tarefa.pegada_em)}` : ""}.
+      </span>
+      <Button size="sm" variant="outline" onClick={() => setConfirmar(true)}><Undo2 /> Liberar para a função</Button>
+      <Confirmacao aberto={confirmar} titulo="Liberar a tarefa?" perigo={false}
+        texto={`A tarefa sai de ${tarefa.pegada_por} e volta para todas as pessoas da função. ${tarefa.pegada_por} recebe um aviso.`}
+        botao="Liberar" ocupado={ocupado} aoConfirmar={() => void liberar()} aoFechar={() => setConfirmar(false)} />
+    </section>
+  );
+}
 
 // ---------------- decisão (quando a etapa está com a pessoa) ----------------
 
-function Decisao({ pedido, aoDecidir }: { pedido: Pedido; aoDecidir: (p: Pedido) => void }) {
+function Decisao({ pedido, aoDecidir, aoDevolver }: {
+  pedido: Pedido;
+  aoDecidir: (p: Pedido) => void;
+  aoDevolver: (p: Pedido) => void;
+}) {
   const tarefa = pedido.minha_tarefa!;
   const [observacao, setObservacao] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [devolvendo, setDevolvendo] = useState(false);
   const aprovacao = tarefa.tipo === "aprovacao";
+
+  const devolver = async () => {
+    setEnviando(true);
+    try {
+      aoDevolver(await api.devolverTarefa(tarefa.id, tarefa.versao));
+      toast.success("Você devolveu a tarefa. Ela voltou para as outras pessoas da função.");
+      setDevolvendo(false);
+      window.dispatchEvent(new Event("bpm:tarefas-mudaram"));
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setEnviando(false);
+    }
+  };
 
   const decidir = async (decisao: string) => {
     if (decisao === "reprovado" && !observacao.trim()) {
@@ -86,11 +196,22 @@ function Decisao({ pedido, aoDecidir }: { pedido: Pedido; aoDecidir: (p: Pedido)
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-white">
           <Clock className="size-4" />
         </span>
-        <div>
-          <p className="text-xs font-semibold tracking-wider text-primary uppercase">Está com você</p>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+            {tarefa.pegada_por_mim ? `Você pegou${tarefa.pegada_em ? ` em ${quando(tarefa.pegada_em)}` : ""}` : "Está com você"}
+          </p>
           <h2 id="titulo-decisao" className="text-xl font-semibold">{tarefa.titulo}</h2>
         </div>
+        {tarefa.pegada_por_mim && (
+          <Button variant="ghost" size="sm" disabled={enviando} onClick={() => setDevolvendo(true)}
+            title="Devolve a tarefa para as outras pessoas da função">
+            <Undo2 /> Devolver para a função
+          </Button>
+        )}
       </div>
+      <Confirmacao aberto={devolvendo} titulo="Devolver a tarefa?" perigo={false}
+        texto="A tarefa sai de você e volta para todas as pessoas da função, que recebem um aviso. Você pode pegá-la de novo depois, se ninguém pegar antes."
+        botao="Devolver" ocupado={enviando} aoConfirmar={() => void devolver()} aoFechar={() => setDevolvendo(false)} />
       <div className="flex flex-col gap-2">
         <Label htmlFor="observacao">
           Observação {aprovacao && <span className="font-normal text-muted-foreground">(obrigatória para reprovar)</span>}
@@ -345,21 +466,34 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
         <>
           {dados}
           {etapas}
-          {pedido.minha_tarefa && (
-            <Decisao pedido={pedido} aoDecidir={(p) => { setPedido(p); setDecidido(true); window.scrollTo({ top: 0 }); }} />
-          )}
+          {pedido.liberar && <LiberarTarefa pedido={pedido} aoMudar={setPedido} />}
+          {pedido.minha_tarefa && (() => {
+            const t = pedido.minha_tarefa;
+            if (t.pegada_por && !t.pegada_por_mim) return <PegadaPorOutra tarefa={t} />;
+            if (t.compartilhada && !t.pegada_por) return <PegarTarefa pedido={pedido} aoMudar={setPedido} />;
+            return (
+              <Decisao key={t.versao} pedido={pedido} aoDevolver={setPedido}
+                aoDecidir={(p) => { setPedido(p); setDecidido(true); window.scrollTo({ top: 0 }); }} />
+            );
+          })()}
           {historico}
         </>
       ) : (
         // Acompanhar (e os outros caminhos): só para ver; aprovar e reprovar só em Pendências
         <>
-          {pedido.minha_tarefa && (
+          {pedido.liberar && <LiberarTarefa pedido={pedido} aoMudar={setPedido} />}
+          {pedido.minha_tarefa && (pedido.minha_tarefa.pegada_por && !pedido.minha_tarefa.pegada_por_mim ? (
+            <PegadaPorOutra tarefa={pedido.minha_tarefa} />
+          ) : (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
               <Clock className="size-5 shrink-0 text-primary" />
-              <span className="flex-1"><strong className="font-semibold">{pedido.minha_tarefa.titulo}</strong> está com você.</span>
+              <span className="flex-1">
+                <strong className="font-semibold">{pedido.minha_tarefa.titulo}</strong>{" "}
+                {pedido.minha_tarefa.compartilhada && !pedido.minha_tarefa.pegada_por ? "está com a sua função." : "está com você."}
+              </span>
               <Button asChild size="sm"><Link to={`/tarefas/${pedido.protocolo}`}>Abrir em Pendências</Link></Button>
             </div>
-          )}
+          ))}
           {etapas}
           <div className="grid items-start gap-6 lg:grid-cols-2">
             {historico}

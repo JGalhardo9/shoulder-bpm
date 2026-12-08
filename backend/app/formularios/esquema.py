@@ -1,7 +1,7 @@
 """Esquema dos formulários: passos, campos, listas por procedure e preenchimento automático."""
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -9,6 +9,13 @@ from pydantic.alias_generators import to_camel
 
 class Modelo(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    def __setstate__(self, state: dict[Any, Any]) -> None:
+        """Dados do protótipo gravados antes de um campo novo existir: o campo ganha o padrão."""
+        super().__setstate__(state)
+        for nome, info in type(self).model_fields.items():
+            if nome not in self.__dict__ and not info.is_required():
+                self.__dict__[nome] = info.get_default(call_default_factory=True)
 
 
 class TipoCampo(StrEnum):
@@ -18,13 +25,32 @@ class TipoCampo(StrEnum):
     DATA = "data"
     ESCOLHA_UNICA = "escolha_unica"
     ESCOLHA_MULTIPLA = "escolha_multipla"
-    LISTA = "lista"  # opções vindas de uma procedure de lista
+    # "Objeto de banco de dados" na tela: lê uma procedure, view, tabela ou função e mostra
+    # o resultado como lista de opções, texto ou número (ver FonteLista.exibicao)
+    LISTA = "lista"
     ANEXO = "anexo"
     TABELA = "tabela"
     INFORMATIVO = "informativo"
-    # botão que chama uma procedure de consulta e preenche outros campos com a resposta
-    # (no sistema antigo: componente "Função Externa", ex.: Validar CPF/CNPJ)
+    # "Objeto de banco de dados" que aparece como botão: chama a procedure (ou função) e
+    # preenche outros campos com a resposta (no sistema antigo: "Função Externa", ex.: Validar CPF)
     CONSULTA = "consulta"
+
+
+class TipoObjeto(StrEnum):
+    """De onde o objeto de banco de dados lê. Só leitura: nada aqui grava no banco."""
+
+    PROC = "proc"
+    VIEW = "view"
+    TABELA = "tabela"
+    FUNCAO = "funcao"
+
+
+class Exibicao(StrEnum):
+    """Como o objeto de banco de dados aparece no formulário (o botão é o tipo CONSULTA)."""
+
+    LISTA = "lista"  # escolher uma opção
+    TEXTO = "texto"  # valor lido sozinho, só para ver
+    NUMERO = "numero"
 
 
 class Opcao(Modelo):
@@ -32,14 +58,43 @@ class Opcao(Modelo):
     rotulo: str
 
 
-class FonteLista(Modelo):
-    """Procedure de um campo do tipo lista ou consulta."""
+class FiltroObjeto(Modelo):
+    """Filtro de retorno de view ou tabela: `coluna op valor`, com o valor vindo de um componente
+    (`campo`) ou fixo (`valor`). No MVP vira `WHERE coluna = ?`, com a coluna conferida."""
 
-    procedure: str
-    # parâmetro da procedure -> id do campo cujo valor é enviado
+    coluna: str
+    op: Literal["=", "!=", "contem"] = "="
+    campo: str | None = None
+    valor: str | None = None
+
+
+class FonteLista(Modelo):
+    """O objeto de banco de dados de um campo do tipo lista ou consulta.
+
+    View e tabela: só o nome e a coluna. Procedure e função também ligam a entrada (IN, os
+    parâmetros) e a saída (OUT, as colunas devolvidas) a componentes do formulário.
+    """
+
+    objeto: TipoObjeto = TipoObjeto.PROC
+    procedure: str  # nome do objeto (procedure, view, tabela ou função)
+    # coluna que vai para o próprio componente; vazia na lista de procedure = colunas id e rotulo
+    coluna: str | None = None
+    exibicao: Exibicao = Exibicao.LISTA  # só no tipo lista
+    # IN: parâmetro -> id do campo cujo valor é enviado
     parametros: dict[str, str] = {}
-    # coluna devolvida pela procedure -> id do campo que ela preenche sozinha
+    # OUT: coluna devolvida -> id do campo que ela preenche sozinha
     preenche: dict[str, str] = {}
+    # view e tabela: só as linhas que passam em todos os filtros (opcional)
+    filtros: list[FiltroObjeto] = []
+
+    @property
+    def saidas(self) -> dict[str, str]:
+        """OUT já ligados a um componente (linha sem componente ainda fica de fora)."""
+        return {coluna: campo for coluna, campo in self.preenche.items() if campo}
+
+    @property
+    def le_parametros(self) -> bool:
+        return self.objeto in (TipoObjeto.PROC, TipoObjeto.FUNCAO)
 
 
 class ValorCondicional(Modelo):
@@ -67,6 +122,8 @@ class Campo(Modelo):
     # (o 4 veio depois, por isso fora de ordem)
     largura: int = Field(default=1, ge=1, le=4)
     texto: str | None = None  # conteúdo do campo informativo
+    # texto curto com formato: 0 = número, A = letra, * = os dois (ex.: CPF "000.000.000-00")
+    mascara: str | None = None
     colunas: list["Campo"] = []  # campo do tipo tabela: colunas de cada linha
 
 

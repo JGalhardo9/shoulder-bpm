@@ -18,10 +18,18 @@ from app.api.deps import (
 from app.api.processos import CatalogoDep, RepoDep, agora_local, criar_motor, opcoes
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo, TipoEtapa
-from app.formularios.esquema import Campo, TipoCampo
+from app.formularios.esquema import Campo, Exibicao, TipoCampo
 from app.formularios.validacao import campos_visiveis
 from app.infra.anexos import LIMITE_BYTES
-from app.motor.motor import DecisaoInvalida, Evento, Instancia, Status, TarefaJaConcluida
+from app.motor.motor import (
+    DecisaoInvalida,
+    Evento,
+    Instancia,
+    Status,
+    Tarefa,
+    TarefaJaConcluida,
+    TarefaPegada,
+)
 
 router = APIRouter(prefix="/api", tags=["pedidos"])
 
@@ -47,6 +55,12 @@ class TarefaResumo(BaseModel):
     prazo: date | None
     atrasada: bool
     vence_hoje: bool
+    versao: int
+    # função com várias pessoas: precisa pegar antes de decidir
+    compartilhada: bool = False
+    pegada_por: str | None = None  # nome de quem pegou
+    pegada_por_mim: bool = False
+    pegada_em: datetime | None = None
 
 
 class PedidoResumo(BaseModel):
@@ -103,6 +117,10 @@ class TarefaAberta(BaseModel):
     titulo: str
     tipo: str
     versao: int
+    compartilhada: bool = False
+    pegada_por: str | None = None  # nome de quem pegou
+    pegada_por_mim: bool = False
+    pegada_em: datetime | None = None
 
 
 class Pedido(BaseModel):
@@ -119,6 +137,8 @@ class Pedido(BaseModel):
     dados: list[PassoLido]
     minha_tarefa: TarefaAberta | None
     pode_cancelar: bool = False  # quem pediu (ou um admin), enquanto o pedido está aberto
+    # admin: a tarefa aberta está pegada por alguém e pode ser liberada para a função
+    liberar: TarefaAberta | None = None
 
 
 class Cancelamento(BaseModel):
@@ -146,6 +166,10 @@ class Decisao(BaseModel):
     versao: int
 
 
+class VersaoLida(BaseModel):
+    versao: int
+
+
 class NovoComentario(BaseModel):
     texto: str = Field(min_length=1, max_length=2000)
 
@@ -160,7 +184,7 @@ def _nomes(usuarios: RepoUsuariosDep) -> dict[str, str]:
 def _texto(campo: Campo, valor: Any, dados: dict[str, Any], catalogo: CatalogoSimulado) -> str:
     if valor in (None, "", []):
         return "—"
-    if campo.tipo == TipoCampo.LISTA and campo.lista:
+    if campo.tipo == TipoCampo.LISTA and campo.lista and campo.lista.exibicao == Exibicao.LISTA:
         rotulos = {o.valor: o.rotulo for o in opcoes(catalogo, campo, dados)}
         return rotulos.get(str(valor), str(valor))
     if campo.tipo in (TipoCampo.ESCOLHA_UNICA, TipoCampo.ESCOLHA_MULTIPLA):
@@ -256,7 +280,10 @@ def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLi
             estado = "cancelado"
         else:
             estado = "pendente"
-        if t:
+        responsavel: str | None
+        if t and t.status == "aberta" and t.pegada_por:
+            responsavel = f"{nomes.get(t.pegada_por, t.pegada_por)} (pegou)"
+        elif t:
             responsavel = ", ".join(nomes.get(r, r) for r in t.responsaveis) or None
         elif etapa.tipo == TipoEtapa.AUTOMACAO:
             responsavel = "Sistema (automático)"
@@ -287,7 +314,7 @@ def _situacao(inst: Instancia, nomes: dict[str, str], admin: bool = False) -> st
     t = inst.tarefa_aberta()
     if t is None:
         return "Em andamento"
-    quem = ", ".join(nomes.get(r, r) for r in t.responsaveis)
+    quem = ", ".join(nomes.get(r, r) for r in t.com_quem())
     prazo = f" · até {t.prazo.strftime('%d/%m')}" if t.prazo else ""
     return f"Aguardando {t.titulo.lower()} · com {quem}{prazo}"
 
@@ -310,14 +337,11 @@ def _pedido(
     catalogo: CatalogoSimulado,
 ) -> Pedido:
     aberta = inst.tarefa_aberta()
-    minha = (
-        TarefaAberta(
-            id=aberta.id,
-            titulo=aberta.titulo,
-            tipo=next(e.tipo.value for e in p.etapas if e.id == aberta.etapa_id),
-            versao=aberta.versao,
-        )
-        if aberta and usuario.login in aberta.responsaveis
+    resumo = _tarefa_aberta(aberta, p, usuario, nomes) if aberta else None
+    minha = resumo if aberta and usuario.login in aberta.responsaveis else None
+    liberar = (
+        resumo
+        if aberta and usuario.eh_dev and aberta.pegada_por and aberta.pegada_por != usuario.login
         else None
     )
     return Pedido(
@@ -334,7 +358,28 @@ def _pedido(
         dados=_dados_legiveis(p, inst, catalogo),
         minha_tarefa=minha,
         pode_cancelar=_pode_cancelar(inst, usuario),
+        liberar=liberar,
     )
+
+
+def _tarefa_aberta(
+    t: Tarefa, p: Processo, usuario: UsuarioLogado, nomes: dict[str, str]
+) -> TarefaAberta:
+    return TarefaAberta(
+        id=t.id,
+        titulo=t.titulo,
+        tipo=next(e.tipo.value for e in p.etapas if e.id == t.etapa_id),
+        versao=t.versao,
+        compartilhada=t.compartilhada,
+        pegada_por=nomes.get(t.pegada_por, t.pegada_por) if t.pegada_por else None,
+        pegada_por_mim=t.pegada_por == usuario.login,
+        pegada_em=t.pegada_em,
+    )
+
+
+def _ja_pegou(erro: TarefaPegada, nomes: dict[str, str]) -> HTTPException:
+    quem = nomes.get(erro.login, erro.login)
+    return HTTPException(status.HTTP_409_CONFLICT, f"{quem} já pegou esta tarefa.")
 
 
 def _evento(e: Evento, nomes: dict[str, str]) -> EventoSaida:
@@ -398,6 +443,11 @@ def minhas_tarefas(
                 prazo=t.prazo,
                 atrasada=bool(t.prazo and t.prazo < hoje),
                 vence_hoje=t.prazo == hoje,
+                versao=t.versao,
+                compartilhada=t.compartilhada,
+                pegada_por=nomes.get(t.pegada_por, t.pegada_por) if t.pegada_por else None,
+                pegada_por_mim=t.pegada_por == usuario.login,
+                pegada_em=t.pegada_em,
             )
         )
     # atrasadas primeiro, depois por prazo; sem prazo por último
@@ -427,9 +477,85 @@ def decidir(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Esta tarefa já foi concluída por outra pessoa."
         ) from erro
+    except TarefaPegada as erro:
+        raise _ja_pegou(erro, _nomes(usuarios)) from erro
     except DecisaoInvalida as erro:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
+
+
+@router.post("/tarefas/{tarefa_id}/pegar")
+def pegar_tarefa(
+    tarefa_id: int,
+    dados: VersaoLida,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
+) -> Pedido:
+    """Pegar para mim: só quem pegou decide; as outras pessoas da função veem quem pegou."""
+    achado = repo.tarefa(tarefa_id)
+    if achado is None or usuario.login not in achado[0].responsaveis:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tarefa não encontrada")
+    _t, inst = achado
+    p = _versao_do_pedido(repo, inst)
+    nomes = _nomes(usuarios)
+    try:
+        criar_motor(repo, catalogo, usuarios, funcoes).pegar(
+            inst, tarefa_id, usuario.login, dados.versao
+        )
+    except TarefaJaConcluida as erro:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Esta tarefa já foi concluída por outra pessoa."
+        ) from erro
+    except TarefaPegada as erro:
+        raise _ja_pegou(erro, nomes) from erro
+    except DecisaoInvalida as erro:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
+    return _pedido(inst, p, usuario, nomes, catalogo)
+
+
+@router.post("/tarefas/{tarefa_id}/devolver")
+def devolver_tarefa(
+    tarefa_id: int,
+    dados: VersaoLida,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
+    avisos: AvisosDep,
+) -> Pedido:
+    """Abandonar: volta para todos da função. Um admin também libera a de outra pessoa."""
+    achado = repo.tarefa(tarefa_id)
+    if achado is None or (usuario.login not in achado[0].responsaveis and not usuario.eh_dev):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tarefa não encontrada")
+    t, inst = achado
+    p = _versao_do_pedido(repo, inst)
+    nomes = _nomes(usuarios)
+    try:
+        quem = criar_motor(repo, catalogo, usuarios, funcoes).devolver(
+            inst, tarefa_id, usuario.login, dados.versao, forcar=usuario.eh_dev
+        )
+    except TarefaJaConcluida as erro:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Esta tarefa já foi concluída por outra pessoa."
+        ) from erro
+    except TarefaPegada as erro:
+        raise _ja_pegou(erro, nomes) from erro
+    except DecisaoInvalida as erro:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    for login in t.responsaveis:
+        if login != usuario.login:
+            avisos.registrar(
+                login,
+                "tarefa",
+                f"Tarefa disponível: {t.titulo}",
+                f"{p.nome} · #{inst.protocolo} · {nomes.get(quem, quem)} não está mais com ela",
+                inst.protocolo,
+            )
+    return _pedido(inst, p, usuario, nomes, catalogo)
 
 
 @router.get("/pedidos/meus")

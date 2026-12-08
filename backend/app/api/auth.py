@@ -24,11 +24,17 @@ router = APIRouter(tags=["autenticação"])
 class ConfigLogin(BaseModel):
     okta: bool
     dev_login: bool
+    # dev, hml ou prod: a tela mostra uma faixa fora de produção
+    ambiente: str = "prod"
 
 
 @router.get("/auth/config")
 def config_login(settings: SettingsDep) -> ConfigLogin:
-    return ConfigLogin(okta=settings.okta_configurado, dev_login=settings.dev_login_ativo)
+    return ConfigLogin(
+        okta=settings.okta_configurado,
+        dev_login=settings.dev_login_ativo,
+        ambiente=settings.ambiente.value,
+    )
 
 
 @router.get("/auth/login")

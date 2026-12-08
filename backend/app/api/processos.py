@@ -13,11 +13,11 @@ from pydantic import BaseModel
 
 from app.api import deps
 from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
-from app.catalogo.simulado import CatalogoSimulado
+from app.catalogo.simulado import CatalogoSimulado, Linha
 from app.construtor.definicao import Processo
 from app.exportacao.comandos import DadosPedido, ExportadorSimulado, montar
-from app.formularios.condicoes import valor_por_condicao
-from app.formularios.esquema import Campo, Formulario, TipoCampo
+from app.formularios.condicoes import avaliar, valor_por_condicao
+from app.formularios.esquema import Campo, Exibicao, FonteLista, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
@@ -152,19 +152,36 @@ def _campo(form: Formulario, campo_id: str, coluna: str | None) -> Campo:
     raise HTTPException(status.HTTP_404_NOT_FOUND, "Campo não encontrado")
 
 
-def opcoes(catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]) -> list[OpcaoLista]:
-    assert campo.lista is not None
-    params = {p: valores.get(c) for p, c in campo.lista.parametros.items()}
-    if any(v in (None, "") for v in params.values()):
-        return []  # falta preencher o campo de que a lista depende
-    return [
-        OpcaoLista(
-            valor=str(linha["id"]),
-            rotulo=str(linha["rotulo"]),
-            extras={k: v for k, v in linha.items() if k not in ("id", "rotulo")},
-        )
-        for linha in catalogo.listar(campo.lista.procedure, params)
+def _ler(catalogo: CatalogoSimulado, fonte: FonteLista, valores: dict[str, Any]) -> list[Linha]:
+    """Lê o objeto com os campos ligados (IN, ou o filtro da view/tabela); vazio se falta algum."""
+    if fonte.le_parametros:
+        params = {p: valores.get(c) for p, c in fonte.parametros.items()}
+        if any(v in (None, "") for v in params.values()):
+            return []  # falta preencher o campo de que ele depende
+        return catalogo.ler(fonte.procedure, fonte.objeto, params)
+    filtros = [
+        (f.coluna, f.op, valores.get(f.campo) if f.campo else (f.valor or ""))
+        for f in fonte.filtros
     ]
+    if any(v in (None, "") for _c, _o, v in filtros):
+        return []  # o filtro depende de um componente ainda vazio
+    return catalogo.ler(fonte.procedure, fonte.objeto, {}, filtros)
+
+
+def opcoes(catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]) -> list[OpcaoLista]:
+    """Opções da lista: a coluna escolhida (sem repetir) ou, sem coluna, as colunas id e rotulo."""
+    assert campo.lista is not None
+    coluna = campo.lista.coluna
+    resultado: list[OpcaoLista] = []
+    vistos: set[str] = set()
+    for linha in _ler(catalogo, campo.lista, valores):
+        valor = linha.get(coluna) if coluna else linha.get("id")
+        rotulo = valor if coluna else linha.get("rotulo", valor)
+        if valor in (None, "") or str(valor) in vistos:
+            continue
+        vistos.add(str(valor))
+        resultado.append(OpcaoLista(valor=str(valor), rotulo=str(rotulo), extras=dict(linha)))
+    return resultado
 
 
 class RespostaConsulta(BaseModel):
@@ -175,13 +192,19 @@ class RespostaConsulta(BaseModel):
 def consultar(
     catalogo: CatalogoSimulado, campo: Campo, valores: dict[str, Any]
 ) -> RespostaConsulta:
-    """Botão de consulta: roda a procedure com os campos ligados e devolve a primeira linha."""
+    """Botão, texto ou número: lê o objeto com os campos ligados e devolve a primeira linha."""
     assert campo.lista is not None
-    params = {p: valores.get(c) for p, c in campo.lista.parametros.items()}
-    if any(v in (None, "") for v in params.values()):
-        return RespostaConsulta(encontrado=False)
-    linha = catalogo.consultar(campo.lista.procedure, params)
-    return RespostaConsulta(encontrado=linha is not None, valores=linha or {})
+    linhas = _ler(catalogo, campo.lista, valores)
+    return RespostaConsulta(encontrado=bool(linhas), valores=linhas[0] if linhas else {})
+
+
+def le_um_valor(campo: Campo) -> bool:
+    """Objeto de banco de dados que aparece como texto ou número (o valor vem sozinho)."""
+    return (
+        campo.tipo == TipoCampo.LISTA
+        and campo.lista is not None
+        and campo.lista.exibicao != Exibicao.LISTA
+    )
 
 
 def _valor_sistema(padrao: Any, usuario: UsuarioLogado) -> Any:
@@ -203,9 +226,29 @@ def _conferir_listas(
         if c.tipo == TipoCampo.CONSULTA and c.lista:
             # o servidor refaz a consulta: os campos que ela preenche não vêm do navegador
             r = consultar(catalogo, c, respostas)
-            for coluna, destino in c.lista.preenche.items():
+            for coluna, destino in c.lista.saidas.items():
                 if r.encontrado:
                     respostas[destino] = r.valores.get(coluna)
+            # botão obrigatório (e visível): a pessoa precisa ter apertado
+            apertado = respostas.get(c.id) is True
+            if c.obrigatorio and not apertado and avaliar(c.mostrar_quando, respostas):
+                erros[c.id] = f"Aperte o botão “{c.rotulo}”."
+            continue
+        if le_um_valor(c):
+            # texto ou número lido do banco: o servidor lê de novo. Somente leitura (ou vazio):
+            # vale o que o banco devolveu; senão a pessoa pode ter mudado o valor sugerido
+            assert c.lista is not None
+            r = consultar(catalogo, c, respostas)
+            atual = respostas.get(c.id)
+            if c.somente_leitura or atual in (None, ""):
+                respostas[c.id] = r.valores.get(c.lista.coluna) if c.lista.coluna else None
+            elif c.lista.exibicao == Exibicao.NUMERO:
+                try:
+                    float(str(atual).replace(",", "."))
+                except ValueError:
+                    erros[c.id] = "Informe um número."
+            for coluna, destino in c.lista.saidas.items():
+                respostas[destino] = r.valores.get(coluna)
             continue
         valor = respostas.get(c.id)
         if c.tipo == TipoCampo.LISTA and c.lista and valor not in (None, ""):
@@ -213,7 +256,7 @@ def _conferir_listas(
             if linha is None:
                 erros[c.id] = "Escolha uma opção da lista."
                 continue
-            for coluna, destino in c.lista.preenche.items():
+            for coluna, destino in c.lista.saidas.items():
                 respostas[destino] = linha.extras.get(coluna)
         if c.tipo == TipoCampo.TABELA and isinstance(valor, list):
             for col in c.colunas:
@@ -262,7 +305,7 @@ def opcoes_do_campo(
     coluna: str | None = None,
 ) -> list[OpcaoLista]:
     campo = _campo(obter_processo_ou_404(repo, codigo).formulario, campo_id, coluna)
-    if campo.tipo != TipoCampo.LISTA or campo.lista is None:
+    if campo.tipo != TipoCampo.LISTA or campo.lista is None or le_um_valor(campo):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma lista")
     valores = {k: v for k, v in request.query_params.items() if k != "coluna"}
     return opcoes(catalogo, campo, valores)
@@ -278,7 +321,7 @@ def consulta_do_campo(
     catalogo: CatalogoDep,
 ) -> RespostaConsulta:
     campo = _campo(obter_processo_ou_404(repo, codigo).formulario, campo_id, None)
-    if campo.tipo != TipoCampo.CONSULTA or campo.lista is None:
+    if not (campo.tipo == TipoCampo.CONSULTA and campo.lista) and not le_um_valor(campo):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma consulta")
     return consultar(catalogo, campo, dict(request.query_params))
 

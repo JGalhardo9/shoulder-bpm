@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CloudUpload, ListChecks, LoaderCircle, Rocket, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CloudUpload, Download, ListChecks, LoaderCircle, Rocket, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ErroComLocal, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
 import ExportarDados from "../construtor/ExportarDados";
+import { BotaoExportar } from "../construtor/BotaoExportar";
 import ModeladorBpmn from "../construtor/ModeladorBpmn";
 import Versoes from "../construtor/Versoes";
 import { Confirmacao } from "@/components/Confirmacao";
@@ -193,6 +194,13 @@ export default function ConstrutorEditor() {
                 : salvo === "erro" ? <CircleAlert className="size-3.5" /> : <Check className="size-3.5" />}
               {salvo === "salvando" ? "Salvando…" : salvo === "erro" ? "Erro ao salvar" : "Rascunho salvo"}
             </span>
+            {versaoPublicada ? (
+              <BotaoExportar codigo={processo.codigo} versao={versaoPublicada} rotulo={`Exportar v${versaoPublicada}`} size="sm" />
+            ) : (
+              <Button type="button" variant="outline" size="sm" disabled title="Publique antes: só versões publicadas vão para outro ambiente">
+                <Download /> Exportar
+              </Button>
+            )}
             <Button type="button" variant="outline" size="sm" onClick={() => setApagando(true)}
               className="border-destructive/30 text-destructive hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive">
               <Trash2 /> Apagar processo

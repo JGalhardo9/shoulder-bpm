@@ -142,3 +142,23 @@ def test_igual_em_escolha_multipla_e_ter_a_opcao_marcada() -> None:
     assert avaliar(cond, {"cor": ["azul", "rosa"]})
     assert not avaliar(cond, {"cor": ["rosa"]})
     assert avaliar({"campo": "cor", "op": "!=", "valor": "azul"}, {"cor": ["rosa"]})
+
+
+def test_formato_do_texto() -> None:
+    from app.formularios.esquema import Campo, Formulario, Passo, Secao, TipoCampo
+    from app.formularios.mascara import confere, padrao_valido
+    from app.formularios.validacao import validar_respostas
+
+    assert confere("123.456.789-01", "000.000.000-00")
+    assert not confere("12345678901", "000.000.000-00")
+    assert confere("(11) 98765-4321", "(00) 00000-0000")
+    assert confere("ABC1D23", "AAA0*00")
+    assert not padrao_valido("---") and padrao_valido("000-000")
+
+    cpf = Campo(id="cpf", tipo=TipoCampo.TEXTO, rotulo="CPF", mascara="000.000.000-00")
+    form = Formulario(passos=[Passo(titulo="A", secoes=[Secao(campos=[cpf])])])
+    assert validar_respostas(form, {"cpf": "123.456.789-01"}) == {}
+    assert validar_respostas(form, {"cpf": "123.456"}) == {
+        "cpf": "Preencha no formato 000.000.000-00."
+    }
+    assert validar_respostas(form, {}) == {}  # vazio e não obrigatório: tudo bem

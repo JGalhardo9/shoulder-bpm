@@ -261,7 +261,7 @@ def _resumo(
         status=inst.status,
         situacao=_situacao(inst, nomes, admin=True),
         etapa_atual=t.titulo if t else None,
-        com_quem=", ".join(nomes.get(r, r) for r in t.responsaveis) or "Ninguém" if t else None,
+        com_quem=", ".join(nomes.get(r, r) for r in t.com_quem()) or "Ninguém" if t else None,
         prazo=t.prazo if t else None,
         atrasado=bool(t and t.prazo and t.prazo < hoje),
         criada_em=inst.criada_em,

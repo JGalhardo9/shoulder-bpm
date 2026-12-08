@@ -47,3 +47,18 @@ def test_sem_arquivo_ou_arquivo_estragado_seguem_os_exemplos(tmp_path: Path) -> 
     estragado.write_bytes(b"nada disso")
     assert not ArquivoDados(estragado, {"f": lambda: funcoes}).carregar()
     assert len(funcoes.listar()) == len(funcoes_exemplo())
+
+
+def test_dados_antigos_ganham_campo_novo_com_padrao() -> None:
+    """Um campo criado depois de o arquivo ser gravado não quebra a leitura."""
+    import pickle
+
+    from app.formularios.esquema import Campo, TipoCampo
+
+    c = Campo(id="cpf", tipo=TipoCampo.TEXTO, rotulo="CPF")
+    estado = c.__getstate__()
+    del estado["__dict__"]["mascara"]  # como se tivesse sido gravado antes do formato existir
+    antigo = Campo.__new__(Campo)
+    antigo.__setstate__(estado)
+    assert antigo.mascara is None
+    assert pickle.loads(pickle.dumps(antigo)).mascara is None

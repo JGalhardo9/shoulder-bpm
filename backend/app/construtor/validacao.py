@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from app.construtor.definicao import Processo, TipoEtapa, TipoResponsavel
 from app.exportacao.comandos import verificar as verificar_exportacao
 from app.formularios.condicoes import CondicaoInvalida, campos_citados, validar
-from app.formularios.esquema import Campo, TipoCampo
+from app.formularios.esquema import Campo, Exibicao, TipoCampo, TipoObjeto
+from app.formularios.mascara import LIMITE as LIMITE_MASCARA
+from app.formularios.mascara import padrao_valido
 
 VALORES_DO_SISTEMA = {"$protocolo", "$solicitante"}
 PARAMETROS_AUTOMATICOS = {"@chave_execucao"}
@@ -24,6 +26,11 @@ Catalogo = Mapping[str, "ProcedureInfo"]
 class ProcedureInfo:
     tipo: str  # lista, consulta, acao, responsavel
     parametros: tuple[str, ...]
+    objeto: str = "proc"  # proc, view, tabela ou funcao
+    colunas: tuple[str, ...] = ()  # o que devolve (vazio = não conferir)
+
+
+NOME_OBJETO = {"proc": "procedure", "view": "view", "tabela": "tabela", "funcao": "função"}
 
 
 @dataclass(frozen=True)
@@ -73,7 +80,37 @@ def _verificar_formulario(
         for col in c.colunas:
             if col.tipo == TipoCampo.LISTA:
                 _verificar_lista(col, existentes, catalogo, erro, dono=c.id)
+    _verificar_sem_valor(todos, erro)
     return existentes
+
+
+def _verificar_sem_valor(todos: list[Campo], erro: Erro) -> None:
+    """Obrigatório e somente leitura sem nada que o preencha: ninguém consegue enviar.
+
+    No somente leitura o servidor decide o valor; ele só vem do valor padrão, de uma regra de
+    valor automático, da saída (OUT) de outro objeto ou da leitura do próprio objeto (texto e
+    número). Sem nenhum desses, o campo chega sempre vazio.
+    """
+    preenchidos = {
+        destino for c in todos if c.lista is not None for destino in c.lista.saidas.values()
+    }
+    for c in todos:
+        if not (c.obrigatorio and c.somente_leitura):
+            continue
+        if c.padrao not in (None, "", []) or c.valores_por_condicao or c.id in preenchidos:
+            continue
+        le_sozinho = (
+            c.tipo == TipoCampo.LISTA
+            and c.lista is not None
+            and c.lista.exibicao in (Exibicao.TEXTO, Exibicao.NUMERO)
+        )
+        if le_sozinho:
+            continue
+        erro(
+            c.id,
+            f"“{c.rotulo}” é obrigatório e somente leitura, mas nada o preenche: ninguém "
+            "conseguiria enviar o pedido. Desmarque Somente leitura ou dê um valor a ele.",
+        )
 
 
 def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: Erro) -> None:
@@ -109,10 +146,14 @@ def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: E
         erro(c.id, f"O campo {nome} não tem opções.")
     if c.tipo == TipoCampo.TABELA and not c.colunas:
         erro(c.id, f"A tabela {nome} não tem colunas.")
-    if c.tipo == TipoCampo.LISTA:
+    if c.tipo in (TipoCampo.LISTA, TipoCampo.CONSULTA):
         _verificar_lista(c, existentes, catalogo, erro)
-    if c.tipo == TipoCampo.CONSULTA:
-        _verificar_lista(c, existentes, catalogo, erro, tipo="consulta")
+    if c.mascara is not None and c.tipo == TipoCampo.TEXTO and not padrao_valido(c.mascara):
+        erro(
+            c.id,
+            f"O formato de {nome} precisa ter 0 (número), A (letra) ou * (os dois), "
+            f"com até {LIMITE_MASCARA} caracteres.",
+        )
     if c.tipo == TipoCampo.INFORMATIVO and not (c.texto or "").strip():
         erro(c.id, f"O texto informativo {nome} está vazio.")
 
@@ -123,31 +164,69 @@ def _verificar_lista(
     catalogo: Catalogo,
     erro: Erro,
     dono: str | None = None,
-    tipo: str = "lista",
 ) -> None:
+    """Objeto de banco de dados (lista, texto, número ou botão)."""
     alvo = dono or c.id
     nome = f"“{c.rotulo}”"
-    oque = "A lista" if tipo == "lista" else "A consulta"
-    if c.lista is None or not c.lista.procedure:
-        erro(alvo, f"{oque} {nome} não tem procedure escolhida.")
+    fonte = c.lista
+    if fonte is None or not fonte.procedure:
+        erro(alvo, f"O componente {nome} não tem objeto de banco de dados escolhido.")
         return
-    info = catalogo.get(c.lista.procedure)
+    objeto = fonte.procedure
+    info = catalogo.get(objeto)
     if info is None:
-        erro(alvo, f"A procedure {c.lista.procedure} não está liberada no catálogo.")
+        erro(alvo, f"{objeto} não está nas Fontes de dados (não existe ou não foi liberado).")
         return
-    if info.tipo != tipo:
-        erro(alvo, f"{c.lista.procedure} não é uma procedure de {tipo}.")
+    if info.objeto != fonte.objeto:
+        erro(alvo, f"{objeto} não é uma {NOME_OBJETO[fonte.objeto]}.")
+        return
+    if info.tipo not in ("lista", "consulta"):
+        erro(alvo, f"{objeto} grava dados: ela só pode ser usada na Automação do fluxo.")
+        return
+    botao = c.tipo == TipoCampo.CONSULTA
+    if botao and not fonte.le_parametros:
+        erro(alvo, f"O botão {nome} precisa de uma procedure ou função (view e tabela só leem).")
+    if fonte.coluna and info.colunas and fonte.coluna not in info.colunas:
+        erro(alvo, f"A coluna {fonte.coluna} não existe em {objeto}.")
+    sem_id_rotulo = fonte.objeto in (TipoObjeto.VIEW, TipoObjeto.TABELA)
+    if not botao and not fonte.coluna and (sem_id_rotulo or fonte.exibicao != Exibicao.LISTA):
+        if fonte.le_parametros:
+            erro(alvo, f"Em {nome}, escolha na Entrada e saída o OUT que vai para Este componente.")
+        else:
+            erro(alvo, f"Escolha a coluna de {objeto} que vai ser retornada em {nome}.")
+    if not fonte.le_parametros:
+        for n, f in enumerate(fonte.filtros, start=1):
+            if info.colunas and f.coluna not in info.colunas:
+                erro(alvo, f"O filtro {n} de {nome} usa a coluna {f.coluna}, que {objeto} não tem.")
+            if f.campo:
+                if f.campo not in existentes:
+                    erro(
+                        alvo, f"O filtro {n} de {nome} usa um campo que foi apagado (“{f.campo}”)."
+                    )
+                elif f.campo == c.id:
+                    erro(alvo, f"O filtro {n} de {nome} depende do próprio componente.")
+            elif not (f.valor or "").strip():
+                erro(alvo, f"O filtro {n} de {nome} não diz o valor (componente ou valor fixo).")
+        return
     for param in info.parametros:
-        origem = c.lista.parametros.get(param)
+        origem = fonte.parametros.get(param)
         if param in PARAMETROS_AUTOMATICOS:
             continue
-        if origem is None:
+        if not origem:
             erro(alvo, f"O parâmetro {param} de {nome} não está ligado a nenhum campo.")
         elif origem not in existentes:
             erro(alvo, f"O parâmetro {param} de {nome} usa um campo que foi apagado (“{origem}”).")
-    for destino in c.lista.preenche.values():
+    # parâmetro adicionado à mão (ou coluna trocada para IN) que o objeto não recebe
+    for param in sorted(set(fonte.parametros) - set(info.parametros)):
+        erro(alvo, f"{objeto} não recebe o parâmetro {param} (IN de {nome}).")
+    entradas = set(fonte.parametros.values())
+    for coluna, destino in fonte.saidas.items():
+        if destino in entradas:
+            erro(alvo, f"{nome} devolve a coluna {coluna} para um componente que é entrada (IN).")
+        if info.colunas and coluna not in info.colunas:
+            erro(alvo, f"{nome} preenche com a coluna {coluna}, que {objeto} não devolve.")
         if destino not in existentes:
-            erro(alvo, f"{oque} {nome} preenche um campo que foi apagado (“{destino}”).")
+            erro(alvo, f"{nome} preenche um campo que foi apagado (“{destino}”).")
 
 
 # ---------- etapas e setas ----------

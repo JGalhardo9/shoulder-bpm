@@ -6,6 +6,7 @@ import { api, type ProcessoNoConstrutor } from "../api";
 import { Card, Input, Label, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { CampoArea } from "../construtor/CampoArea";
+import { ImportarProcesso } from "../construtor/ImportarProcesso";
 import { quando } from "./formatos";
 import { CabecalhoPagina, SeloSigla, Vazio } from "./visual";
 
@@ -32,7 +33,7 @@ export default function ConstrutorLista() {
 
   return (
     <div className="flex flex-col gap-6">
-      <CabecalhoPagina titulo="Construtor de processos" />
+      <CabecalhoPagina titulo="Construtor de processos" acoes={<ImportarProcesso />} />
 
       <Card className="gap-4">
         <h2 className="text-base font-semibold">Novo processo</h2>

@@ -2,6 +2,7 @@
 import NavigatedViewer from "bpmn-js/lib/NavigatedViewer";
 import { motion } from "motion/react";
 import { History, RotateCcw, Trash2 } from "lucide-react";
+import { BotaoExportar } from "./BotaoExportar";
 import { useEffect, useRef, useState } from "react";
 import { api, type Processo, type VersaoProcesso } from "@/api";
 import { toast } from "@/components/ui/avisos";
@@ -140,6 +141,9 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
             )}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {escolhida !== null && (
+              <BotaoExportar codigo={codigo} versao={escolhida} />
+            )}
             {atual && !atual.atual && (
               <Button variant="outline" onClick={() => setConfirmar(true)}>
                 <RotateCcw /> Restaurar esta versão

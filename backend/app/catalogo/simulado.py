@@ -1,13 +1,14 @@
-"""Catálogo de procedures SIMULADO (protótipo).
+"""Catálogo SIMULADO (protótipo): procedures, views, tabelas e funções.
 
 Nenhuma chamada sai da máquina e nenhum banco é tocado. Os nomes imitam o padrão
 real (prefixo do processo em dbo), mas os dados são fictícios.
 
 No MVP, esta classe é trocada por um executor que só faz `EXEC` das procedures
-habilitadas no catálogo — nunca ALTER, nunca escrita em dbo (ver CLAUDE.md).
+habilitadas no catálogo e `SELECT` nas views, tabelas e funções liberadas, sempre com
+parâmetros e nomes conferidos — nunca ALTER, nunca escrita em dbo (ver CLAUDE.md).
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,7 +26,12 @@ class ProcedureSimulada:
     descricao: str
     parametros: tuple[str, ...]
     executar: Callable[[Mapping[str, Any]], list[Linha]]
-    colunas: tuple[str, ...] = ()  # o que a procedure devolve (consultas)
+    colunas: tuple[str, ...] = ()  # o que devolve
+    objeto: str = "proc"  # "proc", "view", "tabela" ou "funcao"
+
+
+# usos que o formulário pode ler (as ações gravam e ficam na Automação do fluxo)
+TIPOS_DO_FORMULARIO = ("lista", "consulta")
 
 
 # lojas fictícias por marca (códigos 1xx Shoulder, 2xx Haight, 3xx Oriba)
@@ -205,6 +211,56 @@ def _valida_funcionario(p: Mapping[str, Any]) -> list[Linha]:
     return []
 
 
+def _lojas_ativas(p: Mapping[str, Any]) -> list[Linha]:
+    return [{"codigo": f["id"], "loja": f["rotulo"], "marca": f["marca"]} for f in _lojas(p)]
+
+
+def _funcionarios_view(_p: Mapping[str, Any]) -> list[Linha]:
+    return [
+        {"filial": fil, "chapa": chapa, "nome": nome, "cargo": cargo}
+        for (fil, chapa, nome, _cpf, cargo, _email) in _FUNCIONARIOS
+    ] + [
+        {"filial": fil, "chapa": cod, "nome": nome, "cargo": "VENDEDORA"}
+        for (fil, cod, nome) in _VENDEDORAS
+        if nome not in {f[2] for f in _FUNCIONARIOS}
+    ]
+
+
+def _cargos(_p: Mapping[str, Any]) -> list[Linha]:
+    return [{"cargo": c} for c in sorted({f[4] for f in _FUNCIONARIOS})]
+
+
+_MOTIVOS = [
+    "Venda registrada na vendedora errada",
+    "Venda dividida entre vendedoras",
+    "Vendedora transferida de loja",
+    "Outro",
+]
+_DEPARTAMENTOS = ["Comercial", "Financeiro", "Logística", "RH", "TI"]
+
+
+def _motivos(_p: Mapping[str, Any]) -> list[Linha]:
+    return [{"codigo": i, "motivo": m} for i, m in enumerate(_MOTIVOS, start=1)]
+
+
+def _departamentos(_p: Mapping[str, Any]) -> list[Linha]:
+    return [{"codigo": i, "departamento": d} for i, d in enumerate(_DEPARTAMENTOS, start=1)]
+
+
+def _dados_ticket(p: Mapping[str, Any]) -> list[Linha]:
+    return [
+        {"ticket": ticket, "valor": _brl(valor), "vendedora_atual": vend}
+        for (_f, reg, _d, ticket, valor, vend) in _TICKETS
+        if reg == str(p.get("@registro") or "")
+    ]
+
+
+def _total_vendas(p: Mapping[str, Any]) -> list[Linha]:
+    vendedora = str(p.get("@vendedora") or "")
+    valores = [valor for (*_x, valor, vend) in _TICKETS if vend == vendedora]
+    return [{"total": round(sum(valores), 2), "tickets": len(valores)}]
+
+
 def _libera_acessos(p: Mapping[str, Any]) -> list[Linha]:
     return [{"resultado": "Acessos liberados (simulado)", "chave": p.get("@chave_execucao")}]
 
@@ -213,7 +269,12 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
     p.nome: p
     for p in [
         ProcedureSimulada(
-            "TIC01_LISTA_FILIAIS", "lista", "Filiais ativas", ("@tipo_funcionario",), _filiais
+            "TIC01_LISTA_FILIAIS",
+            "lista",
+            "Filiais ativas",
+            ("@tipo_funcionario",),
+            _filiais,
+            ("id", "rotulo", "marca"),
         ),
         ProcedureSimulada(
             "TIC01_LISTA_FUNCIONARIOS",
@@ -221,6 +282,7 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             "Funcionários da filial, com CPF, chapa, cargo e e-mail",
             ("@filial",),
             _funcionarios,
+            ("id", "rotulo", "cpf", "chapa", "cargo", "email"),
         ),
         ProcedureSimulada(
             "TIC01_LIBERA_ACESSOS",
@@ -248,19 +310,32 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             _valida_funcionario,
             ("nome", "tipo", "cargo", "matricula", "email"),
         ),
-        ProcedureSimulada("CML01_LISTA_FILIAIS", "lista", "Lojas", (), _lojas),
+        ProcedureSimulada(
+            "CML01_LISTA_FILIAIS", "lista", "Lojas", (), _lojas, ("id", "rotulo", "marca")
+        ),
         ProcedureSimulada(
             "GER_LISTA_LOJAS",
             "lista",
             "Lojas ativas com a marca (Shoulder, Haight, Oriba)",
             ("@marca",),
             _lojas_por_marca,
+            ("id", "rotulo", "marca"),
         ),
         ProcedureSimulada(
-            "CML01_LISTA_TICKETS", "lista", "Tickets da filial no período", ("@filial",), _tickets
+            "CML01_LISTA_TICKETS",
+            "lista",
+            "Tickets da filial no período",
+            ("@filial",),
+            _tickets,
+            ("id", "rotulo", "ticket", "valor", "vendedora_atual"),
         ),
         ProcedureSimulada(
-            "CML01_LISTA_VENDEDORAS", "lista", "Vendedoras da filial", ("@filial",), _vendedoras
+            "CML01_LISTA_VENDEDORAS",
+            "lista",
+            "Vendedoras da filial",
+            ("@filial",),
+            _vendedoras,
+            ("id", "rotulo"),
         ),
         ProcedureSimulada(
             "CML01_LISTA_VENDEDORAS_REDE",
@@ -268,6 +343,7 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             "Vendedoras de todas as lojas",
             (),
             _vendedoras_rede,
+            ("id", "rotulo"),
         ),
         ProcedureSimulada(
             "CML01_GERENCIA_COMERCIAL",
@@ -293,8 +369,72 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             ),
             _altera_vendedor,
         ),
+        ProcedureSimulada(
+            "VW_LOJAS_ATIVAS",
+            "lista",
+            "Lojas ativas, com o código e a marca",
+            (),
+            _lojas_ativas,
+            ("codigo", "loja", "marca"),
+            "view",
+        ),
+        ProcedureSimulada(
+            "VW_FUNCIONARIOS",
+            "lista",
+            "Funcionários de todas as filiais, com a filial e o cargo",
+            (),
+            _funcionarios_view,
+            ("filial", "chapa", "nome", "cargo"),
+            "view",
+        ),
+        ProcedureSimulada(
+            "VW_CARGOS", "lista", "Cargos dos funcionários", (), _cargos, ("cargo",), "view"
+        ),
+        ProcedureSimulada(
+            "TB_MOTIVOS_ALTERACAO",
+            "lista",
+            "Motivos de alteração de vendedora",
+            (),
+            _motivos,
+            ("codigo", "motivo"),
+            "tabela",
+        ),
+        ProcedureSimulada(
+            "TB_DEPARTAMENTOS",
+            "lista",
+            "Departamentos da matriz",
+            (),
+            _departamentos,
+            ("codigo", "departamento"),
+            "tabela",
+        ),
+        ProcedureSimulada(
+            "FN_DADOS_TICKET",
+            "lista",
+            "Ticket, valor e vendedora atual de um registro",
+            ("@registro",),
+            _dados_ticket,
+            ("ticket", "valor", "vendedora_atual"),
+            "funcao",
+        ),
+        ProcedureSimulada(
+            "FN_TOTAL_VENDAS_VENDEDORA",
+            "lista",
+            "Total vendido e quantidade de tickets da vendedora",
+            ("@vendedora",),
+            _total_vendas,
+            ("total", "tickets"),
+            "funcao",
+        ),
     ]
 }
+
+
+def _passa(valor: Any, op: str, esperado: Any) -> bool:
+    a, b = str(valor if valor is not None else "").casefold(), str(esperado).casefold()
+    if op == "contem":
+        return b in a
+    return (a == b) == (op == "=")
 
 
 class CatalogoSimulado:
@@ -309,6 +449,33 @@ class CatalogoSimulado:
         if desconhecidos:
             raise ProcedureNaoLiberada(f"{nome}: parâmetros desconhecidos {sorted(desconhecidos)}")
         return proc.executar(parametros)
+
+    def ler(
+        self,
+        nome: str,
+        objeto: str,
+        parametros: Mapping[str, Any],
+        filtros: Sequence[tuple[str, str, Any]] = (),
+    ) -> list[Linha]:
+        """Leitura do formulário (objeto de banco de dados): procedure, view, tabela ou função.
+
+        Só objetos de uso do formulário (lista ou consulta) e do tipo pedido; view e tabela
+        não recebem parâmetros, mas podem ser filtradas: (coluna, "=" | "!=" | "contem", valor),
+        todos juntos (E). No MVP: `SELECT ... WHERE coluna = ?` com a coluna conferida.
+        """
+        proc = PROCEDURES.get(nome)
+        if proc is None or proc.tipo not in TIPOS_DO_FORMULARIO or proc.objeto != objeto:
+            raise ProcedureNaoLiberada(nome)
+        if objeto not in ("view", "tabela"):
+            return self.executar(nome, parametros)
+        for coluna, _op, _v in filtros:
+            if coluna not in proc.colunas:
+                raise ProcedureNaoLiberada(f"{nome}: coluna desconhecida {coluna}")
+        return [
+            linha
+            for linha in self.executar(nome, {})
+            if all(_passa(linha.get(c), op, v) for c, op, v in filtros)
+        ]
 
     def listar(self, nome: str, parametros: Mapping[str, Any]) -> list[Linha]:
         proc = PROCEDURES.get(nome)

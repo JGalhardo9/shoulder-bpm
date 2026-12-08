@@ -64,6 +64,18 @@ class Tarefa:
     concluida_por: str | None = None
     concluida_em: datetime | None = None
     versao: int = 1  # sobe a cada mudança (equivale ao rowversion do MVP)
+    # tarefa de função com várias pessoas: quem a pegou para si (as outras só veem quem pegou)
+    pegada_por: str | None = None
+    pegada_em: datetime | None = None
+
+    @property
+    def compartilhada(self) -> bool:
+        """Cai para mais de uma pessoa: precisa ser pegada antes de decidir."""
+        return len(self.responsaveis) > 1
+
+    def com_quem(self) -> tuple[str, ...]:
+        """Quem pode agir agora: quem pegou, ou todos os responsáveis."""
+        return (self.pegada_por,) if self.pegada_por else self.responsaveis
 
 
 @dataclass
@@ -106,6 +118,14 @@ class DecisaoInvalida(Exception):
 
 class TarefaJaConcluida(Exception):
     pass
+
+
+class TarefaPegada(Exception):
+    """Outra pessoa da função pegou a tarefa."""
+
+    def __init__(self, login: str) -> None:
+        super().__init__(login)
+        self.login = login
 
 
 # ---------- prazos ----------
@@ -179,10 +199,16 @@ class Motor:
         tarefa = next((t for t in inst.tarefas if t.id == tarefa_id), None)
         if tarefa is None:
             raise DecisaoInvalida("Tarefa não encontrada.")
-        if tarefa.status != "aberta" or tarefa.versao != versao_lida:
+        if tarefa.status != "aberta":
             raise TarefaJaConcluida
         if usuario not in tarefa.responsaveis:
             raise DecisaoInvalida("Esta tarefa não está com você.")
+        if tarefa.pegada_por and tarefa.pegada_por != usuario:
+            raise TarefaPegada(tarefa.pegada_por)
+        if tarefa.versao != versao_lida:
+            raise TarefaJaConcluida
+        if tarefa.compartilhada and not tarefa.pegada_por:
+            raise DecisaoInvalida("Pegue a tarefa para você antes de decidir.")
         etapa = processo.etapa(tarefa.etapa_id)
         if etapa is None:
             raise DecisaoInvalida("Etapa não existe nesta versão do processo.")
@@ -212,6 +238,65 @@ class Motor:
         inst.eventos.append(Evento(agora, "aprovado", titulo, obs, usuario, etapa.id))
         self._avancar(processo, inst, processo.proxima(etapa.id))
         self._ao_mudar(processo, inst)
+
+    def _tarefa_aberta(self, inst: Instancia, tarefa_id: int, versao_lida: int) -> Tarefa:
+        tarefa = next((t for t in inst.tarefas if t.id == tarefa_id), None)
+        if tarefa is None:
+            raise DecisaoInvalida("Tarefa não encontrada.")
+        if tarefa.status != "aberta":
+            raise TarefaJaConcluida
+        if tarefa.versao != versao_lida:
+            if tarefa.pegada_por:
+                raise TarefaPegada(tarefa.pegada_por)
+            raise TarefaJaConcluida
+        return tarefa
+
+    def pegar(self, inst: Instancia, tarefa_id: int, usuario: str, versao_lida: int) -> None:
+        """Pegar para mim: as outras pessoas da função param de poder agir (veem quem pegou)."""
+        tarefa = self._tarefa_aberta(inst, tarefa_id, versao_lida)
+        if usuario not in tarefa.responsaveis:
+            raise DecisaoInvalida("Esta tarefa não está com você.")
+        if tarefa.pegada_por:
+            raise TarefaPegada(tarefa.pegada_por)
+        agora = self._agora()
+        tarefa.pegada_por = usuario
+        tarefa.pegada_em = agora
+        tarefa.versao += 1
+        inst.eventos.append(
+            Evento(
+                agora, "pegou", f"{tarefa.titulo}: pegou para si", None, usuario, tarefa.etapa_id
+            )
+        )
+
+    def devolver(
+        self,
+        inst: Instancia,
+        tarefa_id: int,
+        usuario: str,
+        versao_lida: int,
+        forcar: bool = False,
+    ) -> str:
+        """Abandonar: a tarefa volta para todos da função. `forcar`: um admin libera a de outro.
+
+        Devolve o login de quem estava com ela.
+        """
+        tarefa = self._tarefa_aberta(inst, tarefa_id, versao_lida)
+        if not tarefa.pegada_por:
+            raise DecisaoInvalida("Ninguém pegou esta tarefa.")
+        if tarefa.pegada_por != usuario and not forcar:
+            raise TarefaPegada(tarefa.pegada_por)
+        quem = tarefa.pegada_por
+        agora = self._agora()
+        tarefa.pegada_por = None
+        tarefa.pegada_em = None
+        tarefa.versao += 1
+        titulo = (
+            f"{tarefa.titulo}: devolvida para a função"
+            if quem == usuario
+            else f"{tarefa.titulo}: liberada (estava com outra pessoa)"
+        )
+        inst.eventos.append(Evento(agora, "devolveu", titulo, None, usuario, tarefa.etapa_id))
+        return quem
 
     def cancelar(self, processo: Processo, inst: Instancia, usuario: str, motivo: str) -> None:
         """Encerra o pedido sem concluir; as tarefas abertas saem da lista de quem as tinha."""

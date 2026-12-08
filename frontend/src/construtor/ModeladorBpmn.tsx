@@ -104,7 +104,7 @@ function meioDaSeta(pontos: { x: number; y: number }[]) {
 
 /** Campo que diz a loja do pedido: uma lista de filial/loja, de preferência. */
 function campoDaLoja(processo: Processo): string | null {
-  const listas = todosCampos(processo).filter((c) => c.tipo === "lista");
+  const listas = todosCampos(processo).filter((c) => c.tipo === "lista" && (c.lista?.exibicao ?? "lista") === "lista");
   const c = listas.find((x) => /filial|loja/i.test(`${x.id} ${x.rotulo}`)) ?? listas[0];
   return c?.id ?? null;
 }

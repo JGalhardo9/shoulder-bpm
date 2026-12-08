@@ -46,13 +46,21 @@ def test_logout_encerra_sessao(cliente: TestClient) -> None:
 
 
 def test_config_login_em_dev(cliente: TestClient) -> None:
-    assert cliente.get("/auth/config").json() == {"okta": False, "dev_login": True}
+    assert cliente.get("/auth/config").json() == {
+        "okta": False,
+        "dev_login": True,
+        "ambiente": "dev",
+    }
 
 
 def test_dev_login_nao_existe_em_producao(cliente_producao: TestClient) -> None:
     r = cliente_producao.post("/auth/dev-login", json={"login": "admin"})
     assert r.status_code == 404
-    assert cliente_producao.get("/auth/config").json() == {"okta": True, "dev_login": False}
+    assert cliente_producao.get("/auth/config").json() == {
+        "okta": True,
+        "dev_login": False,
+        "ambiente": "prod",
+    }
 
 
 def test_okta_nao_configurado_em_dev(cliente: TestClient) -> None:

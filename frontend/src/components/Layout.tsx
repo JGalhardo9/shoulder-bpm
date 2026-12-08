@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useOutlet } from "react-router-dom";
 import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
+import { FaixaAmbiente } from "@/components/FaixaAmbiente";
 import { SinoAvisos } from "@/components/SinoAvisos";
 import { Marca } from "@/components/Marca";
 import { Avatar } from "@/components/ui/basicos";
@@ -97,7 +98,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
   const [busca, setBusca] = useState(false);
 
   useEffect(() => {
-    const atualizar = () => api.minhasTarefas().then((t) => setTarefas(t.length)).catch(() => undefined);
+    const atualizar = () => api.minhasTarefas().then((t) => setTarefas(t.filter((x) => !x.pegada_por || x.pegada_por_mim).length)).catch(() => undefined);
     atualizar();
     window.addEventListener("bpm:tarefas-mudaram", atualizar);
     return () => window.removeEventListener("bpm:tarefas-mudaram", atualizar);
@@ -176,13 +177,14 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex min-h-screen bg-background">
+      <FaixaAmbiente />
+      <div className="flex min-h-[calc(100vh-var(--faixa,0px))] bg-background">
         {/* ---------- menu lateral (computador) ---------- */}
         <motion.aside
           initial={false}
           animate={{ width: recolhido ? 76 : 256 }}
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
-          className="sticky top-0 hidden h-screen shrink-0 flex-col overflow-hidden border-r border-border bg-card md:flex"
+          className="sticky top-[var(--faixa,0px)] hidden h-[calc(100vh-var(--faixa,0px))] shrink-0 flex-col overflow-hidden border-r border-border bg-card md:flex"
         >
           <div className={cn("flex h-16 items-center justify-between px-5 pr-3", recolhido && "justify-center px-0")}>
             <Link to={naAdmin ? "/admin" : "/processos"} aria-label="Ir para a tela inicial">
@@ -237,7 +239,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* ---------- topo (celular) ---------- */}
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur md:hidden">
+          <header className="sticky top-[var(--faixa,0px)] z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur md:hidden">
             <Link to="/processos" aria-label="Ir para a tela inicial"><Marca /></Link>
             <div className="flex items-center gap-1">
               <SinoAvisos />

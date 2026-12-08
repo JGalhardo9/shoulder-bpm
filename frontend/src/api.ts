@@ -65,9 +65,31 @@ export interface Usuario {
   lojas: string[];
 }
 
+export type Ambiente = "dev" | "hml" | "prod";
+
 export interface ConfigLogin {
   okta: boolean;
   dev_login: boolean;
+  ambiente: Ambiente;
+}
+
+/** O que a importação de um processo vai fazer (nada é gravado ainda). */
+export interface PreviaImportacao {
+  codigo: string;
+  nome: string;
+  area: string;
+  ambiente_origem: string;
+  versao_origem: number;
+  exportado_em: string;
+  exportado_por: string;
+  novo: boolean;
+  versao_no_ar: number | null;
+  versao_rascunho: number;
+  substitui_rascunho: boolean;
+  funcoes_faltando: string[];
+  objetos_faltando: string[];
+  tabelas_exportacao: string[];
+  problemas: ProblemaVerificacao[];
 }
 
 export interface AreaAdmin {
@@ -161,6 +183,26 @@ export type Condicao =
   | { ou: Condicao[] }
   | { nao: Condicao };
 
+/** De onde o "Objeto de banco de dados" lê (só leitura). */
+export type TipoObjeto = "proc" | "view" | "tabela" | "funcao";
+/** Como o objeto aparece no formulário (o botão é o tipo "consulta"). */
+export type Exibicao = "lista" | "texto" | "numero";
+
+export interface FonteLista {
+  objeto?: TipoObjeto;
+  /** Nome do objeto: procedure, view, tabela ou função. */
+  procedure: string;
+  /** Coluna que vai para o próprio componente (vazia na lista de procedure = id e rotulo). */
+  coluna?: string | null;
+  exibicao?: Exibicao;
+  /** IN: parâmetro → campo cujo valor é enviado. */
+  parametros: Record<string, string>;
+  /** OUT: coluna devolvida → campo que ela preenche. */
+  preenche: Record<string, string>;
+  /** View e tabela: só as linhas em que a coluna bate com um componente (campo) ou valor fixo. */
+  filtros?: { coluna: string; op?: "=" | "!=" | "contem"; campo?: string | null; valor?: string | null }[];
+}
+
 export interface Campo {
   id: string;
   tipo: TipoCampo;
@@ -170,13 +212,15 @@ export interface Campo {
   somenteLeitura: boolean;
   padrao: unknown;
   opcoes: { valor: string; rotulo: string }[];
-  lista: { procedure: string; parametros: Record<string, string>; preenche: Record<string, string> } | null;
+  lista: FonteLista | null;
   mostrarQuando: Condicao | null;
   /** Valor que depende de outra resposta (ex.: Cor = verde → 120 reais); vale a primeira regra que bater. */
   valoresPorCondicao?: { se: Condicao; valor: unknown }[];
   largura: number;
   texto: string | null;
   colunas: Campo[];
+  /** Texto curto com formato: 0 = número, A = letra, * = os dois (ex.: CPF "000.000.000-00"). */
+  mascara?: string | null;
 }
 
 export interface Passo {
@@ -277,6 +321,7 @@ export interface ProcedureCatalogo {
   descricao: string;
   parametros: string[];
   colunas?: string[];
+  objeto?: TipoObjeto;
 }
 
 export interface OpcaoLista {
@@ -312,6 +357,24 @@ export interface TarefaResumo {
   prazo: string | null;
   atrasada: boolean;
   vence_hoje: boolean;
+  versao: number;
+  /** Cai para várias pessoas da função: alguém precisa pegar para si antes de decidir. */
+  compartilhada: boolean;
+  pegada_por: string | null;
+  pegada_por_mim: boolean;
+  pegada_em: string | null;
+}
+
+/** A tarefa aberta do pedido, como a pessoa a vê. */
+export interface TarefaAberta {
+  id: number;
+  titulo: string;
+  tipo: string;
+  versao: number;
+  compartilhada: boolean;
+  pegada_por: string | null;
+  pegada_por_mim: boolean;
+  pegada_em: string | null;
 }
 
 export interface PedidoResumo {
@@ -356,8 +419,10 @@ export interface Pedido {
   etapas: EtapaLinha[];
   eventos: EventoPedido[];
   dados: { titulo: string; campos: { rotulo: string; valor: string; linhas: Record<string, string>[] | null; anexos: AnexoPedido[] | null }[] }[];
-  minha_tarefa: { id: number; titulo: string; tipo: string; versao: number } | null;
+  minha_tarefa: TarefaAberta | null;
   pode_cancelar: boolean;
+  /** Admin: a tarefa está pegada por outra pessoa e pode ser liberada para a função. */
+  liberar: TarefaAberta | null;
 }
 
 // ---------- protocolos (suporte dos admins) ----------
@@ -488,6 +553,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ decisao, observacao, versao }),
     }),
+  pegarTarefa: (tarefa: number, versao: number) =>
+    requisicao<Pedido>(`/api/tarefas/${tarefa}/pegar`, { method: "POST", body: JSON.stringify({ versao }) }),
+  devolverTarefa: (tarefa: number, versao: number) =>
+    requisicao<Pedido>(`/api/tarefas/${tarefa}/devolver`, { method: "POST", body: JSON.stringify({ versao }) }),
   meusPedidos: () => requisicao<PedidoResumo[]>("/api/pedidos/meus"),
   pedido: (protocolo: string) => requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}`),
   cancelarPedido: (protocolo: string, motivo: string) =>
@@ -603,4 +672,17 @@ export const api = {
     semCorpo(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/versoes/${versao}`, "DELETE"),
   apagarProcesso: (codigo: string) =>
     semCorpo(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}`, "DELETE"),
+  /** Endereço do arquivo da versão (o navegador baixa com o cookie da sessão). */
+  urlExportar: (codigo: string, versao?: number) =>
+    `/api/admin/construtor/processos/${encodeURIComponent(codigo)}/exportar${versao ? `?versao=${versao}` : ""}`,
+  previaImportacao: (pacote: unknown) =>
+    requisicao<PreviaImportacao>("/api/admin/construtor/importar/previa", {
+      method: "POST",
+      body: JSON.stringify(pacote),
+    }),
+  importarProcesso: (pacote: unknown) =>
+    requisicao<RascunhoConstrutor>("/api/admin/construtor/importar", {
+      method: "POST",
+      body: JSON.stringify(pacote),
+    }),
 };

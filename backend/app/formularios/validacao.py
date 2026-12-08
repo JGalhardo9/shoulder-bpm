@@ -6,6 +6,7 @@ from typing import Any
 
 from app.formularios.condicoes import avaliar
 from app.formularios.esquema import Campo, Formulario, TipoCampo
+from app.formularios.mascara import confere
 
 
 def _vazio(v: Any) -> bool:
@@ -58,11 +59,23 @@ def _erro_de_tipo(campo: Campo, valor: Any) -> str | None:
                     erro = _erro_de_tipo(col, v)
                     if erro:
                         return f"Linha {n}, “{col.rotulo}”: {erro}"
-        case TipoCampo.TEXTO | TipoCampo.TEXTO_LONGO | TipoCampo.LISTA:
+        case TipoCampo.LISTA:
+            # objeto de banco de dados: a opção escolhida, ou o texto ou número lido
+            if isinstance(valor, bool) or not isinstance(valor, str | int | float):
+                return "Valor inválido."
+            if len(str(valor)) > 4000:
+                return "Texto longo demais."
+        case TipoCampo.TEXTO | TipoCampo.TEXTO_LONGO:
             if not isinstance(valor, str | int):
                 return "Valor inválido."
             if len(str(valor)) > 4000:
                 return "Texto longo demais."
+            if (
+                campo.tipo == TipoCampo.TEXTO
+                and campo.mascara
+                and not confere(str(valor), campo.mascara)
+            ):
+                return f"Preencha no formato {campo.mascara}."
     return None
 
 

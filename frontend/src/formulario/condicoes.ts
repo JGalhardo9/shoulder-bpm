@@ -1,5 +1,6 @@
 // Mesmo interpretador da API (backend/app/formularios/condicoes.py): operadores fixos, sem eval.
 import type { Campo, Condicao } from "../api";
+import { confere } from "./mascara";
 
 export type Respostas = Record<string, unknown>;
 
@@ -47,10 +48,19 @@ export const visivel = (campo: Campo, r: Respostas) => avaliar(campo.mostrarQuan
 export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, string> {
   const erros: Record<string, string> = {};
   for (const c of campos) {
-    if (c.tipo === "informativo" || c.tipo === "consulta" || !visivel(c, r)) continue;
+    if (c.tipo === "informativo" || !visivel(c, r)) continue;
     const valor = r[c.id];
+    if (c.tipo === "consulta") {
+      // botão obrigatório: guarda true ao ser apertado (volta a vazio se mudar o que ele envia)
+      if (c.obrigatorio && valor !== true) erros[c.id] = `Aperte o botão “${c.rotulo}”.`;
+      continue;
+    }
     if (c.obrigatorio && vazio(valor)) {
       erros[c.id] = c.tipo === "tabela" ? "Adicione pelo menos uma linha." : "Campo obrigatório.";
+      continue;
+    }
+    if (c.tipo === "texto" && c.mascara && !vazio(valor) && !confere(String(valor), c.mascara)) {
+      erros[c.id] = `Preencha no formato ${c.mascara}.`;
       continue;
     }
     if (c.tipo === "tabela" && Array.isArray(valor)) {
