@@ -12,7 +12,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
 from app.api import deps
-from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, UsuarioDep, UsuarioLogado
+from app.api.deps import (
+    RepoFuncoesDep,
+    RepoUsuariosDep,
+    UsuarioDep,
+    UsuarioLogado,
+    VerHomologacaoDep,
+)
 from app.catalogo.simulado import CatalogoSimulado, Linha
 from app.construtor.definicao import Processo
 from app.exportacao.comandos import DadosPedido, ExportadorSimulado, montar
@@ -113,11 +119,37 @@ def criar_motor(
     )
 
 
+# o que já tem aviso próprio (tarefa nova, cancelado, erro) ou foi feito por quem pediu
+_SEM_AVISO_DO_HISTORICO = {"tarefa", "cancelado", "erro", "encerrado", "enviado", "devolveu"}
+# nesses o detalhe é do usuário (comentário, motivo); nos outros pode ser técnico
+_COM_DETALHE = {"comentario", "aprovado", "reprovado"}
+
+
+def avisar_historico(
+    inst: Instancia, nome_processo: str, antes: int, autor: str, nomes: dict[str, str]
+) -> None:
+    """Cada mensagem nova do histórico (de `antes` em diante) vira aviso no sino de quem está
+    no pedido (quem pediu e quem teve tarefa nele), menos de quem fez a ação."""
+    envolvidos = {inst.solicitante} | {r for t in inst.tarefas for r in t.responsaveis}
+    envolvidos.discard(autor)
+    for e in inst.eventos[antes:]:
+        if e.tipo in _SEM_AVISO_DO_HISTORICO:
+            continue
+        texto = f"{nome_processo} · #{inst.protocolo}"
+        if e.usuario:
+            texto += f" · {nomes.get(e.usuario, e.usuario)}"
+        if e.detalhe and e.tipo in _COM_DETALHE:
+            texto += f" · {e.detalhe[:140]}"
+        for login in sorted(envolvidos):
+            deps.get_avisos().registrar(login, "historico", e.titulo, texto, inst.protocolo)
+
+
 class ProcessoResumo(BaseModel):
     codigo: str
     nome: str
     area: str
     descricao: str
+    homologacao: str | None = None  # número da versão em teste (só os admins a veem)
 
 
 class OpcaoLista(BaseModel):
@@ -134,8 +166,11 @@ class SolicitacaoCriada(BaseModel):
     protocolo: str
 
 
-def obter_processo_ou_404(repo: RepositorioProcessosMemoria, codigo: str) -> Processo:
-    p = repo.obter(codigo)
+def obter_processo_ou_404(
+    repo: RepositorioProcessosMemoria, codigo: str, homologacao: bool = False
+) -> Processo:
+    """Com `homologacao` (admins, fora do modo produção), a versão em teste no lugar da do ar."""
+    p = repo.obter(codigo, homologacao=homologacao)
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
     return p
@@ -274,17 +309,35 @@ def _conferir_listas(
 
 
 @router.get("/processos")
-def listar_processos(_u: UsuarioDep, repo: RepoDep, q: str = "") -> list[ProcessoResumo]:
+def listar_processos(
+    _u: UsuarioDep, homologacao: VerHomologacaoDep, repo: RepoDep, q: str = ""
+) -> list[ProcessoResumo]:
+    def em_teste(p: Processo) -> str | None:
+        h = repo.homologacao(p.codigo) if homologacao else None
+        return repo.rotulo_do_rascunho(p.codigo, h) if h is not None and h is p else None
+
     return [
-        ProcessoResumo(codigo=p.codigo, nome=p.nome, area=p.area, descricao=p.descricao)
-        for p in repo.listar(q)
+        ProcessoResumo(
+            codigo=p.codigo,
+            nome=p.nome,
+            area=p.area,
+            descricao=p.descricao,
+            homologacao=em_teste(p),
+        )
+        for p in repo.listar(q, homologacao=homologacao)
     ]
 
 
 @router.get("/processos/{codigo}")
-def obter_processo(codigo: str, usuario: UsuarioDep, repo: RepoDep) -> dict[str, Any]:
-    p = obter_processo_ou_404(repo, codigo)
+def obter_processo(
+    codigo: str, usuario: UsuarioDep, homologacao: VerHomologacaoDep, repo: RepoDep
+) -> dict[str, Any]:
+    p = obter_processo_ou_404(repo, codigo, homologacao)
     dados = p.model_dump(by_alias=True)
+    # versão em homologação (só admins): a tela mostra o selo; o pedido sai como teste
+    dados["homologacao"] = (
+        repo.rotulo_do_rascunho(codigo, p) if repo.homologacao(codigo) is p else None
+    )
     # na ordem do fluxo, para a revisão mostrar as etapas como o pedido vai andar
     dados["etapas"] = [e.model_dump(by_alias=True) for e in p.etapas_em_ordem()]
     for passo in dados["formulario"]["passos"]:
@@ -300,11 +353,12 @@ def opcoes_do_campo(
     campo_id: str,
     request: Request,
     _u: UsuarioDep,
+    homologacao: VerHomologacaoDep,
     repo: RepoDep,
     catalogo: CatalogoDep,
     coluna: str | None = None,
 ) -> list[OpcaoLista]:
-    campo = _campo(obter_processo_ou_404(repo, codigo).formulario, campo_id, coluna)
+    campo = _campo(obter_processo_ou_404(repo, codigo, homologacao).formulario, campo_id, coluna)
     if campo.tipo != TipoCampo.LISTA or campo.lista is None or le_um_valor(campo):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma lista")
     valores = {k: v for k, v in request.query_params.items() if k != "coluna"}
@@ -317,10 +371,11 @@ def consulta_do_campo(
     campo_id: str,
     request: Request,
     _u: UsuarioDep,
+    homologacao: VerHomologacaoDep,
     repo: RepoDep,
     catalogo: CatalogoDep,
 ) -> RespostaConsulta:
-    campo = _campo(obter_processo_ou_404(repo, codigo).formulario, campo_id, None)
+    campo = _campo(obter_processo_ou_404(repo, codigo, homologacao).formulario, campo_id, None)
     if not (campo.tipo == TipoCampo.CONSULTA and campo.lista) and not le_um_valor(campo):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma consulta")
     return consultar(catalogo, campo, dict(request.query_params))
@@ -331,12 +386,13 @@ def enviar_solicitacao(
     codigo: str,
     envio: Envio,
     usuario: UsuarioDep,
+    homologacao: VerHomologacaoDep,
     repo: RepoDep,
     catalogo: CatalogoDep,
     usuarios: RepoUsuariosDep,
     funcoes: RepoFuncoesDep,
 ) -> SolicitacaoCriada:
-    p = obter_processo_ou_404(repo, codigo)
+    p = obter_processo_ou_404(repo, codigo, homologacao)
     form = p.formulario
     respostas = dict(envio.respostas)
 

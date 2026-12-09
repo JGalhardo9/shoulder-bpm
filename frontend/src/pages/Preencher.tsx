@@ -10,7 +10,7 @@ import { aplicarValores, errosDoPasso, visivel, vazio, type Respostas } from "..
 import { Card, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SeloSigla } from "./visual";
+import { SeloHomologacao, SeloSigla } from "./visual";
 
 const chaveRascunho = (codigo: string) => `bpm.rascunho.${codigo}`;
 
@@ -172,6 +172,7 @@ export default function Preencher() {
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <SeloSigla>{processo.codigo}</SeloSigla>
+            {processo.homologacao && <SeloHomologacao rotulo={processo.homologacao} />}
             {processo.area}
           </div>
           <h1 className="text-3xl font-semibold tracking-tight">{processo.nome}</h1>

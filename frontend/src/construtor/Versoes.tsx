@@ -1,8 +1,9 @@
 /* Versões publicadas de um processo: ver o desenho de qualquer uma e restaurar como rascunho. */
 import NavigatedViewer from "bpmn-js/lib/NavigatedViewer";
 import { motion } from "motion/react";
-import { History, RotateCcw, Trash2 } from "lucide-react";
-import { BotaoExportar } from "./BotaoExportar";
+import { FileText, History, RotateCcw, Trash2, Workflow } from "lucide-react";
+import EditorFormulario from "./EditorFormulario";
+import { Segmentado } from "@/components/ui/escolhas";
 import { useEffect, useRef, useState } from "react";
 import { api, type Processo, type VersaoProcesso } from "@/api";
 import { toast } from "@/components/ui/avisos";
@@ -25,14 +26,17 @@ function Desenho({ xml }: { xml: string }) {
   return <div ref={ref} className="modelador-bpmn h-[460px] w-full" />;
 }
 
-export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }: {
+export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar, podeRestaurar = true }: {
   codigo: string;
   temAlteracoes: boolean;
+  /** Em produção não se restaura (o rascunho só vem pelo Importar). */
+  podeRestaurar?: boolean;
   aoRestaurar: () => void;
   /** Depois de apagar: a versão no ar e o número do rascunho podem ter mudado. */
   aoApagar: () => void;
 }) {
   const [versoes, setVersoes] = useState<VersaoProcesso[] | null>(null);
+  const [ver, setVer] = useState<"fluxo" | "formulario">("fluxo");
   const [escolhida, setEscolhida] = useState<number | null>(null);
   const [processo, setProcesso] = useState<Processo | null>(null);
   const [confirmar, setConfirmar] = useState(false);
@@ -97,6 +101,7 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
   }
 
   const atual = versoes.find((v) => v.versao === escolhida);
+  const nome = (n: number | null | undefined) => versoes.find((v) => v.versao === n)?.rotulo ?? String(n ?? "");
   const humanas = processo?.etapas.filter((e) => e.tipo === "aprovacao" || e.tipo === "tarefa").length ?? 0;
   const campos = processo?.formulario.passos.flatMap((p) => p.secoes.flatMap((s) => s.campos)).length ?? 0;
 
@@ -116,7 +121,7 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
             )}
           >
             <span className="flex items-center gap-2 text-sm font-semibold">
-              Versão {v.versao}
+              Versão {v.rotulo}
               {v.atual && <Badge variant="forte">no ar</Badge>}
             </span>
             <span className="text-xs text-muted-foreground">
@@ -133,7 +138,7 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
       <Card className="gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold">Versão {escolhida}{processo ? ` · ${processo.nome}` : ""}</h2>
+            <h2 className="text-xl font-semibold">Versão {nome(escolhida)}{processo ? ` · ${processo.nome}` : ""}</h2>
             {processo && (
               <p className="text-sm text-muted-foreground">
                 {processo.etapas.length} etapas ({humanas} com pessoas) · {campos} campos no formulário
@@ -141,10 +146,7 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
             )}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {escolhida !== null && (
-              <BotaoExportar codigo={codigo} versao={escolhida} />
-            )}
-            {atual && !atual.atual && (
+            {podeRestaurar && atual && !atual.atual && (
               <Button variant="outline" onClick={() => setConfirmar(true)}>
                 <RotateCcw /> Restaurar esta versão
               </Button>
@@ -161,15 +163,27 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
             ))}
           </div>
         </div>
-        <div className="overflow-hidden rounded-lg border border-border bg-[radial-gradient(circle,#e4e4e7_1px,transparent_1px)] [background-size:18px_18px]">
-          {processo?.bpmn ? <Desenho xml={processo.bpmn} /> : <Skeleton className="h-[460px] w-full" />}
+        <div>
+          <Segmentado<"fluxo" | "formulario"> rotulo="O que ver" valor={ver} aoMudar={setVer}
+            opcoes={[
+              { valor: "fluxo", rotulo: <span className="inline-flex items-center gap-1.5"><Workflow className="size-4" /> Fluxo</span> },
+              { valor: "formulario", rotulo: <span className="inline-flex items-center gap-1.5"><FileText className="size-4" /> Formulário</span> },
+            ]} />
         </div>
+        {ver === "fluxo" ? (
+          <div className="overflow-hidden rounded-lg border border-border bg-[radial-gradient(circle,#e4e4e7_1px,transparent_1px)] [background-size:18px_18px]">
+            {processo?.bpmn ? <Desenho xml={processo.bpmn} /> : <Skeleton className="h-[460px] w-full" />}
+          </div>
+        ) : processo ? (
+          <EditorFormulario key={`${codigo}-${escolhida}`} processo={processo} catalogo={[]} idsComProblema={new Set()}
+            aoMudar={() => undefined} somenteVer />
+        ) : <Skeleton className="h-[460px] w-full" />}
       </Card>
 
       <Confirmacao
         aberto={confirmar}
-        titulo={`Restaurar a versão ${escolhida}?`}
-        texto={`O rascunho passa a ser igual à versão ${escolhida}${temAlteracoes ? " e as alterações não publicadas se perdem" : ""}. A versão no ar só muda quando você publicar.`}
+        titulo={`Restaurar a versão ${nome(escolhida)}?`}
+        texto={`O rascunho passa a ser igual à versão ${nome(escolhida)}${temAlteracoes ? " e as alterações não publicadas se perdem" : ""}. A versão no ar só muda quando você publicar.`}
         botao="Restaurar"
         ocupado={ocupado}
         aoConfirmar={restaurar}
@@ -177,10 +191,10 @@ export default function Versoes({ codigo, temAlteracoes, aoRestaurar, aoApagar }
       />
       <Confirmacao
         aberto={confirmarApagar}
-        titulo={`Apagar a versão ${escolhida}?`}
+        titulo={`Apagar a versão ${nome(escolhida)}?`}
         texto={atual?.atual
-          ? `A versão ${escolhida} sai do ar e a versão ${versoes.find((v) => !v.atual)?.versao} volta a valer para os pedidos novos. Não dá para desfazer.`
-          : `A versão ${escolhida} some da lista de versões. Não dá para desfazer.`}
+          ? `A versão ${nome(escolhida)} sai do ar e a versão ${versoes.find((v) => !v.atual)?.rotulo} volta a valer para os pedidos novos. Não dá para desfazer.`
+          : `A versão ${nome(escolhida)} some da lista de versões. Não dá para desfazer.`}
         botao="Apagar versão"
         ocupado={ocupado}
         aoConfirmar={apagar}

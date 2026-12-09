@@ -16,7 +16,9 @@ def agora() -> datetime:
 class Aviso:
     id: int
     login: str
-    tipo: str  # "tarefa" (chegou uma tarefa nova) ou "cancelado" (um pedido seu foi cancelado)
+    # "tarefa" (chegou uma tarefa nova), "cancelado" (um pedido seu foi cancelado) ou
+    # "historico" (algo novo no histórico de um pedido em que a pessoa está)
+    tipo: str
     titulo: str
     texto: str
     protocolo: str
@@ -40,6 +42,10 @@ class AvisosMemoria:
 
     def nao_lidos(self, login: str) -> int:
         return sum(1 for a in self._avisos if a.login == login and not a.lido)
+
+    def limpar(self, login: str) -> None:
+        """Apaga todos os avisos da pessoa (o histórico dos pedidos continua)."""
+        self._avisos = [a for a in self._avisos if a.login != login]
 
     def marcar_lidos(self, login: str) -> None:
         for a in self._avisos:

@@ -9,7 +9,15 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, ValidationError
 
-from app.api.deps import SettingsDep, UsuarioLogado, get_repositorio_funcoes, usuario_dev
+from app.api.deps import (
+    EdicaoLiberada,
+    RepoUsuariosDep,
+    SettingsDep,
+    UsuarioLogado,
+    get_avisos,
+    get_repositorio_funcoes,
+    usuario_dev,
+)
 from app.api.processos import (
     CatalogoDep,
     RepoDep,
@@ -19,6 +27,7 @@ from app.api.processos import (
     opcoes,
 )
 from app.catalogo.simulado import TIPOS_DO_FORMULARIO, CatalogoSimulado, ProcedureNaoLiberada
+from app.construtor import mudancas as mudancas_mod
 from app.construtor import pacote as pacote_mod
 from app.construtor.bpmn import gerar as gerar_bpmn
 from app.construtor.definicao import Posicao, Processo, TipoEtapa
@@ -26,6 +35,8 @@ from app.construtor.erros import explicar
 from app.construtor.validacao import ProcedureInfo, verificar
 from app.exportacao.comandos import DadosPedido, montar
 from app.formularios.esquema import Campo, TipoCampo
+from app.infra.processos_memoria import EmailSimulado, EnvioProducao
+from app.infra.usuarios import RegistroUsuario
 
 router = APIRouter(prefix="/api/admin", tags=["construtor"], dependencies=[Depends(usuario_dev)])
 DevDep = Annotated[UsuarioLogado, Depends(usuario_dev)]
@@ -36,9 +47,12 @@ class ProcessoNoConstrutor(BaseModel):
     nome: str
     area: str
     versao_publicada: int | None
+    rotulo_publicada: str | None = None  # número que a pessoa vê (5, 5.1…)
     publicado_em: datetime | None
     publicado_por: str | None
     tem_rascunho: bool
+    rotulo_homologacao: str | None = None  # versão publicada em homologação (em teste)
+    aguardando_aprovacao: bool = False  # pedido de produção esperando o 2º admin
 
 
 class NovoProcesso(BaseModel):
@@ -56,7 +70,12 @@ class ProblemaSaida(BaseModel):
 class Rascunho(BaseModel):
     processo: dict[str, Any]
     problemas: list[ProblemaSaida]
+    tem_rascunho: bool = False  # há alterações ainda não publicadas em homologação
     versao_publicada: int | None
+    # números que a pessoa vê: o da versão no ar e o que o rascunho vai ganhar ao publicar
+    # (sobe 1 se o fluxo mudou, 0.1 se não)
+    rotulo_publicada: str | None = None
+    rotulo_rascunho: str = "1"
 
 
 class ProcedureSaida(BaseModel):
@@ -119,11 +138,12 @@ def _rascunho_ou_404(repo: RepoDep, codigo: str) -> Processo:
     r = repo.rascunho(codigo)
     if r is not None:
         return r
-    publicado = repo.obter(codigo)
-    if publicado is None:
+    # parte da versão mais nova: a de homologação, se houver, senão a do ar
+    base = repo.homologacao(codigo) or repo.obter(codigo)
+    if base is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
     # só vira rascunho de verdade quando alguém salvar uma alteração
-    return _com_desenho(publicado).model_copy(update={"versao": publicado.versao + 1})
+    return _com_desenho(base).model_copy(update={"versao": repo.proxima_versao(codigo)})
 
 
 def _saida(repo: RepoDep, p: Processo, catalogo: CatalogoSimulado) -> Rascunho:
@@ -131,7 +151,10 @@ def _saida(repo: RepoDep, p: Processo, catalogo: CatalogoSimulado) -> Rascunho:
     return Rascunho(
         processo=p.model_dump(by_alias=True),
         problemas=_problemas(p, catalogo),
+        tem_rascunho=repo.rascunho(p.codigo) is not None,
         versao_publicada=publicado.versao if publicado else None,
+        rotulo_publicada=repo.rotulo(p.codigo, publicado.versao) if publicado else None,
+        rotulo_rascunho=repo.rotulo_do_rascunho(p.codigo, p),
     )
 
 
@@ -143,7 +166,8 @@ def listar(repo: RepoDep) -> list[ProcessoNoConstrutor]:
     saida = []
     for codigo in sorted(repo.codigos()):
         publicado = repo.obter(codigo)
-        base = repo.rascunho(codigo) or publicado
+        homologada = repo.homologacao(codigo)
+        base = repo.rascunho(codigo) or homologada or publicado
         assert base is not None
         publicacoes = repo.publicacoes(codigo)
         ultima = publicacoes[-1] if publicacoes else None
@@ -153,15 +177,22 @@ def listar(repo: RepoDep) -> list[ProcessoNoConstrutor]:
                 nome=base.nome,
                 area=base.area,
                 versao_publicada=publicado.versao if publicado else None,
+                rotulo_publicada=repo.rotulo(codigo, publicado.versao) if publicado else None,
                 publicado_em=ultima.em if ultima else None,
                 publicado_por=ultima.por if ultima else None,
                 tem_rascunho=repo.rascunho(codigo) is not None,
+                rotulo_homologacao=repo.rotulo_do_rascunho(codigo, homologada)
+                if homologada
+                else None,
+                aguardando_aprovacao=repo.envio_aberto(codigo) is not None,
             )
         )
     return saida
 
 
-@router.post("/construtor/processos", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/construtor/processos", status_code=status.HTTP_201_CREATED, dependencies=[EdicaoLiberada]
+)
 def criar(dados: NovoProcesso, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho:
     if repo.codigo_usado(dados.codigo):
         raise HTTPException(
@@ -198,7 +229,7 @@ def obter_rascunho(codigo: str, repo: RepoDep, catalogo: CatalogoDep) -> Rascunh
     return _saida(repo, _rascunho_ou_404(repo, codigo), catalogo)
 
 
-@router.put("/construtor/processos/{codigo}/rascunho")
+@router.put("/construtor/processos/{codigo}/rascunho", dependencies=[EdicaoLiberada])
 def salvar_rascunho(
     codigo: str, corpo: dict[str, Any], repo: RepoDep, catalogo: CatalogoDep
 ) -> Rascunho:
@@ -216,18 +247,14 @@ def salvar_rascunho(
 
 @router.delete("/construtor/processos/{codigo}/rascunho", status_code=status.HTTP_204_NO_CONTENT)
 def descartar_rascunho(codigo: str, repo: RepoDep) -> None:
-    if repo.obter(codigo) is None:
+    if repo.obter(codigo) is None and repo.homologacao(codigo) is None:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Processo nunca publicado: não há versão para voltar."
         )
     repo.descartar_rascunho(codigo)
 
 
-@router.post("/construtor/processos/{codigo}/publicar")
-def publicar(codigo: str, eu: DevDep, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho:
-    p = repo.rascunho(codigo)
-    if p is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Não há alterações para publicar.")
+def _conferir_verificacao(p: Processo, catalogo: CatalogoSimulado) -> None:
     problemas = _problemas(p, catalogo)
     if problemas:
         raise HTTPException(
@@ -237,16 +264,250 @@ def publicar(codigo: str, eu: DevDep, repo: RepoDep, catalogo: CatalogoDep) -> R
                 "problemas": [x.model_dump() for x in problemas],
             },
         )
-    publicado = repo.publicar(codigo, por=eu.login, em=agora_local())
-    return Rascunho(
-        processo=publicado.model_dump(by_alias=True),
-        problemas=[],
-        versao_publicada=publicado.versao,
+
+
+@router.post("/construtor/processos/{codigo}/homologacao", dependencies=[EdicaoLiberada])
+def publicar_em_homologacao(
+    codigo: str, eu: DevDep, repo: RepoDep, catalogo: CatalogoDep
+) -> Rascunho:
+    """O rascunho vai para a homologação: os admins o testam no Workspace antes da produção."""
+    p = repo.rascunho(codigo)
+    if p is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Não há alterações para publicar.")
+    _conferir_verificacao(p, catalogo)
+    homologada = repo.publicar_em_homologacao(codigo, por=eu.login, em=agora_local())
+    return _saida(repo, homologada, catalogo)
+
+
+# ---------- envio para produção (2 admins: quem pede + 1) ----------
+
+
+class EmailSaida(BaseModel):
+    para: list[str]
+    assunto: str
+    texto: str
+    em: datetime
+
+
+class EnvioSaida(BaseModel):
+    versao: int
+    rotulo: str
+    pedido_por: str
+    pedido_em: datetime
+    mudancas: list[str]
+    status: str
+    decidido_por: str | None
+    decidido_em: datetime | None
+    motivo: str
+    emails: list[EmailSaida]
+
+
+class Publicacao(BaseModel):
+    """Tudo o que a aba Publicar mostra sobre homologação e produção."""
+
+    homologacao: int | None  # versão (interna) em homologação
+    rotulo_homologacao: str | None  # o número que ela ganha em produção
+    homologado_em: datetime | None
+    homologado_por: str | None
+    testes: int  # pedidos criados na versão de homologação (a regra pede pelo menos 1)
+    mudancas: list[str]  # o que muda em relação à produção
+    envio: EnvioSaida | None  # pedido de produção aguardando o 2º admin
+    envios: list[EnvioSaida]  # todos, do mais novo para o mais antigo
+    nomes: dict[str, str]  # login → nome, para a tela
+    voce: str  # login de quem vê (quem pediu não aprova o próprio pedido)
+
+
+class Recusa(BaseModel):
+    motivo: str = Field(min_length=3, max_length=500)
+
+
+def _envio_saida(e: EnvioProducao) -> EnvioSaida:
+    return EnvioSaida(
+        versao=e.versao,
+        rotulo=e.rotulo,
+        pedido_por=e.pedido_por,
+        pedido_em=e.pedido_em,
+        mudancas=e.mudancas,
+        status=e.status,
+        decidido_por=e.decidido_por,
+        decidido_em=e.decidido_em,
+        motivo=e.motivo,
+        emails=[
+            EmailSaida(para=m.para, assunto=m.assunto, texto=m.texto, em=m.em) for m in e.emails
+        ],
     )
+
+
+def _publicacao(
+    repo: RepoDep, codigo: str, usuarios: RepoUsuariosDep, eu: UsuarioLogado
+) -> Publicacao:
+    h = repo.homologacao(codigo)
+    quando = repo.homologado_em(codigo)
+    aberto = repo.envio_aberto(codigo)
+    return Publicacao(
+        homologacao=h.versao if h else None,
+        rotulo_homologacao=repo.rotulo_do_rascunho(codigo, h) if h else None,
+        homologado_em=quando.em if h and quando else None,
+        homologado_por=quando.por if h and quando else None,
+        testes=repo.testes_na_homologacao(codigo),
+        mudancas=mudancas_mod.listar(repo.obter(codigo), h) if h else [],
+        envio=_envio_saida(aberto) if aberto else None,
+        envios=[_envio_saida(e) for e in repo.envios(codigo)],
+        nomes={u.login: u.nome for u in usuarios.listar()},
+        voce=eu.login,
+    )
+
+
+def _admins(usuarios: RepoUsuariosDep, settings: SettingsDep) -> list[RegistroUsuario]:
+    return [u for u in usuarios.listar() if u.ativo and u.eh_admin(settings.grupo_dev)]
+
+
+def _destino(u: RegistroUsuario) -> str:
+    return f"{u.nome} <{u.email}>" if u.email else f"{u.nome} (sem e-mail cadastrado)"
+
+
+def _enviar_email(
+    envio: EnvioProducao, para: list[RegistroUsuario], assunto: str, texto: str
+) -> None:
+    """Protótipo: o e-mail não sai, fica guardado no pedido de envio (no MVP, SMTP)."""
+    envio.emails.append(EmailSimulado([_destino(u) for u in para], assunto, texto, agora_local()))
+
+
+def _envio_aberto_ou_409(repo: RepoDep, codigo: str) -> EnvioProducao:
+    envio = repo.envio_aberto(codigo)
+    if envio is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Não há pedido de produção aguardando.")
+    return envio
+
+
+@router.get("/construtor/processos/{codigo}/publicacao")
+def ver_publicacao(codigo: str, eu: DevDep, repo: RepoDep, usuarios: RepoUsuariosDep) -> Publicacao:
+    if codigo not in repo.codigos():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
+    return _publicacao(repo, codigo, usuarios, eu)
+
+
+@router.post("/construtor/processos/{codigo}/producao", dependencies=[EdicaoLiberada])
+def pedir_producao(
+    codigo: str,
+    eu: DevDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+    settings: SettingsDep,
+) -> Publicacao:
+    """Quem pede já conta como a 1ª verificação; falta 1 admin diferente aprovar."""
+    h = repo.homologacao(codigo)
+    if h is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Publique em homologação antes de mandar para produção."
+        )
+    if repo.envio_aberto(codigo):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Já há um pedido de produção aguardando.")
+    if repo.testes_na_homologacao(codigo) < 1:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Regra: crie e teste pelo menos 1 protocolo na homologação antes de mandar "
+            "para produção.",
+        )
+    _conferir_verificacao(h, catalogo)
+    envio = repo.pedir_producao(
+        codigo, por=eu.login, em=agora_local(), mudancas=mudancas_mod.listar(repo.obter(codigo), h)
+    )
+    outros = [u for u in _admins(usuarios, settings) if u.login != eu.login]
+    titulo = f"{codigo} v{envio.rotulo} aguarda aprovação para produção"
+    texto = f"{eu.nome} pediu para publicar {h.nome} em produção. Falta 1 admin aprovar."
+    for u in outros:
+        get_avisos().registrar(u.login, "publicacao", titulo, texto, codigo)
+    if outros:
+        _enviar_email(envio, outros, titulo, texto + "\n\n" + "\n".join(envio.mudancas))
+    return _publicacao(repo, codigo, usuarios, eu)
+
+
+def _avisar_decisao(
+    envio: EnvioProducao,
+    codigo: str,
+    nome: str,
+    eu: UsuarioLogado,
+    usuarios: RepoUsuariosDep,
+    settings: SettingsDep,
+) -> None:
+    aprovado = envio.status == "aprovado"
+    assunto = (
+        f"{codigo} v{envio.rotulo} publicado em produção"
+        if aprovado
+        else f"{codigo} v{envio.rotulo} recusado para produção"
+    )
+    texto = (
+        f"{eu.nome} aprovou: {nome} v{envio.rotulo} está em produção."
+        if aprovado
+        else f"{eu.nome} recusou o envio de {nome} v{envio.rotulo} para produção. "
+        f"Motivo: {envio.motivo}"
+    )
+    para = _admins(usuarios, settings)
+    if not any(u.login == envio.pedido_por for u in para):
+        para += [u for u in usuarios.listar() if u.login == envio.pedido_por]
+    _enviar_email(envio, para, assunto, texto)
+    if envio.pedido_por != eu.login:
+        get_avisos().registrar(envio.pedido_por, "publicacao", assunto, texto, codigo)
+
+
+@router.post("/construtor/processos/{codigo}/producao/aprovar")
+def aprovar_producao(
+    codigo: str,
+    eu: DevDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+    settings: SettingsDep,
+) -> Publicacao:
+    envio = _envio_aberto_ou_409(repo, codigo)
+    if envio.pedido_por == eu.login:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Você pediu o envio: outro admin precisa aprovar (são 2 verificações).",
+        )
+    h = repo.homologacao(codigo)
+    assert h is not None
+    _conferir_verificacao(h, catalogo)  # as funções e o catálogo podem ter mudado
+    repo.decidir_envio(codigo, True, por=eu.login, em=agora_local())
+    _avisar_decisao(envio, codigo, h.nome, eu, usuarios, settings)
+    return _publicacao(repo, codigo, usuarios, eu)
+
+
+@router.post("/construtor/processos/{codigo}/producao/recusar")
+def recusar_producao(
+    codigo: str,
+    recusa: Recusa,
+    eu: DevDep,
+    repo: RepoDep,
+    usuarios: RepoUsuariosDep,
+    settings: SettingsDep,
+) -> Publicacao:
+    envio = _envio_aberto_ou_409(repo, codigo)
+    if envio.pedido_por == eu.login:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Quem pediu não recusa: use Cancelar pedido.")
+    h = repo.homologacao(codigo)
+    assert h is not None
+    repo.decidir_envio(codigo, False, por=eu.login, em=agora_local(), motivo=recusa.motivo.strip())
+    _avisar_decisao(envio, codigo, h.nome, eu, usuarios, settings)
+    return _publicacao(repo, codigo, usuarios, eu)
+
+
+@router.delete("/construtor/processos/{codigo}/producao")
+def cancelar_producao(
+    codigo: str, eu: DevDep, repo: RepoDep, usuarios: RepoUsuariosDep
+) -> Publicacao:
+    envio = _envio_aberto_ou_409(repo, codigo)
+    if envio.pedido_por != eu.login:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Só quem pediu cancela o pedido.")
+    repo.cancelar_envio(codigo, por=eu.login, em=agora_local())
+    return _publicacao(repo, codigo, usuarios, eu)
 
 
 class VersaoResumo(BaseModel):
     versao: int
+    rotulo: str  # número que a pessoa vê (5, 5.1…)
     publicada_em: datetime | None
     publicada_por: str | None
     atual: bool
@@ -263,7 +524,7 @@ def versoes(codigo: str, repo: RepoDep) -> list[VersaoResumo]:
     if not todas and repo.rascunho(codigo) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
     publicacoes = {x.versao: x for x in repo.publicacoes(codigo)}
-    pedidos = repo.instancias_do_processo(codigo)
+    pedidos = [i for i in repo.instancias_do_processo(codigo) if not i.teste]
     saida = []
     for p in reversed(todas):
         dela = [i for i in pedidos if i.versao_processo == p.versao]
@@ -271,6 +532,7 @@ def versoes(codigo: str, repo: RepoDep) -> list[VersaoResumo]:
         saida.append(
             VersaoResumo(
                 versao=p.versao,
+                rotulo=repo.rotulo(codigo, p.versao),
                 publicada_em=pub.em if pub else None,
                 publicada_por=pub.por if pub else None,
                 atual=p is todas[-1],
@@ -289,7 +551,9 @@ def ver_versao(codigo: str, versao: int, repo: RepoDep) -> dict[str, Any]:
     return _com_desenho(p).model_dump(by_alias=True)
 
 
-@router.post("/construtor/processos/{codigo}/versoes/{versao}/restaurar")
+@router.post(
+    "/construtor/processos/{codigo}/versoes/{versao}/restaurar", dependencies=[EdicaoLiberada]
+)
 def restaurar_versao(codigo: str, versao: int, repo: RepoDep, catalogo: CatalogoDep) -> Rascunho:
     """A versão antiga vira o rascunho (a publicada continua no ar até publicar)."""
     p = repo.obter_versao(codigo, versao) if repo.versoes(codigo) else None
@@ -306,7 +570,9 @@ def apagar_versao(codigo: str, versao: int, eu: DevDep, repo: RepoDep) -> None:
     todas = repo.versoes(codigo)
     if not any(p.versao == versao for p in todas):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão não encontrada")
-    if any(i.versao_processo == versao for i in repo.instancias_do_processo(codigo)):
+    # os pedidos de teste (homologação) não prendem a versão: a definição deles fica guardada
+    reais = [i for i in repo.instancias_do_processo(codigo) if not i.teste]
+    if any(i.versao_processo == versao for i in reais):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"A versão {versao} tem pedidos, por isso não pode ser apagada.",
@@ -324,7 +590,9 @@ def apagar(codigo: str, eu: DevDep, repo: RepoDep) -> None:
     """Some do Workspace e do Construtor; os pedidos já feitos continuam consultáveis."""
     if codigo not in repo.codigos():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Processo não encontrado")
-    abertos = [i for i in repo.instancias_do_processo(codigo) if i.status in ABERTOS]
+    abertos = [
+        i for i in repo.instancias_do_processo(codigo) if i.status in ABERTOS and not i.teste
+    ]
     if abertos:
         raise HTTPException(
             status.HTTP_409_CONFLICT,

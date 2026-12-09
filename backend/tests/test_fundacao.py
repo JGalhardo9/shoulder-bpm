@@ -50,6 +50,7 @@ def test_config_login_em_dev(cliente: TestClient) -> None:
         "okta": False,
         "dev_login": True,
         "ambiente": "dev",
+        "pode_trocar_modo": True,
     }
 
 
@@ -60,6 +61,7 @@ def test_dev_login_nao_existe_em_producao(cliente_producao: TestClient) -> None:
         "okta": True,
         "dev_login": False,
         "ambiente": "prod",
+        "pode_trocar_modo": False,
     }
 
 
@@ -178,3 +180,14 @@ def test_dev_login_deduz_nome_do_login(cliente: TestClient) -> None:
 def test_dev_login_admin_ignora_grupos_enviados(cliente: TestClient) -> None:
     r = cliente.post("/auth/dev-login", json={"login": "loja", "grupos": ["BPM-DEV"]})
     assert r.json()["eh_dev"] is False
+
+
+def test_modo_producao_so_em_dev(cliente: TestClient) -> None:
+    cliente.post("/auth/dev-login", json={"login": "loja"})
+    assert cliente.put("/api/admin/modo", json={"modo": "prod"}).status_code == 403
+    cliente.post("/auth/dev-login", json={"login": "admin"})
+    assert cliente.put("/api/admin/modo", json={"modo": "prod"}).status_code == 200
+    assert cliente.get("/auth/config").json()["ambiente"] == "prod"
+    assert cliente.get("/auth/config").json()["dev_login"] is True  # continua entrando
+    assert cliente.put("/api/admin/modo", json={"modo": "dev"}).status_code == 200
+    assert cliente.get("/auth/config").json()["ambiente"] == "dev"

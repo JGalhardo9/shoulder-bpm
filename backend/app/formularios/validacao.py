@@ -20,7 +20,11 @@ def campos_visiveis(form: Formulario, respostas: Mapping[str, Any]) -> list[Camp
 def _erro_de_tipo(campo: Campo, valor: Any) -> str | None:
     match campo.tipo:
         case TipoCampo.NUMERO:
-            if isinstance(valor, bool) or not isinstance(valor, int | float):
+            if campo.mascara:
+                # número com formato (CPF, celular…): gravado como aparece, com a pontuação
+                if not confere(str(valor), campo.mascara):
+                    return f"Preencha no formato {campo.mascara}."
+            elif isinstance(valor, bool) or not isinstance(valor, int | float):
                 try:
                     float(str(valor).replace(",", "."))
                 except ValueError:

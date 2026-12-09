@@ -57,3 +57,13 @@ export function Vazio({ icone: Icone, titulo, children }: { icone: LucideIcon; t
     </div>
   );
 }
+
+/** Versão em homologação (só os admins veem): pedidos dela são de teste. */
+export function SeloHomologacao({ rotulo }: { rotulo: string }) {
+  return (
+    <span title="Versão em homologação: só os admins veem; os pedidos são de teste."
+      className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+      Em homologação · v{rotulo}
+    </span>
+  );
+}

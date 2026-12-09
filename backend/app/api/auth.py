@@ -12,9 +12,11 @@ from app.api.deps import (
     SettingsDep,
     UsuarioDep,
     UsuarioLogado,
+    ambiente_exibido,
     iniciar_sessao,
     registrar_saida,
 )
+from app.config import Ambiente
 from app.infra.okta import perfil_do_token
 from app.infra.usuarios import PerfilExterno
 
@@ -24,16 +26,19 @@ router = APIRouter(tags=["autenticação"])
 class ConfigLogin(BaseModel):
     okta: bool
     dev_login: bool
-    # dev, hml ou prod: a tela mostra uma faixa fora de produção
+    # dev, hml ou prod como a tela deve mostrar: a faixa aparece fora de produção
     ambiente: str = "prod"
+    # só em desenvolvimento: o admin pode ver o sistema como em produção (sem a faixa)
+    pode_trocar_modo: bool = False
 
 
 @router.get("/auth/config")
-def config_login(settings: SettingsDep) -> ConfigLogin:
+def config_login(request: Request, settings: SettingsDep) -> ConfigLogin:
     return ConfigLogin(
         okta=settings.okta_configurado,
         dev_login=settings.dev_login_ativo,
-        ambiente=settings.ambiente.value,
+        ambiente=ambiente_exibido(request, settings),
+        pode_trocar_modo=settings.ambiente == Ambiente.DESENVOLVIMENTO,
     )
 
 

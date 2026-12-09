@@ -131,3 +131,23 @@ def test_config_diz_o_ambiente(cliente: TestClient, cliente_producao: TestClient
     """A faixa da tela usa isto: aparece em dev e hml, some em produção."""
     assert cliente.get("/auth/config").json()["ambiente"] == "dev"
     assert cliente_producao.get("/auth/config").json()["ambiente"] == "prod"
+
+
+def test_modo_producao_e_so_leitura(c: TestClient) -> None:
+    pacote = _exportar(c)
+    assert c.put("/api/admin/modo", json={"modo": "prod"}).status_code == 200
+
+    r = c.post(f"{URL}/processos", json={"codigo": "RH.09", "nome": "Teste", "area": "RH"})
+    assert r.status_code == 409
+    assert "homologação" in r.json()["detail"]
+    rascunho = c.get(f"{URL}/processos/CML.01/rascunho").json()["processo"]
+    assert c.put(f"{URL}/processos/CML.01/rascunho", json=rascunho).status_code == 409
+    assert c.post(f"{URL}/processos/CML.01/versoes/1/restaurar").status_code == 409
+
+    # nem publica em homologação: os processos chegam com a aprovação de 2 admins
+    assert c.post(f"{URL}/importar", json=pacote).status_code == 200
+    assert c.post(f"{URL}/processos/CML.01/homologacao").status_code == 409
+    assert c.get(f"{URL}/processos/CML.01/exportar").status_code == 200
+
+    assert c.put("/api/admin/modo", json={"modo": "dev"}).status_code == 200
+    assert c.put(f"{URL}/processos/CML.01/rascunho", json=rascunho).status_code == 200

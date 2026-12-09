@@ -154,6 +154,16 @@ def _verificar_campo(c: Campo, existentes: set[str], catalogo: Catalogo, erro: E
             f"O formato de {nome} precisa ter 0 (número), A (letra) ou * (os dois), "
             f"com até {LIMITE_MASCARA} caracteres.",
         )
+    if (
+        c.mascara is not None
+        and c.tipo == TipoCampo.NUMERO
+        and (not padrao_valido(c.mascara) or any(x in c.mascara for x in "A*"))
+    ):
+        erro(
+            c.id,
+            f"O formato do número {nome} só pode usar 0 (número), "
+            f"com até {LIMITE_MASCARA} caracteres.",
+        )
     if c.tipo == TipoCampo.INFORMATIVO and not (c.texto or "").strip():
         erro(c.id, f"O texto informativo {nome} está vazio.")
 

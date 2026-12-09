@@ -87,6 +87,9 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
     }
   };
 
+  // modo produção (no protótipo): o login fica como será de verdade, sem a cara de teste
+  const producao = config?.ambiente === "prod";
+
   return (
     <>
     <FaixaAmbiente />
@@ -202,7 +205,7 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
               </a>
             </Button>
           )}
-          {config && !config.okta && (
+          {config && !config.okta && !producao && (
             <p className="rounded-lg bg-zinc-100 px-3 py-2.5 text-center text-sm text-muted-foreground">O login pelo Okta ainda não foi configurado.</p>
           )}
           {!config && !erro && (
@@ -211,14 +214,16 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
 
           {config?.dev_login && (
             <form onSubmit={entrarDev} className="flex flex-col gap-4">
-              <div className="flex items-center gap-3 text-xs font-medium text-muted-foreground">
-                <span className="h-px flex-1 bg-border" />
-                Login de desenvolvimento
-                <span className="h-px flex-1 bg-border" />
-              </div>
+              {!producao && (
+                <div className="flex items-center gap-3 text-xs font-medium text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  Login de desenvolvimento
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              )}
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="login-dev">Login</Label>
-                <Input id="login-dev" required autoFocus autoComplete="username" placeholder="ex.: ana.ribeiro"
+                <Label htmlFor="login-dev">{producao ? "Usuário" : "Login"}</Label>
+                <Input id="login-dev" required autoFocus autoComplete="username" placeholder={producao ? "seu.usuario" : "ex.: ana.ribeiro"}
                   value={login} onChange={(e) => setLogin(e.target.value)} />
               </div>
               <Button type="submit" size="lg" variant={config.okta ? "outline" : "default"} className="group relative h-12 w-full overflow-hidden" disabled={entrando}>

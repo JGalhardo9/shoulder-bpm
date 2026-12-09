@@ -352,8 +352,10 @@ def test_erro_de_automacao_so_admin_ve_o_motivo(c: TestClient) -> None:
     encerrado = p["eventos"][0]
     assert encerrado["tipo"] == "encerrado" and "erro no sistema" in encerrado["detalhe"]
     assert "E101" not in encerrado["detalhe"]
-    aviso = c.get("/api/avisos").json()["avisos"][0]
+    avisos = c.get("/api/avisos").json()["avisos"]
+    aviso = next(a for a in avisos if a["tipo"] == "cancelado")
     assert aviso["titulo"] == f"Pedido #{protocolo} encerrado" and "E101" not in aviso["texto"]
+    assert all("E101" not in a["texto"] for a in avisos)
     assert "motivo_erro" not in p
     erro = next(e for e in p["eventos"] if e["tipo"] == "erro")
     assert erro["detalhe"] is None and "E101" not in erro["titulo"]
@@ -392,3 +394,28 @@ def test_anexo_abre_para_quem_ve_o_pedido(c: TestClient) -> None:
 
     entrar(c, "diego.lima")  # não tem nada com o pedido
     assert c.get(f"/api/anexos/{anexo['id']}").status_code == 404
+
+
+def test_historico_vira_aviso_e_limpar(c: TestClient) -> None:
+    protocolo = enviar(c, "CML.01", CML01_LOJA)
+    entrar(c, "bruno.costa")
+    tarefa = c.get(f"/api/pedidos/{protocolo}").json()["minha_tarefa"]
+    c.post(f"/api/pedidos/{protocolo}/comentarios", json={"texto": "Confere o ticket?"})
+    r = c.post(
+        f"/api/tarefas/{tarefa['id']}/decisao",
+        json={"decisao": "aprovado", "observacao": "Ok", "versao": tarefa["versao"]},
+    )
+    assert r.status_code == 200
+    # quem fez a ação não recebe aviso do que fez
+    assert all(a["tipo"] != "historico" for a in c.get("/api/avisos").json()["avisos"])
+
+    entrar(c, "ana.ribeiro")
+    avisos = [a for a in c.get("/api/avisos").json()["avisos"] if a["tipo"] == "historico"]
+    titulos = [a["titulo"] for a in avisos]
+    assert "Comentário" in titulos
+    comentario = next(a for a in avisos if a["titulo"] == "Comentário")
+    assert "Bruno Costa" in comentario["texto"] and "Confere o ticket?" in comentario["texto"]
+    assert len(avisos) >= 2  # o comentário, a aprovação e o que a automação fez depois
+
+    assert c.delete("/api/avisos").status_code == 204
+    assert c.get("/api/avisos").json() == {"nao_lidos": 0, "avisos": []}

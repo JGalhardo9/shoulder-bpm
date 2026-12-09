@@ -71,6 +71,8 @@ export interface ConfigLogin {
   okta: boolean;
   dev_login: boolean;
   ambiente: Ambiente;
+  /** Só em desenvolvimento: o admin pode ver o sistema como em produção. */
+  pode_trocar_modo?: boolean;
 }
 
 /** O que a importação de um processo vai fazer (nada é gravado ainda). */
@@ -151,6 +153,7 @@ export interface Funcao {
 
 export interface VersaoProcesso {
   versao: number;
+  rotulo: string;
   publicada_em: string | null;
   publicada_por: string | null;
   atual: boolean;
@@ -171,6 +174,8 @@ export interface ProcessoResumo {
   nome: string;
   area: string;
   descricao: string;
+  /** Só para admins: número da versão em homologação (em teste), quando há uma. */
+  homologacao?: string | null;
 }
 
 export type TipoCampo =
@@ -302,7 +307,12 @@ export interface ProblemaVerificacao {
 export interface RascunhoConstrutor {
   processo: Processo;
   problemas: ProblemaVerificacao[];
+  /** Há alterações ainda não publicadas em homologação. */
+  tem_rascunho?: boolean;
   versao_publicada: number | null;
+  /** Números que a pessoa vê (5, 5.1…): o da versão no ar e o que o rascunho vai ganhar. */
+  rotulo_publicada: string | null;
+  rotulo_rascunho: string;
 }
 
 export interface ProcessoNoConstrutor {
@@ -310,9 +320,46 @@ export interface ProcessoNoConstrutor {
   nome: string;
   area: string;
   versao_publicada: number | null;
+  rotulo_publicada: string | null;
   publicado_em: string | null;
   publicado_por: string | null;
   tem_rascunho: boolean;
+  rotulo_homologacao?: string | null;
+  aguardando_aprovacao?: boolean;
+}
+
+export interface EmailSimulado {
+  para: string[];
+  assunto: string;
+  texto: string;
+  em: string;
+}
+
+export interface EnvioProducao {
+  versao: number;
+  rotulo: string;
+  pedido_por: string;
+  pedido_em: string;
+  mudancas: string[];
+  status: "aguardando" | "aprovado" | "recusado" | "cancelado";
+  decidido_por: string | null;
+  decidido_em: string | null;
+  motivo: string;
+  emails: EmailSimulado[];
+}
+
+/** Homologação e envio para produção (2 admins: quem pede + 1). */
+export interface PublicacaoProcesso {
+  homologacao: number | null;
+  rotulo_homologacao: string | null;
+  homologado_em: string | null;
+  homologado_por: string | null;
+  testes: number;
+  mudancas: string[];
+  envio: EnvioProducao | null;
+  envios: EnvioProducao[];
+  nomes: Record<string, string>;
+  voce: string;
 }
 
 export interface ProcedureCatalogo {
@@ -455,6 +502,7 @@ export interface AlertaSuporte {
 export interface Suporte {
   pedido: Pedido;
   versao: number;
+  rotulo_versao: string;
   versao_atual: number | null;
   solicitante_login: string;
   atualizado_em: string;
@@ -524,6 +572,8 @@ export class ErrosDeCampo extends Error {
 export const api = {
   me: () => requisicao<Usuario>("/api/me"),
   configLogin: () => requisicao<ConfigLogin>("/auth/config"),
+  trocarModo: (modo: "dev" | "prod") =>
+    requisicao<{ modo: string }>("/api/admin/modo", { method: "PUT", body: JSON.stringify({ modo }) }),
   devLogin: (login: string) =>
     requisicao<Usuario>("/auth/dev-login", {
       method: "POST",
@@ -566,6 +616,7 @@ export const api = {
     }),
   avisos: () => requisicao<{ nao_lidos: number; avisos: Aviso[] }>("/api/avisos"),
   marcarAvisosLidos: () => semCorpo("/api/avisos/lidos", "POST"),
+  limparAvisos: () => semCorpo("/api/avisos", "DELETE"),
   comentar: (protocolo: string, texto: string) =>
     requisicao<Pedido>(`/api/pedidos/${encodeURIComponent(protocolo)}/comentarios`, {
       method: "POST",
@@ -592,9 +643,28 @@ export const api = {
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? `Erro ${r.status}`);
   },
-  publicar: (codigo: string) =>
-    requisicao<RascunhoConstrutor>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/publicar`, {
+  publicarEmHomologacao: (codigo: string) =>
+    requisicao<RascunhoConstrutor>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/homologacao`, {
       method: "POST",
+    }),
+  publicacao: (codigo: string) =>
+    requisicao<PublicacaoProcesso>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/publicacao`),
+  pedirProducao: (codigo: string) =>
+    requisicao<PublicacaoProcesso>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/producao`, {
+      method: "POST",
+    }),
+  aprovarProducao: (codigo: string) =>
+    requisicao<PublicacaoProcesso>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/producao/aprovar`, {
+      method: "POST",
+    }),
+  recusarProducao: (codigo: string, motivo: string) =>
+    requisicao<PublicacaoProcesso>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/producao/recusar`, {
+      method: "POST",
+      body: JSON.stringify({ motivo }),
+    }),
+  cancelarProducao: (codigo: string) =>
+    requisicao<PublicacaoProcesso>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/producao`, {
+      method: "DELETE",
     }),
   consultaPrevia: (codigo: string, campo: Campo, valores: Record<string, string>) =>
     requisicao<RespostaConsulta>(`/api/admin/construtor/processos/${encodeURIComponent(codigo)}/rascunho/consulta`, {

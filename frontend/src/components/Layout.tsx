@@ -9,26 +9,27 @@ import {
   LayoutGrid,
   ListChecks,
   LogOut,
+  MonitorCheck,
   Search,
+  Settings,
   Settings2,
   ShieldAlert,
   Users,
   Workflow,
+  Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useOutlet } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
-import { FaixaAmbiente } from "@/components/FaixaAmbiente";
+import { FaixaAmbiente, trocarModo, useAmbiente } from "@/components/FaixaAmbiente";
 import { SinoAvisos } from "@/components/SinoAvisos";
 import { Marca } from "@/components/Marca";
-import { Avatar } from "@/components/ui/basicos";
 import {
   Dica,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   TooltipProvider,
@@ -37,7 +38,6 @@ import { cn } from "@/lib/utils";
 
 type Item = ItemNavegacao & { contagem?: number; fim?: boolean };
 
-const FUNCAO: Record<string, string> = { usuario: "Usuário comum", gerente: "Usuário comum", admin: "Admin" };
 
 function lerRecolhido() {
   try {
@@ -125,7 +125,14 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
       return !v;
     });
 
-  const naAdmin = usuario.eh_dev && local.pathname.startsWith("/admin");
+  // modo produção do protótipo: a tela fica como a de quem usa, sem a Administração
+  const ambiente = useAmbiente();
+  const verAdmin = usuario.eh_dev && !(ambiente?.ambiente === "prod" && ambiente.podeTrocar);
+  const naAdmin = verAdmin && local.pathname.startsWith("/admin");
+  const navegar = useNavigate();
+  useEffect(() => {
+    if (ambiente && !verAdmin && local.pathname.startsWith("/admin")) navegar("/processos", { replace: true });
+  }, [ambiente, verAdmin, local.pathname, navegar]);
   const workspace: Item[] = [
     { rotulo: "Processos", para: "/processos", icone: LayoutGrid },
     { rotulo: "Pendências", para: "/tarefas", icone: ListChecks, contagem: tarefas },
@@ -140,34 +147,44 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
     { rotulo: "Log de acessos", para: "/admin/acessos", icone: ClipboardList },
   ];
   const itens = naAdmin ? admin : workspace;
-  const telas: ItemNavegacao[] = usuario.eh_dev ? [...workspace, ...admin] : workspace;
+  const telas: ItemNavegacao[] = verAdmin ? [...workspace, ...admin] : workspace;
 
+  // engrenagem: trocar o modo (só admin, só em desenvolvimento) e sair
+  const emProducao = ambiente?.ambiente === "prod";
   const menuUsuario = (compacto: boolean) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
           className={cn(
-            "flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/40",
-            compacto && "justify-center p-1",
+            "group flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40",
+            compacto && "justify-center px-0",
           )}
-          aria-label="Menu do usuário"
+          aria-label={`Configurações · ${usuario.nome}`}
+          title={compacto ? usuario.nome : undefined}
         >
-          <Avatar nome={usuario.nome} />
+          {/* gira num span (não no svg) e fica girada com o menu aberto: o Radix tira o hover
+              da página enquanto o menu está aberto, e a engrenagem voltava e girava de novo */}
+          <span className="inline-flex shrink-0 transition-transform duration-500 ease-out will-change-transform group-hover:rotate-180 group-data-[state=open]:rotate-180 motion-reduce:transition-none">
+            <Settings className="size-5" />
+          </span>
           {!compacto && (
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">{usuario.nome}</span>
-              <span className="block truncate text-xs text-muted-foreground">{FUNCAO[usuario.perfil] ?? "Usuário"}</span>
+            <span className="flex min-w-0 flex-col leading-tight">
+              <span>Configurações</span>
+              <span className="truncate text-xs font-normal text-muted-foreground/80">{usuario.nome}</span>
             </span>
           )}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side={compacto ? "bottom" : "top"} align={compacto ? "end" : "start"} className="w-60">
-        <DropdownMenuLabel>
-          <span className="block font-semibold">{usuario.nome}</span>
-          <span className="block text-xs text-muted-foreground">{usuario.email ?? usuario.login}</span>
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
+      <DropdownMenuContent side={compacto ? "bottom" : "top"} align={compacto ? "end" : "start"} className="w-64">
+        {usuario.eh_dev && ambiente?.podeTrocar && (
+          <>
+            <DropdownMenuItem onSelect={() => void trocarModo(emProducao ? "dev" : "prod")}>
+              {emProducao ? <><Wrench /> Homologação/Admin</> : <><MonitorCheck /> Produção</>}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={aoSair}>
           <LogOut /> Sair
         </DropdownMenuItem>
@@ -177,7 +194,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
 
   return (
     <TooltipProvider delayDuration={200}>
-      <FaixaAmbiente />
+      <FaixaAmbiente trocavel={usuario.eh_dev} />
       <div className="flex min-h-[calc(100vh-var(--faixa,0px))] bg-background">
         {/* ---------- menu lateral (computador) ---------- */}
         <motion.aside
@@ -194,7 +211,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
           </div>
           {recolhido && <div className="mb-2 flex justify-center"><SinoAvisos lado="right" /></div>}
 
-          {usuario.eh_dev && !recolhido && (
+          {verAdmin && !recolhido && (
             <div className="mx-4 mb-4 grid grid-cols-2 bg-muted p-1 rounded-xl">
               {[
                 { rotulo: "Workspace", para: "/processos", ativo: !naAdmin },
@@ -216,7 +233,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
 
           <nav aria-label="Menu principal" className="flex flex-1 flex-col gap-0.5 px-3">
             {itens.map((i) => <ItemMenu key={i.para} item={i} recolhido={recolhido} />)}
-            {usuario.eh_dev && recolhido && (
+            {verAdmin && recolhido && (
               <ItemMenu recolhido item={naAdmin
                 ? { rotulo: "Ir para o Workspace", para: "/processos", icone: Briefcase }
                 : { rotulo: "Ir para a Administração", para: "/admin", icone: Settings2 }} />
@@ -253,7 +270,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
           <main className="flex-1 px-4 py-6 pb-24 md:px-10 md:py-10 md:pb-10">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
-                key={local.pathname}
+                key={`${local.pathname}-${ambiente?.ambiente ?? ""}`} // trocar o modo recarrega a tela
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}

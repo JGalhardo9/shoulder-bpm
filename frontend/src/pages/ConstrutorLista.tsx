@@ -1,12 +1,12 @@
 import { motion } from "motion/react";
-import { ChevronRight, CircleAlert, Plus, Workflow } from "lucide-react";
+import { ChevronRight, CircleAlert, MonitorCheck, Plus, Workflow } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, type ProcessoNoConstrutor } from "../api";
 import { Card, Input, Label, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { CampoArea } from "../construtor/CampoArea";
-import { ImportarProcesso } from "../construtor/ImportarProcesso";
+import { useAmbiente } from "@/components/FaixaAmbiente";
 import { quando } from "./formatos";
 import { CabecalhoPagina, SeloSigla, Vazio } from "./visual";
 
@@ -15,6 +15,7 @@ export default function ConstrutorLista() {
   const [novo, setNovo] = useState({ codigo: "", nome: "", area: "" });
   const [erro, setErro] = useState<string | null>(null);
   const navigate = useNavigate();
+  const producao = useAmbiente()?.ambiente === "prod";
 
   useEffect(() => {
     api.construtorProcessos().then(setProcessos).catch((e: Error) => setErro(e.message));
@@ -33,8 +34,13 @@ export default function ConstrutorLista() {
 
   return (
     <div className="flex flex-col gap-6">
-      <CabecalhoPagina titulo="Construtor de processos" acoes={<ImportarProcesso />} />
+      <CabecalhoPagina titulo="Construtor de processos" />
 
+      {producao ? (
+        <p className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+          <MonitorCheck className="size-4 shrink-0" /> Produção: processos novos e alterações chegam da homologação, com a aprovação de 2 admins.
+        </p>
+      ) : (
       <Card className="gap-4">
         <h2 className="text-base font-semibold">Novo processo</h2>
         <form className="flex flex-wrap items-end gap-3" onSubmit={criar}>
@@ -62,6 +68,7 @@ export default function ConstrutorLista() {
           </p>
         )}
       </Card>
+      )}
 
       {processos === null && !erro && (
         <div className="flex flex-col gap-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-16 rounded-xl" />)}</div>
@@ -90,15 +97,24 @@ export default function ConstrutorLista() {
                     </span>
                   </span>
                   <span className="flex flex-col text-sm">
-                    {p.versao_publicada ? <span className="font-medium tabular-nums">v{p.versao_publicada}</span> : <span className="text-muted-foreground">Não publicado</span>}
+                    {p.versao_publicada ? <span className="font-medium tabular-nums">v{p.rotulo_publicada ?? p.versao_publicada}</span> : <span className="text-muted-foreground">Não publicado</span>}
                     {p.publicado_em && <span className="text-xs text-muted-foreground">por {p.publicado_por} em {quando(p.publicado_em)}</span>}
                   </span>
-                  <span className="flex">
+                  <span className="flex flex-wrap gap-1.5">
+                    {p.aguardando_aprovacao ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-800 ring-1 ring-indigo-200">
+                        <span className="size-1.5 rounded-full bg-current opacity-70" /> Aguardando aprovação · v{p.rotulo_homologacao}
+                      </span>
+                    ) : p.rotulo_homologacao && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
+                        <span className="size-1.5 rounded-full bg-current opacity-70" /> Publicado na homologação · v{p.rotulo_homologacao}
+                      </span>
+                    )}
                     {p.tem_rascunho ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
                         <span className="size-1.5 rounded-full bg-current opacity-70" /> Alterações não publicadas
                       </span>
-                    ) : (
+                    ) : !p.rotulo_homologacao && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-emerald-200">
                         <span className="size-1.5 rounded-full bg-current opacity-70" /> Publicado
                       </span>

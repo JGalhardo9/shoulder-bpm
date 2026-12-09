@@ -7,7 +7,7 @@ Toda rota nova de administração entra neste router e herda a proteção.
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr
 
 from app.api.deps import (
@@ -19,6 +19,7 @@ from app.api.deps import (
     usuario_dev,
 )
 from app.api.processos import LojasDep, RepoDep
+from app.config import Ambiente
 from app.construtor.definicao import Processo
 from app.infra.funcoes import Funcao, FuncaoNaoEncontrada, RegraFuncaoViolada
 from app.infra.lojas import LojaNaoEncontrada, RegraLojaViolada
@@ -71,6 +72,27 @@ AREAS = [
 @router.get("/areas")
 def areas() -> list[AreaAdmin]:
     return AREAS
+
+
+# ---------- Modo produção / desenvolvimento ----------
+
+
+class ModoAmbiente(BaseModel):
+    modo: Literal["dev", "prod"]
+
+
+@router.put("/modo")
+def trocar_modo(entrada: ModoAmbiente, request: Request, settings: SettingsDep) -> ModoAmbiente:
+    """Só em desenvolvimento: mostra o sistema como em produção (sem a faixa), para todos.
+
+    É só visual; fora de `dev` a troca é recusada (o ambiente vem da configuração).
+    """
+    if settings.ambiente != Ambiente.DESENVOLVIMENTO:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "O modo só pode ser trocado no ambiente de desenvolvimento."
+        )
+    request.app.state.modo_producao = entrada.modo == "prod"
+    return entrada
 
 
 # ---------- Usuários ----------

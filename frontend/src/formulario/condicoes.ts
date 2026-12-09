@@ -59,7 +59,7 @@ export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, stri
       erros[c.id] = c.tipo === "tabela" ? "Adicione pelo menos uma linha." : "Campo obrigatório.";
       continue;
     }
-    if (c.tipo === "texto" && c.mascara && !vazio(valor) && !confere(String(valor), c.mascara)) {
+    if ((c.tipo === "texto" || c.tipo === "numero") && c.mascara && !vazio(valor) && !confere(String(valor), c.mascara)) {
       erros[c.id] = `Preencha no formato ${c.mascara}.`;
       continue;
     }

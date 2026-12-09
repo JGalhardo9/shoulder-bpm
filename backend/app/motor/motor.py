@@ -107,6 +107,7 @@ class Instancia:
     eventos: list[Evento] = field(default_factory=list)
     tarefas: list[Tarefa] = field(default_factory=list)
     execucoes: list[Execucao] = field(default_factory=list)
+    teste: bool = False  # criado na versão de homologação, para testar o processo
 
     def tarefa_aberta(self) -> Tarefa | None:
         return next((t for t in self.tarefas if t.status == "aberta"), None)

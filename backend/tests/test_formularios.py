@@ -162,3 +162,19 @@ def test_formato_do_texto() -> None:
         "cpf": "Preencha no formato 000.000.000-00."
     }
     assert validar_respostas(form, {}) == {}  # vazio e não obrigatório: tudo bem
+
+
+def test_formato_do_numero() -> None:
+    from app.formularios.esquema import Campo, Formulario, Passo, Secao, TipoCampo
+    from app.formularios.validacao import validar_respostas
+
+    cel = Campo(id="cel", tipo=TipoCampo.NUMERO, rotulo="Celular", mascara="(00)00000-0000")
+    form = Formulario(passos=[Passo(titulo="A", secoes=[Secao(campos=[cel])])])
+    assert validar_respostas(form, {"cel": "(11)98765-4321"}) == {}
+    assert validar_respostas(form, {"cel": "11987654321"}) == {
+        "cel": "Preencha no formato (00)00000-0000."
+    }
+    # sem formato, o número continua livre
+    livre = Campo(id="n", tipo=TipoCampo.NUMERO, rotulo="Qtd")
+    form2 = Formulario(passos=[Passo(titulo="A", secoes=[Secao(campos=[livre])])])
+    assert validar_respostas(form2, {"n": "12,5"}) == {}

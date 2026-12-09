@@ -61,7 +61,7 @@ export default function App() {
         <Route path="pedidos/:protocolo" element={<PedidoDetalhe />} />
         {usuario.eh_dev && (
           <>
-            <Route path="admin" element={<Navigate to="/admin/usuarios" replace />} />
+            <Route path="admin" element={<Navigate to="/admin/protocolos" replace />} />
             <Route path="admin/usuarios" element={<Usuarios eu={usuario} />} />
             <Route path="admin/acessos" element={<LogAcessos />} />
             <Route path="admin/protocolos" element={<Protocolos />} />

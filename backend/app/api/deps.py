@@ -25,6 +25,33 @@ CHAVE_SESSAO = "usuario"
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
+def ambiente_exibido(request: Request, settings: Settings) -> str:
+    """O ambiente de verdade; em desenvolvimento, "prod" se um admin ligou o modo produção.
+
+    O modo muda a faixa, o login e o Construtor (só importa), como será em produção; os dados e
+    as procedures continuam de desenvolvimento. Fora de `dev` não há troca.
+    """
+    if settings.ambiente == Ambiente.DESENVOLVIMENTO and getattr(
+        request.app.state, "modo_producao", False
+    ):
+        return Ambiente.PRODUCAO.value
+    return settings.ambiente.value
+
+
+def edicao_de_processo(request: Request, settings: SettingsDep) -> None:
+    """Em produção (de verdade ou no modo produção) os processos não são criados nem editados:
+    vêm de homologação pelo Importar e entram no ar ao publicar."""
+    if ambiente_exibido(request, settings) == Ambiente.PRODUCAO.value:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Em produção os processos não são editados aqui: crie e teste em homologação, "
+            "exporte e use “Importar processo”.",
+        )
+
+
+EdicaoLiberada = Depends(edicao_de_processo)
+
+
 class UsuarioLogado(BaseModel):
     id: int
     login: str
@@ -135,6 +162,15 @@ def usuario_dev(usuario: Annotated[UsuarioLogado, Depends(usuario_atual)]) -> Us
 
 
 UsuarioDep = Annotated[UsuarioLogado, Depends(usuario_atual)]
+
+
+def ver_homologacao(request: Request, settings: SettingsDep, usuario: UsuarioDep) -> bool:
+    """Os admins testam a versão em homologação no Workspace; no modo produção ninguém a vê
+    (a tela fica como produção: o processo continua como estava antes da alteração)."""
+    return usuario.eh_dev and ambiente_exibido(request, settings) != Ambiente.PRODUCAO.value
+
+
+VerHomologacaoDep = Annotated[bool, Depends(ver_homologacao)]
 RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
 RepoFuncoesDep = Annotated[RepositorioFuncoesMemoria, Depends(get_repositorio_funcoes)]
 LogAcessosDep = Annotated[LogAcessosMemoria, Depends(get_log_acessos)]

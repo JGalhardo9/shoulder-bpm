@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -27,6 +28,29 @@ def c(cliente: TestClient) -> Iterator[TestClient]:
     cliente.app.dependency_overrides[get_repo_processos] = lambda: procs  # type: ignore[attr-defined]
     entrar(cliente, "admin")
     yield cliente
+
+
+def tornar_admin(c: TestClient, login: str) -> None:
+    u = next(u for u in c.get("/api/admin/usuarios").json() if u["login"] == login)
+    assert c.patch(f"/api/admin/usuarios/{u['id']}", json={"perfil": "admin"}).status_code == 200
+
+
+def publicar(c: TestClient, codigo: str, quem: str = "admin") -> Any:
+    """Caminho inteiro até produção: homologação, 1 pedido de teste, pedir (quem) e aprovar
+    (2º admin). Devolve o rascunho depois de publicado, ou a resposta que falhou."""
+    r = c.post(f"{URL}/{codigo}/homologacao")
+    if r.status_code != 200:
+        return r
+    procs = c.app.dependency_overrides[get_repo_processos]()  # type: ignore[attr-defined]
+    h = procs.homologacao(codigo)
+    procs.nova_instancia(h, quem, {}, datetime.now())  # o pedido de teste da regra
+    assert c.post(f"{URL}/{codigo}/producao").status_code == 200
+    segundo = "carla.souza" if quem != "carla.souza" else "bruno.costa"
+    tornar_admin(c, segundo)
+    entrar(c, segundo)
+    assert c.post(f"{URL}/{codigo}/producao/aprovar").status_code == 200
+    entrar(c, quem)
+    return c.get(f"{URL}/{codigo}/rascunho")
 
 
 def _catalogo() -> dict[str, ProcedureInfo]:
@@ -96,7 +120,7 @@ def test_criar_editar_e_publicar(c: TestClient) -> None:
     assert r.status_code == 201
     assert any("nenhum campo" in m for m in _mensagens(r.json()))
     assert c.post(URL, json={"codigo": "RH.01", "nome": "Outro", "area": "RH"}).status_code == 409
-    assert c.post(f"{URL}/RH.01/publicar").status_code == 422  # ainda com problemas
+    assert c.post(f"{URL}/RH.01/homologacao").status_code == 422  # ainda com problemas
 
     p = r.json()["processo"]
     p["formulario"]["passos"][0]["secoes"][0]["campos"] = [
@@ -105,7 +129,7 @@ def test_criar_editar_e_publicar(c: TestClient) -> None:
     r = c.put(f"{URL}/RH.01/rascunho", json=p)
     assert r.status_code == 200 and r.json()["problemas"] == []
 
-    r = c.post(f"{URL}/RH.01/publicar")
+    r = publicar(c, "RH.01")
     assert r.status_code == 200 and r.json()["versao_publicada"] == 1
     entrar(c, "ana.ribeiro")
     assert "RH.01" in [x["codigo"] for x in c.get("/api/processos").json()]
@@ -129,7 +153,7 @@ def test_republicar_nao_afeta_pedido_aberto(c: TestClient) -> None:
     p["etapas"] = [e for e in p["etapas"] if e["id"] != "aprovacao_gerencia"]
     p["transicoes"] = [["inicio", "alterar_vendedora"], ["alterar_vendedora", "fim"]]
     assert c.put(f"{URL}/CML.01/rascunho", json=p).json()["problemas"] == []
-    assert c.post(f"{URL}/CML.01/publicar").json()["versao_publicada"] == 2
+    assert publicar(c, "CML.01").json()["versao_publicada"] == 2
 
     # pedido antigo continua esperando a gerência e termina na versão 1
     entrar(c, "bruno.costa")
@@ -190,7 +214,7 @@ def test_responsavel_gerente_da_loja(c: TestClient) -> None:
     }
     r = c.put(f"{URL}/CML.01/rascunho", json=p)
     assert r.json()["problemas"] == []
-    c.post(f"{URL}/CML.01/publicar")
+    publicar(c, "CML.01")
 
     entrar(c, "bruno.costa")
     protocolo = enviar(c, "CML.01", CML01_LOJA)
@@ -216,7 +240,7 @@ def test_versoes_antigas_e_restaurar(c: TestClient) -> None:
     p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
     p["nome"] = "Troca de vendedora"
     c.put(f"{URL}/CML.01/rascunho", json=p)
-    c.post(f"{URL}/CML.01/publicar")
+    publicar(c, "CML.01")
 
     versoes = c.get(f"{URL}/CML.01/versoes").json()
     assert [(v["versao"], v["atual"]) for v in versoes] == [(2, True), (1, False)]
@@ -274,7 +298,7 @@ def test_responsavel_por_funcao(c: TestClient) -> None:
     # a função RH (Carla) passa a aprovar
     aprov["responsavel"] = {"descricao": "RH", "tipo": "funcao", "funcao": "rh"}
     assert c.put(f"{URL}/CML.01/rascunho", json=p).json()["problemas"] == []
-    c.post(f"{URL}/CML.01/publicar")
+    publicar(c, "CML.01")
     entrar(c, "ana.ribeiro")
     enviar(c, "CML.01", CML01_LOJA)
     entrar(c, "carla.souza")
@@ -365,7 +389,7 @@ def test_apagar_versao(c: TestClient) -> None:
     assert c.delete(f"{URL}/CML.01/versoes/1").status_code == 409
     p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
     c.put(f"{URL}/CML.01/rascunho", json=p)
-    assert c.post(f"{URL}/CML.01/publicar").json()["versao_publicada"] == 2
+    assert publicar(c, "CML.01").json()["versao_publicada"] == 2
 
     # versão com pedido: não apaga
     entrar(c, "ana.ribeiro")
@@ -377,12 +401,13 @@ def test_apagar_versao(c: TestClient) -> None:
 
     # versão 3 sem pedidos: apaga e a 2 volta ao ar
     c.put(f"{URL}/CML.01/rascunho", json=p)
-    assert c.post(f"{URL}/CML.01/publicar").json()["versao_publicada"] == 3
+    assert publicar(c, "CML.01").json()["versao_publicada"] == 3
     assert c.delete(f"{URL}/CML.01/versoes/3").status_code == 204
     versoes = c.get(f"{URL}/CML.01/versoes").json()
     assert [v["versao"] for v in versoes] == [2, 1]
     assert versoes[0]["atual"]
-    assert c.get(f"{URL}/CML.01/rascunho").json()["processo"]["versao"] == 3
+    # o 3 não volta: os pedidos de teste da homologação citam a versão 3
+    assert c.get(f"{URL}/CML.01/rascunho").json()["processo"]["versao"] == 4
 
 
 def test_verificacao_do_campo_da_loja_da_funcao() -> None:
@@ -392,3 +417,92 @@ def test_verificacao_do_campo_da_loja_da_funcao() -> None:
     aprovacao.responsavel.campo_loja = "sumiu"
     msgs = [x.mensagem for x in verificar(p, _catalogo())]
     assert any("loja do campo “sumiu”" in m for m in msgs)
+
+
+def test_numero_da_versao_sobe_0_1_sem_mudar_o_fluxo(c: TestClient) -> None:
+    entrar(c, "admin")
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    # só muda a descrição: 1 → 1.1
+    p["descricao"] = "Nova descrição"
+    r = c.put(f"{URL}/CML.01/rascunho", json=p).json()
+    assert (r["rotulo_publicada"], r["rotulo_rascunho"]) == ("1", "1.1")
+    assert publicar(c, "CML.01").json()["rotulo_publicada"] == "1.1"
+
+    # mexer só na posição de uma etapa no desenho também não muda o fluxo: 1.2
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    p["etapas"][1]["posicao"] = {"x": 999, "y": 10}
+    assert c.put(f"{URL}/CML.01/rascunho", json=p).json()["rotulo_rascunho"] == "1.2"
+    publicar(c, "CML.01")
+
+    # muda o fluxo (tira a aprovação): 2
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    p["etapas"] = [e for e in p["etapas"] if e["id"] != "aprovacao_gerencia"]
+    p["transicoes"] = [["inicio", "alterar_vendedora"], ["alterar_vendedora", "fim"]]
+    assert c.put(f"{URL}/CML.01/rascunho", json=p).json()["rotulo_rascunho"] == "2"
+    publicar(c, "CML.01")
+
+    versoes = c.get(f"{URL}/CML.01/versoes").json()
+    rotulos = [(v["versao"], v["rotulo"]) for v in versoes]
+    assert rotulos == [(4, "2"), (3, "1.2"), (2, "1.1"), (1, "1")]
+
+
+def test_homologacao_e_producao_com_2_admins(c: TestClient) -> None:
+    p = c.get(f"{URL}/CML.01/rascunho").json()["processo"]
+    p["nome"] = "Alteração de vendedoras"
+    c.put(f"{URL}/CML.01/rascunho", json=p)
+    assert c.post(f"{URL}/CML.01/homologacao").status_code == 200
+    pub = c.get(f"{URL}/CML.01/publicacao").json()
+    assert pub["rotulo_homologacao"] == "1.1" and pub["testes"] == 0
+    assert any("Alteração de vendedoras" in m for m in pub["mudancas"])
+
+    # só os admins veem a versão de homologação no Workspace
+    cml = next(x for x in c.get("/api/processos").json() if x["codigo"] == "CML.01")
+    assert cml["homologacao"] == "1.1" and cml["nome"] == "Alteração de vendedoras"
+    entrar(c, "ana.ribeiro")
+    cml = next(x for x in c.get("/api/processos").json() if x["codigo"] == "CML.01")
+    assert cml["homologacao"] is None and cml["nome"] != "Alteração de vendedoras"
+
+    # no modo produção nem o admin vê: o processo continua como antes da alteração
+    entrar(c, "admin")
+    c.put("/api/admin/modo", json={"modo": "prod"})
+    cml = next(x for x in c.get("/api/processos").json() if x["codigo"] == "CML.01")
+    assert cml["homologacao"] is None and cml["nome"] != "Alteração de vendedoras"
+    assert c.get("/api/processos/CML.01").json()["homologacao"] is None
+    c.put("/api/admin/modo", json={"modo": "dev"})
+
+    # regra: pelo menos 1 protocolo testado antes de pedir produção
+    entrar(c, "admin")
+    r = c.post(f"{URL}/CML.01/producao")
+    assert r.status_code == 409 and "Regra" in r.json()["detail"]
+    enviar(c, "CML.01", CML01_LOJA)
+    assert c.get(f"{URL}/CML.01/publicacao").json()["testes"] == 1
+    pub = c.post(f"{URL}/CML.01/producao").json()
+    assert pub["envio"]["status"] == "aguardando" and pub["envio"]["pedido_por"] == "admin"
+    assert c.post(f"{URL}/CML.01/producao").status_code == 409  # já aguardando
+    # quem pediu é a 1ª verificação: não aprova sozinho
+    assert c.post(f"{URL}/CML.01/producao/aprovar").status_code == 409
+
+    # o 2º admin recusa: fica na homologação, quem pediu é avisado e o e-mail vai
+    tornar_admin(c, "carla.souza")
+    entrar(c, "carla.souza")
+    assert c.post(f"{URL}/CML.01/producao/recusar", json={"motivo": ""}).status_code == 422
+    pub = c.post(f"{URL}/CML.01/producao/recusar", json={"motivo": "Falta o anexo"}).json()
+    assert pub["envio"] is None and pub["homologacao"] is not None
+    recusa = pub["envios"][0]
+    assert recusa["status"] == "recusado" and "recusado" in recusa["emails"][-1]["assunto"]
+    entrar(c, "admin")
+    assert any(a["tipo"] == "publicacao" for a in c.get("/api/avisos").json()["avisos"])
+    assert c.get(f"{URL}/CML.01/versoes").json()[0]["versao"] == 1  # produção não mudou
+
+    # pede de novo e o 2º admin aprova: vai para produção
+    c.post(f"{URL}/CML.01/producao")
+    entrar(c, "carla.souza")
+    pub = c.post(f"{URL}/CML.01/producao/aprovar").json()
+    assert pub["homologacao"] is None and pub["envios"][0]["status"] == "aprovado"
+    assert "publicado em produção" in pub["envios"][0]["emails"][-1]["assunto"]
+    versoes = c.get(f"{URL}/CML.01/versoes").json()
+    assert versoes[0]["rotulo"] == "1.1" and versoes[0]["atual"]
+    assert versoes[0]["pedidos"] == 0  # o pedido de teste não conta
+    entrar(c, "ana.ribeiro")
+    cml = next(x for x in c.get("/api/processos").json() if x["codigo"] == "CML.01")
+    assert cml["nome"] == "Alteração de vendedoras"

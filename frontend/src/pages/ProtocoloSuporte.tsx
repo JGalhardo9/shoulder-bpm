@@ -35,7 +35,7 @@ const ALERTA: Record<AlertaSuporte["nivel"], { icone: LucideIcon; cor: string }>
 function resumoEmTexto(s: Suporte) {
   const p = s.pedido;
   const linhas = [
-    `Protocolo #${p.protocolo} · ${p.processo} ${p.nome_processo} (versão ${s.versao})`,
+    `Protocolo #${p.protocolo} · ${p.processo} ${p.nome_processo} (versão ${s.rotulo_versao || s.versao})`,
     `Aberto por ${p.solicitante} (${s.solicitante_login}) em ${quando(p.criada_em)}`,
     `Situação: ${p.situacao}`,
   ];
@@ -136,7 +136,7 @@ export default function ProtocoloSuporte() {
         <div className="flex min-w-0 flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <SeloSigla>{p.processo}</SeloSigla>
-              versão {s.versao}
+              versão {s.rotulo_versao || s.versao}
               {s.versao_atual !== null && s.versao_atual !== s.versao && <span>(a publicada hoje é a {s.versao_atual})</span>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -230,7 +230,7 @@ export default function ProtocoloSuporte() {
 
       {aba === "fluxo" && (
         <Card className="gap-4">
-          <h2 className="text-lg font-semibold">Fluxo do processo <span className="text-sm font-normal text-muted-foreground">· versão {s.versao}</span></h2>
+          <h2 className="text-lg font-semibold">Fluxo do processo <span className="text-sm font-normal text-muted-foreground">· versão {s.rotulo_versao || s.versao}</span></h2>
           <FluxoPedido xml={s.bpmn} estados={s.estados} />
         </Card>
       )}

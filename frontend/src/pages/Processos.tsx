@@ -6,7 +6,7 @@ import { api, type ProcessoResumo, type Usuario } from "../api";
 import { Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SeloSigla, Vazio } from "./visual";
+import { SeloHomologacao, SeloSigla, Vazio } from "./visual";
 
 function primeiroNome(nome: string) {
   return nome.split(" ")[0];
@@ -118,6 +118,7 @@ export default function Processos({ usuario }: { usuario: Usuario }) {
                         onMouseEnter={() => setDestaque(i)}
                         onMouseDown={(e) => { e.preventDefault(); abrir(p); }}>
                         <SeloSigla>{p.codigo}</SeloSigla>
+                        {p.homologacao && <SeloHomologacao rotulo={p.homologacao} />}
                         <span className="min-w-0 flex-1">
                           <strong className="block truncate text-sm font-medium">{p.nome}</strong>
                           <span className="block truncate text-xs text-muted-foreground">{p.area}{p.descricao ? ` · ${p.descricao}` : ""}</span>
@@ -157,7 +158,10 @@ export default function Processos({ usuario }: { usuario: Usuario }) {
                   <Link to={`/processos/${encodeURIComponent(p.codigo)}`}
                     className="group flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-[0_12px_28px_-16px_rgba(79,70,229,0.45)]">
                     <div className="flex items-center justify-between gap-2">
-                      <SeloSigla>{p.codigo}</SeloSigla>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <SeloSigla>{p.codigo}</SeloSigla>
+                        {p.homologacao && <SeloHomologacao rotulo={p.homologacao} />}
+                      </span>
                       <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-primary group-hover:text-white">
                         <ArrowUpRight className="size-4" />
                       </span>

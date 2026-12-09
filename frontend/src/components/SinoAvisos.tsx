@@ -1,5 +1,6 @@
-/* Sino de avisos: mostra as tarefas novas e os pedidos cancelados, e avisa na hora quando chega algo. */
-import { Bell, ClipboardCheck, XCircle } from "lucide-react";
+/* Sino de avisos: tarefas novas, pedidos cancelados e o que acontece no histórico dos pedidos
+   da pessoa; avisa na hora quando chega algo. */
+import { Bell, ClipboardCheck, History, Rocket, Trash2, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Aviso } from "@/api";
@@ -8,6 +9,18 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/sobrepo
 import { cn } from "@/lib/utils";
 
 const INTERVALO_MS = 15_000;
+/** Ícone e cores de cada tipo de aviso. */
+function Icone({ tipo, className }: { tipo: string; className?: string }) {
+  if (tipo === "tarefa") return <ClipboardCheck className={className} />;
+  if (tipo === "historico") return <History className={className} />;
+  if (tipo === "publicacao") return <Rocket className={className} />;
+  return <XCircle className={className} />;
+}
+const COR: Record<string, string> = {
+  tarefa: "bg-primary/10 text-primary", historico: "bg-zinc-100 text-zinc-600", publicacao: "bg-amber-50 text-amber-700",
+};
+const COR_TOAST: Record<string, string> = { tarefa: "text-primary", historico: "text-zinc-600", publicacao: "text-amber-700" };
+
 const hora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
@@ -17,10 +30,13 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
   const ultimoVisto = useRef<number | null>(null); // maior id já conhecido (null = ainda não carregou)
   const navegar = useNavigate();
 
-  // tarefa nova abre em Pendências (onde se decide); o resto, só para acompanhar
+  // tarefa nova abre em Pendências (onde se decide); publicação, na aba Publicar do processo
+  // (o aviso guarda o código do processo no lugar do protocolo); o resto, só para acompanhar
   const abrirPedido = useCallback((protocolo: string, tipo?: string) => {
     setAberto(false);
-    navegar(tipo === "tarefa" ? `/tarefas/${protocolo}` : `/pedidos/${protocolo}`);
+    navegar(tipo === "tarefa" ? `/tarefas/${protocolo}`
+      : tipo === "publicacao" ? `/admin/construtor/${encodeURIComponent(protocolo)}?aba=publicar`
+        : `/pedidos/${protocolo}`);
   }, [navegar]);
 
   const atualizar = useCallback(async () => {
@@ -32,7 +48,7 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
         for (const a of novos.reverse()) {
           toast(a.titulo, {
             description: a.texto,
-            icon: a.tipo === "tarefa" ? <ClipboardCheck className="size-4 text-primary" /> : <XCircle className="size-4 text-destructive" />,
+            icon: <Icone tipo={a.tipo} className={cn("size-4", COR_TOAST[a.tipo] ?? "text-destructive")} />,
             action: { label: "Abrir", onClick: () => abrirPedido(a.protocolo, a.tipo) },
             duration: 8000,
           });
@@ -67,6 +83,16 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
     }
   };
 
+  const limpar = async () => {
+    try {
+      await api.limparAvisos();
+      setAvisos([]);
+      setNaoLidos(0);
+    } catch {
+      toast.error("Não deu para limpar os avisos.");
+    }
+  };
+
   return (
     <Popover open={aberto} onOpenChange={mudarAberto}>
       <PopoverTrigger asChild>
@@ -86,7 +112,12 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
       <PopoverContent side={lado} align={lado === "right" ? "start" : "end"} className="w-80">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <span className="text-sm font-semibold">Avisos</span>
-          {avisos.length > 0 && <span className="text-xs text-muted-foreground">{avisos.length} recente{avisos.length === 1 ? "" : "s"}</span>}
+          {avisos.length > 0 && (
+            <button type="button" onClick={() => void limpar()}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <Trash2 className="size-3.5" /> Limpar
+            </button>
+          )}
         </div>
         {avisos.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
@@ -103,8 +134,8 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
                   className={cn("flex w-full gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted", !a.lido && "bg-primary/[0.04]")}
                 >
                   <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
-                    a.tipo === "tarefa" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive")}>
-                    {a.tipo === "tarefa" ? <ClipboardCheck className="size-3.5" /> : <XCircle className="size-3.5" />}
+                    COR[a.tipo] ?? "bg-destructive/10 text-destructive")}>
+                    <Icone tipo={a.tipo} className="size-3.5" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2">

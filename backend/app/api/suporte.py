@@ -112,6 +112,7 @@ class ExecucaoSuporte(BaseModel):
 class Suporte(BaseModel):
     pedido: Pedido
     versao: int
+    rotulo_versao: str = ""  # número que a pessoa vê (5, 5.1…)
     versao_atual: int | None
     solicitante_login: str
     atualizado_em: datetime
@@ -345,6 +346,7 @@ def detalhar(
         bpmn=p.bpmn or gerar_bpmn(p)[0],
         estados=_estados(p, pedido, inst),
         versao=inst.versao_processo,
+        rotulo_versao=repo.rotulo(inst.processo, inst.versao_processo),
         versao_atual=atual.versao if atual else None,
         solicitante_login=inst.solicitante,
         atualizado_em=_atualizado(inst),

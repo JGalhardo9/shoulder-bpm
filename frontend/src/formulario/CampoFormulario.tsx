@@ -316,22 +316,23 @@ export default function CampoFormulario(props: Props) {
       <Anexos id={idInput} valor={valor} descricao={descricao} aoMudar={(v) => aoMudar(campo.id, v)} />
     );
   } else {
+    const comFormato = (campo.tipo === "texto" || campo.tipo === "numero") && campo.mascara ? campo.mascara : null;
     controle = (
       <input
         id={idInput}
-        type={campo.tipo === "numero" ? "number" : campo.tipo === "data" ? "date" : "text"}
+        type={campo.tipo === "numero" && !comFormato ? "number" : campo.tipo === "data" ? "date" : "text"}
         value={String(valor ?? "")}
         aria-describedby={descricao}
         aria-invalid={Boolean(erro)}
-        onChange={(e) => aoMudar(campo.id, campo.tipo === "texto" && campo.mascara
-          ? aplicarMascara(e.target.value, campo.mascara) : e.target.value)}
-        {...(campo.tipo === "texto" && campo.mascara && {
-          placeholder: campo.mascara.replace(/[0A*]/g, "_"),
-          maxLength: campo.mascara.length,
-          inputMode: soNumeros(campo.mascara) ? ("numeric" as const) : undefined,
+        onChange={(e) => aoMudar(campo.id, comFormato
+          ? aplicarMascara(e.target.value, comFormato) : e.target.value)}
+        {...(comFormato && {
+          placeholder: comFormato.replace(/[0A*]/g, "_"),
+          maxLength: comFormato.length,
+          inputMode: soNumeros(comFormato) ? ("numeric" as const) : undefined,
           className: "font-mono tracking-wide",
         })}
-        {...(campo.tipo === "numero" && {
+        {...(campo.tipo === "numero" && !comFormato && {
           inputMode: "decimal" as const,
           // número só se digita: a rodinha do mouse e as setas do teclado não mudam o valor
           onWheel: (e: React.WheelEvent<HTMLInputElement>) => e.currentTarget.blur(),

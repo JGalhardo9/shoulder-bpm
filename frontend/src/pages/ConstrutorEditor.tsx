@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, CloudUpload, Download, ListChecks, LoaderCircle, Rocket, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ErroComLocal, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type UsuarioAdmin } from "../api";
+import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, Eye, ListChecks, LoaderCircle, Trash2, TriangleAlert } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { api, ErroComLocal, type ProblemaVerificacao, type ProcedureCatalogo, type Funcao, type Processo, type PublicacaoProcesso, type UsuarioAdmin } from "../api";
 import EditorFormulario from "../construtor/EditorFormulario";
 import ExportarDados from "../construtor/ExportarDados";
-import { BotaoExportar } from "../construtor/BotaoExportar";
+import { PublicarAmbientes } from "../construtor/PublicarAmbientes";
 import ModeladorBpmn from "../construtor/ModeladorBpmn";
 import Versoes from "../construtor/Versoes";
 import { Confirmacao } from "@/components/Confirmacao";
@@ -14,6 +14,7 @@ import { Card, Input, Label } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { SeloSigla } from "./visual";
+import { useAmbiente } from "@/components/FaixaAmbiente";
 import { CampoArea } from "../construtor/CampoArea";
 
 type Aba = "comecar" | "etapas" | "formulario" | "exportar" | "publicar" | "versoes";
@@ -36,7 +37,14 @@ export default function ConstrutorEditor() {
   const [processo, setProcesso] = useState<Processo | null>(null);
   const [problemas, setProblemas] = useState<ProblemaVerificacao[]>([]);
   const [versaoPublicada, setVersaoPublicada] = useState<number | null>(null);
-  const [confirmarPublicar, setConfirmarPublicar] = useState(false);
+  // números que a pessoa vê (5, 5.1…): o rascunho sobe 1 se o fluxo mudou, 0.1 se não
+  const [rotulos, setRotulos] = useState<{ publicada: string | null; rascunho: string }>({ publicada: null, rascunho: "1" });
+  const lerRotulos = (x: { rotulo_publicada: string | null; rotulo_rascunho: string }) =>
+    setRotulos({ publicada: x.rotulo_publicada, rascunho: x.rotulo_rascunho });
+  const [temRascunho, setTemRascunho] = useState(false);
+  // homologação e envio para produção (aba Publicar e selos do topo)
+  const [pub, setPub] = useState<PublicacaoProcesso | null>(null);
+  const lerPublicacao = () => api.publicacao(codigo).then(setPub).catch(() => undefined);
   const [catalogo, setCatalogo] = useState<ProcedureCatalogo[]>([]);
   const [usuarios, setUsuarios] = useState<UsuarioAdmin[]>([]);
   const [funcoes, setFuncoes] = useState<Funcao[]>([]);
@@ -44,7 +52,10 @@ export default function ConstrutorEditor() {
   const [recarga, setRecarga] = useState(0); // muda quando o rascunho é trocado por inteiro
   const [apagando, setApagando] = useState(false);
   const navegar = useNavigate();
-  const [aba, setAba] = useState<Aba>("etapas");
+  // produção: nada se edita aqui (vem da homologação, com a aprovação de 2 admins)
+  const producao = useAmbiente()?.ambiente === "prod";
+  const [busca] = useSearchParams();
+  const [aba, setAba] = useState<Aba>(() => (ABAS.some((a) => a.id === busca.get("aba")) ? busca.get("aba") as Aba : "comecar"));
   const [salvo, setSalvo] = useState<"salvo" | "salvando" | "erro">("salvo");
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string; onde?: string | null; item?: string | null } | null>(null);
   const [foco, setFoco] = useState<Foco>({ item: null, n: 0 });
@@ -65,9 +76,13 @@ export default function ConstrutorEditor() {
         setProcesso(r.processo);
         setProblemas(r.problemas);
         setVersaoPublicada(r.versao_publicada);
+        setTemRascunho(Boolean(r.tem_rascunho));
+        lerRotulos(r);
         setCatalogo(cat);
       })
       .catch((e: Error) => setAviso({ tipo: "erro", texto: e.message }));
+    void lerPublicacao();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [codigo]);
   useEffect(() => {
     api.usuarios().then(setUsuarios).catch(() => undefined);
@@ -88,6 +103,8 @@ export default function ConstrutorEditor() {
       try {
         const r = await api.salvarRascunho(p);
         setProblemas(r.problemas);
+        setTemRascunho(Boolean(r.tem_rascunho));
+        lerRotulos(r);
         setSalvo("salvo");
         setAviso((a) => (a?.tipo === "erro" ? null : a)); // salvou: o erro anterior foi corrigido
       } catch (e) {
@@ -109,21 +126,19 @@ export default function ConstrutorEditor() {
       </p>
     ) : null;
 
-  const publicar = async () => {
-    setConfirmarPublicar(false);
+  /** Rascunho → homologação; depois relê tudo (o rascunho passa a partir da versão em teste). */
+  const publicarEmHomologacao = async () => {
     setAviso(null);
-    try {
-      window.clearTimeout(timer.current);
-      await api.salvarRascunho(processo);
-      const r = await api.publicar(processo.codigo);
-      setVersaoPublicada(r.versao_publicada);
-      const novo = await api.rascunho(processo.codigo);
-      setProcesso(novo.processo);
-      setProblemas(novo.problemas);
-      setAviso({ tipo: "ok", texto: `Versão ${r.versao_publicada} publicada. Pedidos novos já usam esta versão; os abertos terminam na anterior.` });
-    } catch (e) {
-      setAviso({ tipo: "erro", texto: (e as Error).message });
-    }
+    window.clearTimeout(timer.current);
+    await api.salvarRascunho(processo);
+    await api.publicarEmHomologacao(processo.codigo);
+    const novo = await api.rascunho(processo.codigo);
+    setProcesso(novo.processo);
+    setProblemas(novo.problemas);
+    setTemRascunho(Boolean(novo.tem_rascunho));
+    lerRotulos(novo);
+    setSalvo("salvo");
+    await lerPublicacao();
   };
 
   /** Salva na hora e confere só o desenho: funções, setas, decisões e procedures das automações. */
@@ -133,6 +148,7 @@ export default function ConstrutorEditor() {
     try {
       const r = await api.salvarRascunho(processo);
       setProblemas(r.problemas);
+      lerRotulos(r);
       setSalvo("salvo");
       setConferencia(r.problemas.filter((p) => p.onde === "etapas"));
     } catch (e) {
@@ -151,7 +167,10 @@ export default function ConstrutorEditor() {
       const r = await api.rascunho(processo.codigo);
       setProcesso(r.processo);
       setProblemas(r.problemas);
-      setAviso({ tipo: "ok", texto: "Alterações descartadas. O rascunho voltou a ser igual à versão no ar." });
+      setTemRascunho(Boolean(r.tem_rascunho));
+      lerRotulos(r);
+      setRecarga((n) => n + 1);
+      setAviso({ tipo: "ok", texto: `Alterações descartadas. O rascunho voltou a ser igual à versão ${pub?.homologacao ? "em homologação" : "no ar"}.` });
     } catch (e) {
       setAviso({ tipo: "erro", texto: (e as Error).message });
     }
@@ -161,6 +180,8 @@ export default function ConstrutorEditor() {
     const r = await api.rascunho(processo.codigo);
     setProcesso(r.processo);
     setProblemas(r.problemas);
+    setTemRascunho(Boolean(r.tem_rascunho));
+    lerRotulos(r);
     setRecarga((n) => n + 1);
     setAba("etapas");
   };
@@ -187,20 +208,13 @@ export default function ConstrutorEditor() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link to="/admin/construtor" className="voltar"><ArrowLeft aria-hidden="true" /> Construtor</Link>
           <div className="flex flex-wrap items-center gap-3">
-            <span role="status"
+            {!producao && <span role="status"
               className={cn("inline-flex items-center gap-1.5 text-xs font-medium transition-colors",
                 salvo === "erro" ? "text-destructive" : salvo === "salvando" ? "text-muted-foreground" : "text-emerald-700")}>
               {salvo === "salvando" ? <LoaderCircle className="size-3.5 animate-spin" />
                 : salvo === "erro" ? <CircleAlert className="size-3.5" /> : <Check className="size-3.5" />}
               {salvo === "salvando" ? "Salvando…" : salvo === "erro" ? "Erro ao salvar" : "Rascunho salvo"}
-            </span>
-            {versaoPublicada ? (
-              <BotaoExportar codigo={processo.codigo} versao={versaoPublicada} rotulo={`Exportar v${versaoPublicada}`} size="sm" />
-            ) : (
-              <Button type="button" variant="outline" size="sm" disabled title="Publique antes: só versões publicadas vão para outro ambiente">
-                <Download /> Exportar
-              </Button>
-            )}
+            </span>}
             <Button type="button" variant="outline" size="sm" onClick={() => setApagando(true)}
               className="border-destructive/30 text-destructive hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive">
               <Trash2 /> Apagar processo
@@ -215,10 +229,15 @@ export default function ConstrutorEditor() {
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
             <h1 className="text-3xl font-semibold tracking-tight">{processo.nome}</h1>
             <span className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full bg-muted px-2.5 py-1 font-medium text-muted-foreground">Rascunho da v{processo.versao}</span>
+              {temRascunho && <span className="rounded-full bg-muted px-2.5 py-1 font-medium text-muted-foreground">Rascunho da v{rotulos.rascunho}</span>}
+              {pub?.rotulo_homologacao && (
+                <span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-800 ring-1 ring-amber-200">
+                  {pub.envio ? `Aguardando aprovação: v${pub.rotulo_homologacao}` : `Publicado na homologação: v${pub.rotulo_homologacao}`}
+                </span>
+              )}
               {versaoPublicada
-                ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 ring-1 ring-emerald-200">No ar: v{versaoPublicada}</span>
-                : <span className="rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-800 ring-1 ring-amber-200">Ainda não publicado</span>}
+                ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 ring-1 ring-emerald-200">No ar: v{rotulos.publicada ?? versaoPublicada}</span>
+                : !pub?.rotulo_homologacao && <span className="rounded-full bg-zinc-100 px-2.5 py-1 font-medium text-zinc-600 ring-1 ring-zinc-200">Ainda não publicado</span>}
             </span>
           </div>
         </div>
@@ -246,6 +265,12 @@ export default function ConstrutorEditor() {
         </div>
       </Card>
 
+      {producao && (
+        <p className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+          <Eye className="size-4 shrink-0" /> Produção: só leitura. As alterações chegam da homologação, com a aprovação de 2 admins (aba Publicar).
+        </p>
+      )}
+
       {aviso && (aviso.tipo === "erro" ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           <TriangleAlert className="size-5 shrink-0" />
@@ -270,6 +295,7 @@ export default function ConstrutorEditor() {
         </motion.p>
       ))}
 
+      <div inert={producao} className="contents">
       {aba === "comecar" && (
         <Card className="gap-5">
           <h2 className="text-base font-semibold">Começar</h2>
@@ -294,7 +320,7 @@ export default function ConstrutorEditor() {
         </Card>
       )}
 
-      {aba === "etapas" && (
+      {aba === "etapas" && !producao && (
         <Card className="gap-3 p-4" aria-label="Conferir o fluxo">
           <div className="flex flex-wrap items-center justify-end gap-3">
             <Button type="button" onClick={() => void conferirFluxo()} disabled={conferencia === "conferindo"}>
@@ -331,13 +357,16 @@ export default function ConstrutorEditor() {
       {aba === "etapas" && (
         <ModeladorBpmn key={recarga} processo={processo} catalogo={catalogo} usuarios={usuarios} funcoes={funcoes} aoMudarFuncoes={recarregarFuncoes} idsComProblema={idsComProblema} foco={foco} aoMudar={mudar} />
       )}
+      </div>
 
       {aba === "versoes" && (
-        <Versoes codigo={processo.codigo} temAlteracoes aoRestaurar={() => void recarregarRascunho()}
+        <Versoes codigo={processo.codigo} temAlteracoes podeRestaurar={!producao} aoRestaurar={() => void recarregarRascunho()}
           aoApagar={() => void api.rascunho(processo.codigo).then((r) => {
             setProcesso(r.processo);
             setProblemas(r.problemas);
             setVersaoPublicada(r.versao_publicada);
+            lerRotulos(r);
+            void lerPublicacao();
           })} />
       )}
 
@@ -350,19 +379,7 @@ export default function ConstrutorEditor() {
         aoFechar={() => setApagando(false)}
       />
 
-      <Confirmacao
-        aberto={confirmarPublicar}
-        titulo={`Publicar a versão ${processo.versao}?`}
-        texto={versaoPublicada
-          ? `Vai ser criada a versão ${processo.versao}, e os pedidos novos passam a usá-la. Os pedidos em andamento terminam na versão ${versaoPublicada}.`
-          : `Vai ser criada a versão ${processo.versao}, e o processo entra no ar: as pessoas já poderão abrir pedidos.`}
-        botao={`Publicar versão ${processo.versao}`}
-        perigo={false}
-        icone={<Rocket />}
-        aoConfirmar={() => void publicar()}
-        aoFechar={() => setConfirmarPublicar(false)}
-      />
-
+      <div inert={producao} className="contents">
       {aba === "formulario" && (
         <EditorFormulario processo={processo} catalogo={catalogo} idsComProblema={idsComProblema} foco={foco} aoMudar={mudar} />
       )}
@@ -370,6 +387,7 @@ export default function ConstrutorEditor() {
       {aba === "exportar" && (
         <ExportarDados processo={processo} problemas={problemas} foco={foco} aoMudar={mudar} />
       )}
+      </div>
 
       {aba === "publicar" && (
         <Card className="gap-5">
@@ -404,15 +422,22 @@ export default function ConstrutorEditor() {
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap gap-2 border-t border-border/70 pt-4">
-            <Button type="button" size="lg" disabled={problemas.length > 0 || salvo === "salvando"} onClick={() => setConfirmarPublicar(true)}>
-              {problemas.length === 0 ? <Rocket /> : <CloudUpload />} Publicar versão {processo.versao}
-            </Button>
-            {versaoPublicada && (
-              <Button type="button" variant="outline" size="lg" onClick={descartar}><RotateCcw /> Descartar alterações</Button>
-            )}
-          </div>
         </Card>
+      )}
+      {aba === "publicar" && (
+        <PublicarAmbientes codigo={processo.codigo} pub={pub} aoMudar={setPub}
+          temRascunho={temRascunho || (!pub?.homologacao && !versaoPublicada)}
+          rotuloRascunho={rotulos.rascunho} rotuloNoAr={rotulos.publicada}
+          bloqueado={problemas.length > 0 || salvo === "salvando"} producao={producao}
+          aoPublicarHomologacao={async () => {
+            try {
+              await publicarEmHomologacao();
+            } catch (e) {
+              await lerPublicacao();
+              throw e;
+            }
+          }}
+          aoDescartar={versaoPublicada || pub?.homologacao ? () => void descartar() : undefined} />
       )}
     </div>
   );

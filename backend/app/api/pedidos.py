@@ -15,7 +15,14 @@ from app.api.deps import (
     UsuarioDep,
     UsuarioLogado,
 )
-from app.api.processos import CatalogoDep, RepoDep, agora_local, criar_motor, opcoes
+from app.api.processos import (
+    CatalogoDep,
+    RepoDep,
+    agora_local,
+    avisar_historico,
+    criar_motor,
+    opcoes,
+)
 from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.definicao import Processo, TipoEtapa
 from app.formularios.esquema import Campo, Exibicao, TipoCampo
@@ -469,6 +476,7 @@ def decidir(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tarefa não encontrada")
     _t, inst = achado
     p = _versao_do_pedido(repo, inst)
+    antes = len(inst.eventos)
     try:
         criar_motor(repo, catalogo, usuarios, funcoes).decidir(
             p, inst, tarefa_id, dados.decisao, dados.observacao, usuario.login, dados.versao
@@ -481,6 +489,7 @@ def decidir(
         raise _ja_pegou(erro, _nomes(usuarios)) from erro
     except DecisaoInvalida as erro:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
+    avisar_historico(inst, p.nome, antes, usuario.login, _nomes(usuarios))
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
 
 
@@ -501,6 +510,7 @@ def pegar_tarefa(
     _t, inst = achado
     p = _versao_do_pedido(repo, inst)
     nomes = _nomes(usuarios)
+    antes = len(inst.eventos)
     try:
         criar_motor(repo, catalogo, usuarios, funcoes).pegar(
             inst, tarefa_id, usuario.login, dados.versao
@@ -513,6 +523,7 @@ def pegar_tarefa(
         raise _ja_pegou(erro, nomes) from erro
     except DecisaoInvalida as erro:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
+    avisar_historico(inst, p.nome, antes, usuario.login, _nomes(usuarios))
     return _pedido(inst, p, usuario, nomes, catalogo)
 
 
@@ -605,10 +616,12 @@ def comentar(
     usuarios: RepoUsuariosDep,
 ) -> Pedido:
     inst = _instancia_visivel(repo, protocolo, usuario)
+    antes = len(inst.eventos)
     inst.eventos.append(
         Evento(agora_local(), "comentario", "Comentário", dados.texto.strip(), usuario.login)
     )
     p = _versao_do_pedido(repo, inst)
+    avisar_historico(inst, p.nome, antes, usuario.login, _nomes(usuarios))
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
 
 
@@ -668,6 +681,11 @@ def meus_avisos(usuario: UsuarioDep, avisos: AvisosDep) -> Avisos:
             for a in avisos.de(usuario.login)
         ],
     )
+
+
+@router.delete("/avisos", status_code=status.HTTP_204_NO_CONTENT)
+def limpar_avisos(usuario: UsuarioDep, avisos: AvisosDep) -> None:
+    avisos.limpar(usuario.login)
 
 
 @router.post("/avisos/lidos", status_code=status.HTTP_204_NO_CONTENT)

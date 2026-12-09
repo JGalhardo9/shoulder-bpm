@@ -5,9 +5,6 @@ export const FORMATOS: { rotulo: string; mascara: string }[] = [
   { rotulo: "CPF", mascara: "000.000.000-00" },
   { rotulo: "CNPJ", mascara: "00.000.000/0000-00" },
   { rotulo: "Celular", mascara: "(00) 00000-0000" },
-  { rotulo: "Telefone fixo", mascara: "(00) 0000-0000" },
-  { rotulo: "CEP", mascara: "00000-000" },
-  { rotulo: "Placa de carro", mascara: "AAA0*00" },
 ];
 
 const ehCoringa = (c: string) => c === "0" || c === "A" || c === "*";

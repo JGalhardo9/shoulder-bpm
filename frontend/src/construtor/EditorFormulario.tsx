@@ -6,7 +6,7 @@ import { Segmentado } from "@/components/ui/escolhas";
 import { api, type Campo, type Condicao, type Exibicao, type FonteLista, type ProcedureCatalogo, type Processo, type TipoCampo, type TipoObjeto } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
 import { aplicarValores, visivel, type Respostas } from "../formulario/condicoes";
-import { FORMATOS } from "../formulario/mascara";
+import { FORMATOS, soNumeros } from "../formulario/mascara";
 import { idUnico, ligarParametros, slug, todosCampos } from "./util";
 
 const TIPOS: { tipo: TipoCampo; rotulo: string }[] = [
@@ -65,10 +65,12 @@ interface Props {
   /** Levar até um campo apontado por um aviso. */
   foco?: Foco;
   aoMudar: (p: Processo) => void;
+  /** Só ver (ex.: uma versão publicada): abre na pré-visualização, sem montar nem arrastar. */
+  somenteVer?: boolean;
 }
 
-export default function EditorFormulario({ processo, catalogo, idsComProblema, foco, aoMudar }: Props) {
-  const [modo, setModo] = useState<"montar" | "previa">("montar");
+export default function EditorFormulario({ processo, catalogo, idsComProblema, foco, aoMudar, somenteVer = false }: Props) {
+  const [modo, setModo] = useState<"montar" | "previa">(somenteVer ? "previa" : "montar");
   const [sel, setSel] = useState<Caminho | null>(null);
   const [idsNovos, setIdsNovos] = useState<Set<string>>(new Set());
   const [passoPrevia, setPassoPrevia] = useState(0);
@@ -312,7 +314,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
 
   return (
     <div className="flex flex-col gap-4">
-    <div>
+    <div hidden={somenteVer}>
       <Segmentado<"montar" | "previa"> rotulo="Modo do formulário" valor={modo} aoMudar={setModo}
         opcoes={[
           { valor: "montar", rotulo: <span className="inline-flex items-center gap-1.5"><PencilRuler className="size-4" /> Montar</span> },
@@ -441,8 +443,8 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
       /* ---------- pré-visualização ---------- */
       <section className="cartao coluna-previa mx-auto w-full max-w-4xl" aria-label="Pré-visualização">
         <div className="cabecalho-cartao">
-          <h2>Pré-visualização</h2>
-          <span className="legenda">como o usuário verá · passe o mouse num componente para arrastar ou mudar a largura</span>
+          <h2>{somenteVer ? "Formulário" : "Pré-visualização"}</h2>
+          <span className="legenda">{somenteVer ? "como o usuário vê" : "como o usuário verá · passe o mouse num componente para arrastar ou mudar a largura"}</span>
         </div>
         <div className="abas-previa" role="tablist">
           {passos.map((p, i) => (
@@ -504,6 +506,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                         fimArrasto();
                       }}>
                       {/* contorno ao passar o mouse (e enquanto muda a largura) */}
+                      {!somenteVer && <>
                       <span aria-hidden="true" className={`pointer-events-none absolute -inset-2 rounded-xl border border-dashed transition-colors ${redim?.id === c.id ? "border-primary" : "border-transparent group-hover/item:border-primary/40"}`} />
                       {antes && <span aria-hidden="true" className="pointer-events-none absolute -left-3 top-0 bottom-0 w-0.5 rounded-full bg-primary" />}
                       {depois && <span aria-hidden="true" className="pointer-events-none absolute -right-3 top-0 bottom-0 w-0.5 rounded-full bg-primary" />}
@@ -517,6 +520,7 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                         className="absolute top-1/2 -right-3 z-10 flex h-8 w-2 -translate-y-1/2 cursor-ew-resize items-center justify-center rounded-full border border-border bg-card opacity-0 shadow-sm transition-opacity group-hover/item:opacity-100 hover:border-primary hover:bg-primary/10">
                         <span className="h-4 w-px bg-muted-foreground/60" />
                       </span>
+                      </>}
                       {(redim?.id === c.id) && (
                         <span className="pointer-events-none absolute -top-3 right-2 z-10 rounded-md bg-primary px-1.5 py-0.5 text-[11px] font-semibold text-primary-foreground shadow-sm">
                           {NOME_LARGURA[largura]}
@@ -585,7 +589,9 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
             aoMudar({ tipo, opcoes: campo.opcoes.length ? campo.opcoes : base.opcoes, lista: campo.lista ?? base.lista,
               colunas: campo.colunas.length ? campo.colunas : base.colunas, texto: campo.texto ?? base.texto,
               // tabela e texto informativo ocupam a linha inteira (se ainda estava no tamanho padrão)
-              largura: base.largura === 3 && campo.largura === 1 ? 3 : campo.largura });
+              largura: base.largura === 3 && campo.largura === 1 ? 3 : campo.largura,
+              // formato só no texto curto e no número (no número, só com 0)
+              mascara: tipo === "texto" || (tipo === "numero" && !/[A*]/.test(campo.mascara ?? "")) ? campo.mascara : null });
           }}>
             {TIPOS.map((t) => <option key={t.tipo} value={t.tipo}>{t.rotulo}</option>)}
           </select>
@@ -597,6 +603,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
           </select>
         </label>
       </div>
+      {(campo.tipo === "texto" || campo.tipo === "numero") && <FormatoTexto key={`${campo.id}-${campo.tipo}`} campo={campo} aoMudar={aoMudar} />}
       {campo.tipo === "consulta" ? (
         <>
           <label className="campo">
@@ -634,8 +641,6 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
           </div>
         </>
       )}
-
-      {campo.tipo === "texto" && <FormatoTexto key={campo.id} campo={campo} aoMudar={aoMudar} />}
 
       {(campo.tipo === "escolha_unica" || campo.tipo === "escolha_multipla") && (
         <label className="campo">
@@ -1310,10 +1315,13 @@ function EditorValores({ campo, outros, aoMudar }: {
 
 const PERSONALIZADO = "__personalizado__";
 
-/** Formato do texto curto: livre, um dos prontos (CPF, celular…) ou um personalizado. */
+/** Formato do texto curto ou do número: livre, um dos prontos (CPF, celular…) ou um personalizado.
+    No número, só formatos de números (0). */
 function FormatoTexto({ campo, aoMudar }: { campo: Campo; aoMudar: (m: Partial<Campo>) => void }) {
+  const ehNumero = campo.tipo === "numero";
+  const formatos = ehNumero ? FORMATOS.filter((f) => soNumeros(f.mascara)) : FORMATOS;
   const mascara = campo.mascara ?? null;
-  const pronto = FORMATOS.find((f) => f.mascara === mascara);
+  const pronto = formatos.find((f) => f.mascara === mascara);
   const [personalizado, setPersonalizado] = useState(mascara !== null && !pronto);
   const valor = mascara === null && !personalizado ? "" : pronto && !personalizado ? pronto.mascara : PERSONALIZADO;
   return (
@@ -1326,19 +1334,18 @@ function FormatoTexto({ campo, aoMudar }: { campo: Campo; aoMudar: (m: Partial<C
           aoMudar({ mascara: v === "" ? null : v === PERSONALIZADO ? (mascara ?? "") : v });
         }}>
           <option value="">Livre (sem formato)</option>
-          {FORMATOS.map((f) => <option key={f.mascara} value={f.mascara}>{f.rotulo} · {f.mascara}</option>)}
-          <option value={PERSONALIZADO}>Personalizado…</option>
+          {formatos.map((f) => <option key={f.mascara} value={f.mascara}>{f.rotulo} · {f.mascara}</option>)}
+          <option value={PERSONALIZADO}>Personalizado</option>
         </select>
       </label>
       {valor === PERSONALIZADO && (
         <label className="campo">
           Formato personalizado
           <input value={mascara ?? ""} placeholder="Ex.: 000-000-000-00" className="font-mono"
-            onChange={(e) => aoMudar({ mascara: e.target.value })} />
-          <span className="legenda">0 = número · A = letra · * = letra ou número · o resto aparece como está</span>
+            onChange={(e) => aoMudar({ mascara: ehNumero ? e.target.value.replace(/[A*]/gi, "") : e.target.value })} />
         </label>
       )}
-      {mascara && <span className="legenda">A pessoa digita só os números e letras; a pontuação aparece sozinha.</span>}
+      {mascara && <span className="legenda">A pessoa digita só {ehNumero ? "os números" : "os números e letras"}; a pontuação aparece sozinha.</span>}
     </div>
   );
 }
