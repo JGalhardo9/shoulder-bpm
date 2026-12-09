@@ -125,6 +125,8 @@ class Suporte(BaseModel):
     execucoes: list[ExecucaoSuporte]
     bpmn: str  # desenho da versão em que o pedido foi aberto
     estados: dict[str, str]  # etapa -> feito, atual, erro, pendente ou cancelado
+    # setas percorridas (etapa de, etapa para); None em pedido antigo, que não guardou o caminho
+    caminho: list[tuple[str, str]] | None = None
 
 
 # ---------- apoio ----------
@@ -149,7 +151,7 @@ def _atualizado(inst: Instancia) -> datetime:
 def _estados(p: Processo, pedido: Pedido, inst: Instancia) -> dict[str, str]:
     """Estado de cada etapa, para pintar o desenho do fluxo."""
     estados = {e.id: e.estado for e in pedido.etapas}
-    passou = {e.etapa_id for e in inst.eventos if e.etapa_id}
+    passou = {e.etapa_id for e in inst.eventos if e.etapa_id} | set(inst.caminho)
     for etapa in p.etapas:
         if etapa.tipo == TipoEtapa.INICIO:
             # com mais de um início, só o usado fica pintado
@@ -352,6 +354,7 @@ def detalhar(
         pedido=pedido,
         bpmn=p.bpmn or gerar_bpmn(p)[0],
         estados=_estados(p, pedido, inst),
+        caminho=list(zip(inst.caminho, inst.caminho[1:], strict=False)) if inst.caminho else None,
         versao=inst.versao_processo,
         rotulo_versao=repo.rotulo(inst.processo, inst.versao_processo),
         versao_atual=atual.versao if atual else None,

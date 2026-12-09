@@ -215,6 +215,7 @@ class ProcessoResumo(BaseModel):
     area: str
     descricao: str
     homologacao: str | None = None  # número da versão em teste (só os admins a veem)
+    producao: str | None = None  # número da versão no ar (produção)
 
 
 class OpcaoLista(BaseModel):
@@ -425,6 +426,12 @@ def recalcular_valores(form: Formulario, respostas: dict[str, Any]) -> None:
 # ---------- rotas ----------
 
 
+def _rotulo_producao(repo: RepositorioProcessosMemoria, codigo: str) -> str | None:
+    """Número da versão que está no ar (a de produção), ou None se nunca foi publicado."""
+    no_ar = repo.obter(codigo)
+    return repo.rotulo(codigo, no_ar.versao) if no_ar is not None else None
+
+
 @router.get("/processos")
 def listar_processos(
     _u: UsuarioDep, homologacao: VerHomologacaoDep, repo: RepoDep, q: str = ""
@@ -440,6 +447,7 @@ def listar_processos(
             area=p.area,
             descricao=p.descricao,
             homologacao=em_teste(p),
+            producao=_rotulo_producao(repo, p.codigo),
         )
         for p in repo.listar(q, homologacao=homologacao)
     ]
@@ -471,6 +479,7 @@ def obter_processo(
     dados["homologacao"] = (
         repo.rotulo_do_rascunho(codigo, p) if repo.homologacao(codigo) is p else None
     )
+    dados["producao"] = _rotulo_producao(repo, codigo)
     # na ordem do fluxo, para a revisão mostrar as etapas como o pedido vai andar
     dados["etapas"] = [e.model_dump(by_alias=True) for e in p.etapas_em_ordem()]
     for passo in dados["formulario"]["passos"]:

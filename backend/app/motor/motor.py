@@ -111,6 +111,8 @@ class Instancia:
     execucoes: list[Execucao] = field(default_factory=list)
     teste: bool = False  # criado na versão de homologação, para testar o processo
     inicio: str | None = None  # por qual início o pedido foi aberto (processo com mais de um)
+    # etapas por onde o pedido passou, em ordem (pares seguidos = setas percorridas)
+    caminho: tuple[str, ...] = ()
 
     def tarefa_aberta(self) -> Tarefa | None:
         return next((t for t in self.tarefas if t.status == "aberta"), None)
@@ -197,6 +199,8 @@ class Motor:
             raise DecisaoInvalida("Este início não existe no processo.")
         inicio = inicio or (inicios[0] if inicios else None)
         inst.inicio = inicio
+        if inicio:
+            inst.caminho = (inicio,)
         primeira = processo.proxima(inicio) if inicio else processo.etapas[0].id
         self._avancar(processo, inst, primeira)
         self._ao_mudar(processo, inst)
@@ -382,6 +386,7 @@ class Motor:
                 self._encerrar(inst, Status.CONCLUIDA, "Solicitação concluída")
                 return
             inst.etapa_atual = etapa.id
+            inst.caminho = (*inst.caminho, etapa.id)
             match etapa.tipo:
                 case TipoEtapa.INICIO | TipoEtapa.AVISO:
                     etapa_id = processo.proxima(etapa.id)

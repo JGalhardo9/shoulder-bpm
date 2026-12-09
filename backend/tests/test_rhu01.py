@@ -264,3 +264,23 @@ def test_rh_rescisao_cancela_qualquer_pedido(c: TestClient) -> None:
 def _enviar_como(c: TestClient, login: str, respostas: dict[str, Any]) -> str:
     entrar(c, login)
     return _enviar(c, respostas)
+
+
+def test_fluxo_pinta_so_a_saida_tomada_na_decisao(c: TestClient) -> None:
+    protocolo = _enviar(c, VENDEDOR_DEMITIDO, "inicio_loja")
+    entrar(c, "admin")
+    s = c.get(f"/api/admin/protocolos/{protocolo}").json()
+    caminho = [tuple(x) for x in s["caminho"]]
+    assert caminho[0][0] == "inicio_loja"
+    regras = {
+        e.id
+        for p in processos_exemplo()
+        if p.codigo == "RHU.01"
+        for e in p.etapas
+        if e.tipo == "regra"
+    }
+    passou = [de for de, _ in caminho if de in regras]
+    assert passou  # o pedido passou por decisões
+    for r in set(passou):  # cada passagem por uma decisão segue por uma única seta
+        assert sum(1 for de, _ in caminho if de == r) == sum(1 for _, para in caminho if para == r)
+    assert s["estados"]["inicio_supervisao"] == "pendente"

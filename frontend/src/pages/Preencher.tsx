@@ -10,7 +10,7 @@ import { aplicarValores, errosDoPasso, visivel, vazio, type Respostas } from "..
 import { Card, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { SeloHomologacao, SeloSigla } from "./visual";
+import { SelosVersao, SeloSigla } from "./visual";
 
 const chaveRascunho = (codigo: string) => `bpm.rascunho.${codigo}`;
 
@@ -127,7 +127,7 @@ export default function Preencher() {
           <Link to="/processos" className="voltar self-start"><ArrowLeft aria-hidden="true" /> Processos</Link>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <SeloSigla>{processo.codigo}</SeloSigla>
-            {processo.homologacao && <SeloHomologacao rotulo={processo.homologacao} />}
+            <SelosVersao producao={processo.producao} homologacao={processo.homologacao} />
             {processo.area}
           </div>
           <h1 className="text-3xl font-semibold tracking-tight">{processo.nome}</h1>
@@ -222,7 +222,7 @@ export default function Preencher() {
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <SeloSigla>{processo.codigo}</SeloSigla>
-            {processo.homologacao && <SeloHomologacao rotulo={processo.homologacao} />}
+            <SelosVersao producao={processo.producao} homologacao={processo.homologacao} />
             {processo.area}
           </div>
           <h1 className="text-3xl font-semibold tracking-tight">{processo.nome}</h1>
@@ -331,7 +331,7 @@ export default function Preencher() {
                             {auto
                               ? "Automática, feita pelo sistema"
                               : `${e.responsavel?.descricao ?? "Responsável"}${
-                                  e.prazoDiasUteis !== null ? ` · prazo de ${e.prazoDiasUteis} dia${e.prazoDiasUteis === 1 ? "" : "s"} útil${e.prazoDiasUteis === 1 ? "" : "s"}` : ""
+                                  e.prazoDiasUteis !== null ? ` · prazo de ${e.prazoDiasUteis} ${e.prazoDiasUteis === 1 ? "dia útil" : "dias úteis"}` : ""
                                 }`}
                           </span>
                         </span>

@@ -458,6 +458,8 @@ def test_homologacao_e_producao_com_2_admins(c: TestClient) -> None:
     # só os admins veem a versão de homologação no Workspace
     cml = next(x for x in c.get("/api/processos").json() if x["codigo"] == "CML.01")
     assert cml["homologacao"] == "1.1" and cml["nome"] == "Alteração de vendedoras"
+    assert cml["producao"] == "1"  # a versão no ar continua aparecendo
+    assert c.get("/api/processos/CML.01").json()["producao"] == "1"
     entrar(c, "ana.ribeiro")
     cml = next(x for x in c.get("/api/processos").json() if x["codigo"] == "CML.01")
     assert cml["homologacao"] is None and cml["nome"] != "Alteração de vendedoras"
@@ -474,8 +476,15 @@ def test_homologacao_e_producao_com_2_admins(c: TestClient) -> None:
     entrar(c, "admin")
     r = c.post(f"{URL}/CML.01/producao")
     assert r.status_code == 409 and "Regra" in r.json()["detail"]
-    enviar(c, "CML.01", CML01_LOJA)
+    teste = enviar(c, "CML.01", CML01_LOJA)
     assert c.get(f"{URL}/CML.01/publicacao").json()["testes"] == 1
+    # o pedido de teste aparece com o selo, mas some na tela de produção
+    assert c.get(f"/api/pedidos/{teste}").json()["teste"] is True
+    assert any(x["protocolo"] == teste and x["teste"] for x in c.get("/api/pedidos/meus").json())
+    c.put("/api/admin/modo", json={"modo": "prod"})
+    assert all(x["protocolo"] != teste for x in c.get("/api/pedidos/meus").json())
+    assert c.get(f"/api/pedidos/{teste}").status_code == 404
+    c.put("/api/admin/modo", json={"modo": "dev"})
     pub = c.post(f"{URL}/CML.01/producao").json()
     assert pub["envio"]["status"] == "aguardando" and pub["envio"]["pedido_por"] == "admin"
     assert c.post(f"{URL}/CML.01/producao").status_code == 409  # já aguardando

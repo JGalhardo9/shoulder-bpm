@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/basicos";
 import { Segmentado } from "@/components/ui/escolhas";
 import { cn } from "@/lib/utils";
 import { quando } from "./formatos";
-import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloStatus, Vazio } from "./visual";
+import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloStatus, SeloTeste, Vazio } from "./visual";
 
 type Filtro = "abertos" | "encerrados" | "todos";
 const ABERTO = new Set(["em_andamento"]);
@@ -67,6 +67,7 @@ export default function Acompanhar() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <SeloProtocolo>{p.protocolo}</SeloProtocolo>
+                  {p.teste && <SeloTeste />}
                   <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                 </div>
               </div>

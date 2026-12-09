@@ -11,6 +11,7 @@ from app.api import emails_pedido
 from app.api.deps import (
     AnexosDep,
     AvisosDep,
+    EmProducaoDep,
     RepoFuncoesDep,
     RepoUsuariosDep,
     UsuarioDep,
@@ -58,6 +59,7 @@ SITUACAO = {
 
 class TarefaResumo(BaseModel):
     id: int
+    teste: bool = False  # pedido de teste da homologação
     titulo: str
     protocolo: str
     processo: str
@@ -77,6 +79,7 @@ class TarefaResumo(BaseModel):
 
 class PedidoResumo(BaseModel):
     protocolo: str
+    teste: bool = False  # pedido de teste da homologação
     processo: str
     nome_processo: str
     status: str
@@ -142,6 +145,7 @@ class TarefaAberta(BaseModel):
 
 class Pedido(BaseModel):
     protocolo: str
+    teste: bool = False  # pedido de teste da homologação
     processo: str
     nome_processo: str
     status: str
@@ -278,7 +282,7 @@ def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) ->
 
 
 def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLinha]:
-    passou = {e.etapa_id for e in inst.eventos if e.etapa_id}
+    passou = {e.etapa_id for e in inst.eventos if e.etapa_id} | set(inst.caminho)
     com_erro = {e.etapa_id for e in inst.eventos if e.tipo == "erro"}
     tarefas = {t.etapa_id: t for t in inst.tarefas}
     saida = []
@@ -292,7 +296,7 @@ def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLi
             estado = "atual"
         elif (
             (t and t.status in ("concluida", "vencida"))
-            or (etapa.id in passou and etapa.tipo == TipoEtapa.AUTOMACAO)
+            or (etapa.id in passou and etapa.tipo in (TipoEtapa.AUTOMACAO, TipoEtapa.SUBPROCESSO))
             or etapa.tipo == TipoEtapa.FIM
             and inst.status == Status.CONCLUIDA
         ):
@@ -384,6 +388,7 @@ def _pedido(
     )
     return Pedido(
         protocolo=inst.protocolo,
+        teste=inst.teste,
         processo=p.codigo,
         nome_processo=p.nome,
         status=inst.status,
@@ -443,10 +448,13 @@ def _evento(e: Evento, nomes: dict[str, str]) -> EventoSaida:
     )
 
 
-def _instancia_visivel(repo: RepoDep, protocolo: str, usuario: UsuarioLogado) -> Instancia:
+def _instancia_visivel(
+    repo: RepoDep, protocolo: str, usuario: UsuarioLogado, producao: bool = False
+) -> Instancia:
+    """`producao`: a tela está como produção, onde os pedidos de teste não existem."""
     inst = repo.instancia(protocolo)
     p = repo.obter_versao(inst.processo, inst.versao_processo) if inst else None
-    if inst is None or not _pode_ver(inst, usuario, p):
+    if inst is None or (producao and inst.teste) or not _pode_ver(inst, usuario, p):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Pedido não encontrado")
     return inst
 
@@ -497,16 +505,19 @@ def _dados_da_etapa(
 
 @router.get("/tarefas/minhas")
 def minhas_tarefas(
-    usuario: UsuarioDep, repo: RepoDep, usuarios: RepoUsuariosDep
+    usuario: UsuarioDep, repo: RepoDep, usuarios: RepoUsuariosDep, producao: EmProducaoDep
 ) -> list[TarefaResumo]:
     nomes = _nomes(usuarios)
     hoje = agora_local().date()
     saida = []
     for t, inst in repo.tarefas_abertas_de(usuario.login):
+        if producao and inst.teste:
+            continue
         p = repo.obter_versao(inst.processo, inst.versao_processo)
         saida.append(
             TarefaResumo(
                 id=t.id,
+                teste=inst.teste,
                 titulo=t.titulo,
                 protocolo=inst.protocolo,
                 processo=inst.processo,
@@ -646,16 +657,19 @@ def devolver_tarefa(
 
 @router.get("/pedidos/meus")
 def meus_pedidos(
-    usuario: UsuarioDep, repo: RepoDep, usuarios: RepoUsuariosDep
+    usuario: UsuarioDep, repo: RepoDep, usuarios: RepoUsuariosDep, producao: EmProducaoDep
 ) -> list[PedidoResumo]:
     nomes = _nomes(usuarios)
     saida = []
     for inst in repo.instancias_de(usuario.login):
+        if producao and inst.teste:
+            continue
         p = _versao_do_pedido(repo, inst)
         etapas = _etapas(p, inst, nomes)
         saida.append(
             PedidoResumo(
                 protocolo=inst.protocolo,
+                teste=inst.teste,
                 processo=p.codigo,
                 nome_processo=p.nome,
                 status=inst.status,
@@ -675,8 +689,9 @@ def obter_pedido(
     repo: RepoDep,
     catalogo: CatalogoDep,
     usuarios: RepoUsuariosDep,
+    producao: EmProducaoDep,
 ) -> Pedido:
-    inst = _instancia_visivel(repo, protocolo, usuario)
+    inst = _instancia_visivel(repo, protocolo, usuario, producao)
     p = _versao_do_pedido(repo, inst)
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
 
@@ -745,9 +760,17 @@ def cancelar_pedido(
 
 
 @router.get("/avisos")
-def meus_avisos(usuario: UsuarioDep, avisos: AvisosDep) -> Avisos:
+def meus_avisos(
+    usuario: UsuarioDep, avisos: AvisosDep, repo: RepoDep, producao: EmProducaoDep
+) -> Avisos:
+    def de_teste(protocolo: str | None) -> bool:
+        inst = repo.instancia(protocolo) if protocolo else None
+        return inst is not None and inst.teste
+
+    # na tela de produção, os avisos dos pedidos de teste da homologação não aparecem
+    lista = [a for a in avisos.de(usuario.login) if not (producao and de_teste(a.protocolo))]
     return Avisos(
-        nao_lidos=avisos.nao_lidos(usuario.login),
+        nao_lidos=sum(1 for a in lista if not a.lido),
         avisos=[
             AvisoSaida(
                 id=a.id,
@@ -758,7 +781,7 @@ def meus_avisos(usuario: UsuarioDep, avisos: AvisosDep) -> Avisos:
                 em=a.em,
                 lido=a.lido,
             )
-            for a in avisos.de(usuario.login)
+            for a in lista
         ],
     )
 

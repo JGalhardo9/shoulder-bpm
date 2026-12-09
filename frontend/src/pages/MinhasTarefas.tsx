@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { prazoTexto, quando } from "./formatos";
-import { CabecalhoPagina, SeloProtocolo, SeloSigla, Vazio } from "./visual";
+import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloTeste, Vazio } from "./visual";
 
 /** Outra pessoa da função pegou: só para ver com quem está. */
 const deOutra = (t: TarefaResumo) => Boolean(t.pegada_por) && !t.pegada_por_mim;
@@ -89,6 +89,7 @@ export default function MinhasTarefas() {
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2">
             <SeloProtocolo>{t.protocolo}</SeloProtocolo>
+            {t.teste && <SeloTeste />}
             {livre && (
               <Button size="sm" disabled={pegando !== null} onClick={(e) => void pegar(e, t)}>
                 {pegando === t.id ? <LoaderCircle className="animate-spin" /> : <Hand />} Pegar para mim

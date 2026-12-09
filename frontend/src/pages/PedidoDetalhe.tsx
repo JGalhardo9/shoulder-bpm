@@ -34,7 +34,7 @@ import { Dialog, DialogContent } from "@/components/ui/sobreposicoes";
 import { Confirmacao } from "@/components/Confirmacao";
 import { cn } from "@/lib/utils";
 import { diaMes, quando } from "./formatos";
-import { SeloProtocolo, SeloSigla, SeloStatus } from "./visual";
+import { SeloProtocolo, SeloSigla, SeloStatus, SeloTeste } from "./visual";
 
 type Estado = Pedido["etapas"][number]["estado"];
 
@@ -488,6 +488,7 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
               <span className="inline-flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">Protocolo</span>
                 <SeloProtocolo grande>{pedido.protocolo}</SeloProtocolo>
+                {pedido.teste && <SeloTeste />}
               </span>
             </div>
             <SeloStatus status={pedido.status} className="self-start">{pedido.situacao}</SeloStatus>

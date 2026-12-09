@@ -192,7 +192,7 @@ As dependências só vão num sentido: `api` → módulos → `motor`. O motor n
 - `BPM_AMBIENTE` = `dev`, `hml` ou `prod`. Cada ambiente tem o seu `.env`, o seu banco, o seu login de banco e o seu aplicativo no Okta; o login de homologação nunca tem acesso ao banco de produção. Homologação usa uma cópia restaurada do backup de produção, atualizada de tempos em tempos.
 - **Código:** pull request → `main` → instala em homologação → testa → versão (tag) → produção.
 - **Processos (são dados, não código): publicados em homologação, testados e levados para produção com 2 verificações de admin (08/12/2026, substitui o exportar/importar manual).**
-  - **Publicar em homologação:** na aba Publicar, o botão principal publica o rascunho em homologação (com confirmação e a verificação). A situação fica "Publicado na homologação: vN". Só os **admins** veem essa versão no Workspace › Processos, com o selo "Em homologação", e só fora do modo Produção: no modo Produção ninguém a vê e o processo continua como estava antes da alteração; os pedidos dela ficam marcados como teste (`Instancia.teste`) e não prendem a versão nem o processo (apagar versão e apagar processo os ignoram). Publicar de novo em homologação troca a versão em teste e cancela um pedido de produção em aberto.
+  - **Publicar em homologação:** na aba Publicar, o botão principal publica o rascunho em homologação (com confirmação e a verificação). A situação fica "Publicado na homologação: vN". Só os **admins** veem essa versão no Workspace › Processos, com o selo "Em homologação" (ao lado do selo verde "Produção · vN", a versão no ar, que todos veem no Workspace e no Preencher desde 09/12/2026), e só fora do modo Produção: no modo Produção ninguém a vê e o processo continua como estava antes da alteração; os pedidos dela ficam marcados como teste (`Instancia.teste`), aparecem com o selo "Teste" e **somem na tela de produção** (modo Produção ou produção de verdade: Pendências, Acompanhar, sino e página do pedido; 09/12/2026), e não prendem a versão nem o processo (apagar versão e apagar processo os ignoram). Publicar de novo em homologação troca a versão em teste e cancela um pedido de produção em aberto.
   - **Regra:** pelo menos **1 protocolo** criado na versão de homologação antes de mandar para produção; até lá o botão "Publicar em produção" fica desligado, com a mensagem da regra e o botão "Testar no Workspace".
   - **Publicar em produção:** mostra a **lista das mudanças** feitas no desenvolvimento em relação à produção (`construtor/mudancas.py`) e pede confirmação. São **2 verificações: quem pede conta como a 1ª, e falta 1 admin diferente aprovar** (decidido pelo Juliano). Os outros admins recebem aviso no sino e e-mail. O 2º admin aprova (a versão vai para o ar) ou recusa com motivo (fica na homologação); quem pediu pode cancelar.
   - **E-mail automático** ao aprovar ("publicado em produção") ou recusar (com o motivo), para os admins e quem pediu. No protótipo é simulado: fica guardado no envio e aparece em "Envios para produção" na aba Publicar; no MVP vai pelo SMTP.
@@ -304,14 +304,14 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - onde o pedido está, com quem, desde quando e o prazo;
   - o **fluxo em imagem** (aba Fluxo, antes do Histórico; só para ver: sempre com o fluxo inteiro na tela, sem arrastar nem zoom): o desenho BPMN da versão do pedido, com as etapas feitas em verde, a atual em índigo, a com erro em vermelho e o caminho percorrido destacado (`pages/FluxoPedido.tsx`);
   - o formulário com o valor que a pessoa vê e o valor gravado, que é o que vai para as procedures;
-  - as etapas, com quem fez cada uma e quando;
+  - as etapas, com quem fez cada uma e quando: só as que o pedido percorreu, na ordem em que passou ("passou N vezes" nos laços), com animação (09/12/2026); o motor guarda o caminho em `Instancia.caminho`, que também pinta no desenho só as setas seguidas;
   - cada chamada de procedure com os parâmetros enviados, o retorno, o erro e a duração (o motor guarda em `Instancia.execucoes`, que no MVP é a tabela `ExecucaoAutomacao`);
   - o histórico.
 
   Na lista, clicar no número do protocolo copia só o número (para colar numa consulta no banco).
   As abas não mostram contagem; Formulário e Automações ficam em vermelho quando têm problema.
   A lista mostra só a etapa em que o pedido está (ou "Erro de automação", sem explicação), a última mudança e quando foi aberto; os detalhes ficam dentro do protocolo.
-  Botões "Copiar resumo" (texto para colar num chamado) e "Ver como o usuário vê". No protótipo, a automação simulada do CML.01 falha de propósito quando a vendedora nova já é a do ticket, para demonstrar o suporte.
+  Botões "Copiar resumo" (texto para colar num chamado), "Ver como o usuário vê" e "Cancelar pedido" (09/12/2026; o admin cancela qualquer pedido em andamento, com motivo). No protótipo, a automação simulada do CML.01 falha de propósito quando a vendedora nova já é a do ticket, para demonstrar o suporte.
 - **Log de acessos (04/12/2026).** Aba em Administração (`/admin/acessos`) com cada entrada, saída e tentativa barrada (acesso removido): quando, quem, como entrou (Okta ou login de desenvolvimento) e IP. No protótipo fica na memória (`backend/app/infra/acessos.py`); no MVP vira `bpm.Evento`.
 - **Funções (03/12/2026).** Papéis que as pessoas exercem nos processos ("Gerência Comercial", "RH"), com nome e membros (`backend/app/infra/funcoes.py`).
   - Criadas e editadas em Usuários › **Funções**; o construtor só escolhe entre as que já existem (desde 04/12/2026).
@@ -362,6 +362,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
       - O **nome da raia não se digita**: a função é escolhida no painel de propriedades, entre as já cadastradas, e a raia fica com o nome dela. Não se cria função pelo construtor; elas são criadas em Usuários › Funções.
       - A ferramentinha (trocar o tipo) só oferece **Task, Service task, Send task e Receive task**, e só aparece nas atividades. Send e receive task são atividades humanas, feitas pela função da raia.
       - A lixeira da seta aparece **no meio da seta**.
+      - **Ao esticar ou encolher uma raia (09/12/2026)**, o que está em cada raia anda junto com ela; as atividades não caem na raia vizinha (outra função).
       - No desenho, a **rodinha do mouse só dá zoom** (não rola o desenho nem a página); para mover, arraste o fundo. O menu da ferramentinha fecha quando a página rola.
     - Processos sem desenho ganham um gerado no backend (`construtor/bpmn.py`), com uma raia por responsável, mais "Solicitante" e "Sistema".
   - **Parâmetros de procedure:** ligados automaticamente ao campo de nome mais parecido; a TI só confere.

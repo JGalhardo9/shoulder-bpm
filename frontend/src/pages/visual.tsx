@@ -32,6 +32,16 @@ export function SeloProtocolo({ children, grande = false }: { children: ReactNod
   return <span className={cn("selo-protocolo", grande && "h-9 px-3.5 text-lg font-normal")}>#{children}</span>;
 }
 
+/** Pedido de teste da versão em homologação (some na tela de produção). */
+export function SeloTeste() {
+  return (
+    <span title="Pedido de teste da versão em homologação"
+      className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
+      Teste
+    </span>
+  );
+}
+
 export function CabecalhoPagina({ titulo, subtitulo, acoes }: { titulo: ReactNode; subtitulo?: ReactNode; acoes?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
@@ -59,6 +69,21 @@ export function Vazio({ icone: Icone, titulo, children }: { icone: LucideIcon; t
 }
 
 /** Versão em homologação (só os admins veem): pedidos dela são de teste. */
+/** A versão que está no ar (produção) e, para os admins, a que está em homologação. */
+export function SelosVersao({ producao, homologacao }: { producao?: string | null; homologacao?: string | null }) {
+  return (
+    <>
+      {producao && (
+        <span title="Versão publicada em produção: é a que as pessoas usam."
+          className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+          Produção · v{producao}
+        </span>
+      )}
+      {homologacao && <SeloHomologacao rotulo={homologacao} />}
+    </>
+  );
+}
+
 export function SeloHomologacao({ rotulo }: { rotulo: string }) {
   return (
     <span title="Versão em homologação: só os admins veem; os pedidos são de teste."

@@ -207,6 +207,33 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
       e.context.elements = e.context.elements.filter((x) => x.type !== "bpmn:Participant");
     });
 
+    // ao esticar ou encolher uma raia, o que está em cada raia anda junto com ela
+    // (sem isso as atividades ficam paradas e caem na raia vizinha, mudando de função)
+    type Foto = { raia: Elemento; y: number; dentro: Elemento[] };
+    let fotos: Foto[] | null = null;
+    m.on("commandStack.lane.resize.preExecute", (e: { context: { shape: Elemento } }) => {
+      let pool = e.context.shape;
+      while (pool.parent && pool.type !== "bpmn:Participant") pool = pool.parent;
+      const registro = servico("elementRegistry");
+      const formas: Elemento[] = registro.filter((x: Elemento) => !x.waypoints && !x.labelTarget && ehNo(x));
+      fotos = registro
+        .filter((x: Elemento) => x.type === "bpmn:Lane" && dentroDe(x, pool))
+        .map((raia: Elemento) => {
+          const refs = new Set(raia.businessObject.flowNodeRef ?? []);
+          return { raia, y: raia.y, dentro: formas.filter((f) => refs.has(f.businessObject)) };
+        });
+    });
+    m.on("commandStack.lane.resize.postExecuted", () => {
+      const antes = fotos;
+      fotos = null;
+      if (!antes) return;
+      const modelagem = servico("modeling");
+      for (const { raia, y, dentro } of antes) {
+        const dy = raia.y - y;
+        if (dy && dentro.length) modelagem.moveElements(dentro, { x: 0, y: dy });
+      }
+    });
+
     const rodinha = (e: WheelEvent) => {
       if ((e.target as HTMLElement).closest(".djs-scrollable")) return; // menus do bpmn-js rolam normalmente
       e.preventDefault();
@@ -860,4 +887,9 @@ function EditorAcessos({ modo, campos, valor, aoMudar }: {
       )}
     </div>
   );
+}
+
+function dentroDe(el: Elemento, pai: Elemento): boolean {
+  for (let x = el.parent; x; x = x.parent) if (x === pai) return true;
+  return false;
 }

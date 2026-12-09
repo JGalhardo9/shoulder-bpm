@@ -26,9 +26,11 @@ const LEGENDA = [
   { rotulo: "Não executada", cor: "bg-zinc-100 ring-zinc-300" },
 ];
 
-export default function FluxoPedido({ xml, estados, className }: {
+export default function FluxoPedido({ xml, estados, caminho, className }: {
   xml: string;
   estados: Record<string, string>;
+  /** Setas que o pedido percorreu (etapa de → etapa para). Sem ele, deduz pelas etapas alcançadas. */
+  caminho?: [string, string][] | null;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -51,7 +53,8 @@ export default function FluxoPedido({ xml, estados, className }: {
           if (e) estado.set(el.id, e);
         }
         // decisões (gateways) contam como feitas quando o pedido seguiu por uma das saídas
-        let mudou = true;
+        const percorridas = caminho ? new Set(caminho.map(([de, para]) => `${de}>${para}`)) : null;
+        let mudou = !percorridas;
         while (mudou) {
           mudou = false;
           for (const el of todos) {
@@ -66,7 +69,10 @@ export default function FluxoPedido({ xml, estados, className }: {
         // setas por onde o pedido passou
         for (const el of todos) {
           if (el.type !== "bpmn:SequenceFlow" || !el.source || !el.target) continue;
-          if (ALCANCADO.has(estado.get(el.source.id) ?? "") && ALCANCADO.has(estado.get(el.target.id) ?? "")) {
+          const passou = percorridas
+            ? percorridas.has(`${idEtapa(el.source.id)}>${idEtapa(el.target.id)}`)
+            : ALCANCADO.has(estado.get(el.source.id) ?? "") && ALCANCADO.has(estado.get(el.target.id) ?? "");
+          if (passou) {
             canvas.addMarker(el.id, "seta-percorrida");
           }
         }
@@ -78,7 +84,7 @@ export default function FluxoPedido({ xml, estados, className }: {
       observador.disconnect();
       v.destroy();
     };
-  }, [xml, estados]);
+  }, [xml, estados, caminho]);
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>

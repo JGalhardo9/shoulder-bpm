@@ -194,6 +194,8 @@ export interface ProcessoResumo {
   descricao: string;
   /** Só para admins: número da versão em homologação (em teste), quando há uma. */
   homologacao?: string | null;
+  /** Número da versão que está no ar (produção); null se nunca foi publicado. */
+  producao?: string | null;
 }
 
 export type TipoCampo =
@@ -431,6 +433,8 @@ export interface Aviso {
 }
 
 export interface TarefaResumo {
+  /** Pedido de teste da versão em homologação. */
+  teste?: boolean;
   id: number;
   titulo: string;
   protocolo: string;
@@ -466,6 +470,7 @@ export interface TarefaAberta {
 }
 
 export interface PedidoResumo {
+  teste?: boolean;
   protocolo: string;
   processo: string;
   nome_processo: string;
@@ -496,6 +501,7 @@ export interface EventoPedido {
 }
 
 export interface Pedido {
+  teste?: boolean;
   protocolo: string;
   processo: string;
   nome_processo: string;
@@ -594,6 +600,7 @@ export interface Suporte {
   }[];
   bpmn: string;
   estados: Record<string, string>;
+  caminho: [string, string][] | null;
 }
 
 /** Erro 422 da API com mensagens por campo. */

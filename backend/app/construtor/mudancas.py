@@ -22,7 +22,10 @@ def _etapa(e: Etapa) -> str:
 
 
 def _prazo(e: Etapa) -> str:
-    return "sem limite" if not e.prazo_dias_uteis else f"{e.prazo_dias_uteis} dia(s) útil(eis)"
+    n = e.prazo_dias_uteis
+    if not n:
+        return "sem limite"
+    return f"{n} dia útil" if n == 1 else f"{n} dias úteis"
 
 
 def _mudancas_da_etapa(a: Etapa, b: Etapa) -> list[str]:

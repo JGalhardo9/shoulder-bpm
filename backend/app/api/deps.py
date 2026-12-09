@@ -182,6 +182,15 @@ def ver_homologacao(request: Request, settings: SettingsDep, usuario: UsuarioDep
 
 
 VerHomologacaoDep = Annotated[bool, Depends(ver_homologacao)]
+
+
+def em_producao(request: Request, settings: SettingsDep) -> bool:
+    """A tela está como produção (de verdade ou no modo Produção): pedidos de teste da
+    homologação não aparecem para ninguém."""
+    return ambiente_exibido(request, settings) == Ambiente.PRODUCAO.value
+
+
+EmProducaoDep = Annotated[bool, Depends(em_producao)]
 RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
 RepoFuncoesDep = Annotated[RepositorioFuncoesMemoria, Depends(get_repositorio_funcoes)]
 LogAcessosDep = Annotated[LogAcessosMemoria, Depends(get_log_acessos)]
