@@ -1,13 +1,13 @@
 import { motion } from "motion/react";
-import { ChevronRight, Copy, FileSearch, Search } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChevronRight, Copy, FileSearch, Search, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type FiltroProtocolo, type ProtocoloResumo } from "@/api";
 import { toast } from "@/components/ui/avisos";
 import { Skeleton } from "@/components/ui/basicos";
 import { Segmentado } from "@/components/ui/escolhas";
 import { quando } from "./formatos";
-import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloStatus, Vazio } from "./visual";
+import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloStatus, SeloTeste, Vazio } from "./visual";
 
 const ABERTO = new Set(["em_andamento"]);
 
@@ -18,12 +18,50 @@ function passa(p: ProtocoloResumo, f: FiltroProtocolo) {
   return true;
 }
 
+type Periodo = "todos" | "hoje" | "7" | "30" | "90";
+type Ambiente = "todos" | "producao" | "teste";
+
+const PERIODOS: { valor: Periodo; rotulo: string }[] = [
+  { valor: "todos", rotulo: "Qualquer data" },
+  { valor: "hoje", rotulo: "Abertos hoje" },
+  { valor: "7", rotulo: "Últimos 7 dias" },
+  { valor: "30", rotulo: "Últimos 30 dias" },
+  { valor: "90", rotulo: "Últimos 90 dias" },
+];
+
+function noPeriodo(p: ProtocoloResumo, periodo: Periodo) {
+  if (periodo === "todos") return true;
+  const aberto = new Date(p.criada_em);
+  const inicio = new Date();
+  inicio.setHours(0, 0, 0, 0);
+  if (periodo !== "hoje") inicio.setDate(inicio.getDate() - Number(periodo) + 1);
+  return aberto >= inicio;
+}
+
+function Filtro({ rotulo, valor, aoMudar, children }: {
+  rotulo: string; valor: string; aoMudar: (v: string) => void; children: ReactNode;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+      {rotulo}
+      <select value={valor} onChange={(e) => aoMudar(e.target.value)}
+        className={"h-9 min-w-44 rounded-lg border border-border bg-card px-2.5 text-sm text-foreground shadow-xs transition-colors outline-none hover:border-zinc-300 focus:border-primary focus:ring-4 focus:ring-primary/15"
+          + (valor !== "todos" ? " border-primary/50 bg-primary/[0.04]" : "")}>
+        {children}
+      </select>
+    </label>
+  );
+}
+
 /** Administração › Protocolos: o suporte procura qualquer pedido e abre o resumo completo dele. */
 export default function Protocolos() {
   const [params, setParams] = useSearchParams();
   const [termo, setTermo] = useState(params.get("busca") ?? "");
   const busca = params.get("busca") ?? "";
   const filtro = (params.get("filtro") as FiltroProtocolo | null) ?? "todos";
+  const processo = params.get("processo") ?? "todos";
+  const periodo = (params.get("periodo") as Periodo | null) ?? "todos";
+  const ambiente = (params.get("ambiente") as Ambiente | null) ?? "todos";
   const [lista, setLista] = useState<ProtocoloResumo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const navegar = useNavigate();
@@ -42,10 +80,15 @@ export default function Protocolos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [termo]);
 
-  const mudar = (novo: { busca?: string; filtro?: FiltroProtocolo }) => {
-    const b = novo.busca ?? busca;
-    const f = novo.filtro ?? filtro;
-    setParams({ ...(b ? { busca: b } : {}), ...(f !== "todos" ? { filtro: f } : {}) }, { replace: true });
+  const mudar = (novo: { busca?: string; filtro?: FiltroProtocolo; processo?: string; periodo?: Periodo; ambiente?: Ambiente }) => {
+    const valores: Record<string, string> = {
+      busca: novo.busca ?? busca,
+      filtro: novo.filtro ?? filtro,
+      processo: novo.processo ?? processo,
+      periodo: novo.periodo ?? periodo,
+      ambiente: novo.ambiente ?? ambiente,
+    };
+    setParams(Object.fromEntries(Object.entries(valores).filter(([, v]) => v && v !== "todos")), { replace: true });
   };
 
   // clicar no número copia só o protocolo, para colar numa consulta no banco
@@ -58,8 +101,20 @@ export default function Protocolos() {
     }
   };
 
-  const visiveis = useMemo(() => (lista ?? []).filter((p) => passa(p, filtro)), [lista, filtro]);
-  const contagem = (f: FiltroProtocolo) => (lista ?? []).filter((p) => passa(p, f)).length;
+  // processos que aparecem na lista, para o filtro
+  const processos = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const p of lista ?? []) m.set(p.processo, p.nome_processo);
+    return [...m].sort(([a], [b]) => a.localeCompare(b));
+  }, [lista]);
+  // os filtros de processo, data e ambiente valem antes do de situação (que mostra as contagens)
+  const filtrados = useMemo(() => (lista ?? []).filter((p) =>
+    (processo === "todos" || p.processo === processo)
+    && noPeriodo(p, periodo)
+    && (ambiente === "todos" || (ambiente === "teste") === Boolean(p.teste))), [lista, processo, periodo, ambiente]);
+  const visiveis = useMemo(() => filtrados.filter((p) => passa(p, filtro)), [filtrados, filtro]);
+  const contagem = (f: FiltroProtocolo) => filtrados.filter((p) => passa(p, f)).length;
+  const comFiltro = processo !== "todos" || periodo !== "todos" || ambiente !== "todos" || filtro !== "todos";
 
   // Enter com um protocolo exato abre direto
   const procurar = (e: FormEvent) => {
@@ -86,6 +141,29 @@ export default function Protocolos() {
       </form>
 
       {lista && (
+        <div className="flex flex-wrap items-end gap-3">
+          <Filtro rotulo="Processo" valor={processo} aoMudar={(v) => mudar({ processo: v })}>
+            <option value="todos">Todos os processos</option>
+            {processos.map(([codigo, nome]) => <option key={codigo} value={codigo}>{codigo} · {nome}</option>)}
+          </Filtro>
+          <Filtro rotulo="Aberto em" valor={periodo} aoMudar={(v) => mudar({ periodo: v as Periodo })}>
+            {PERIODOS.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
+          </Filtro>
+          <Filtro rotulo="Tipo" valor={ambiente} aoMudar={(v) => mudar({ ambiente: v as Ambiente })}>
+            <option value="todos">Produção e teste</option>
+            <option value="producao">Só produção</option>
+            <option value="teste">Só teste (homologação)</option>
+          </Filtro>
+          {comFiltro && (
+            <button type="button" onClick={() => mudar({ filtro: "todos", processo: "todos", periodo: "todos", ambiente: "todos" })}
+              className="inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+              <X className="size-4" /> Limpar filtros
+            </button>
+          )}
+        </div>
+      )}
+
+      {lista && (
         <Segmentado<FiltroProtocolo> rotulo="Filtrar protocolos" valor={filtro} aoMudar={(f) => mudar({ filtro: f })}
           opcoes={[
             { valor: "todos", rotulo: "Todos", contagem: contagem("todos") },
@@ -102,8 +180,8 @@ export default function Protocolos() {
       )}
 
       {lista && visiveis.length === 0 && (
-        <Vazio icone={FileSearch} titulo={busca ? `Nada encontrado para “${busca}”.` : "Nenhum pedido aqui."}>
-          {busca ? "Confira o número do protocolo ou procure pelo nome de quem pediu." : "Os pedidos aparecem aqui assim que alguém envia um formulário."}
+        <Vazio icone={FileSearch} titulo={busca ? `Nada encontrado para “${busca}”.` : comFiltro ? "Nenhum pedido com esses filtros." : "Nenhum pedido aqui."}>
+          {busca ? "Confira o número do protocolo ou procure pelo nome de quem pediu." : comFiltro ? "Mude ou limpe os filtros." : "Os pedidos aparecem aqui assim que alguém envia um formulário."}
         </Vazio>
       )}
 
@@ -129,6 +207,7 @@ export default function Protocolos() {
                   <span className="flex min-w-0 items-center gap-2">
                     <SeloSigla>{p.processo}</SeloSigla>
                     <span className="truncate text-sm font-medium">{p.nome_processo}</span>
+                    {p.teste && <SeloTeste />}
                   </span>
                   <span className="truncate text-sm">{p.solicitante}</span>
                   <span className="flex min-w-0">

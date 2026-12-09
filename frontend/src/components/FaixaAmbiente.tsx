@@ -77,7 +77,8 @@ export function FaixaAmbiente({ trocavel = false }: { trocavel?: boolean }) {
     // a altura vira variável de CSS, para o que é "grudado" no topo descer junto
     document.documentElement.style.setProperty("--faixa", faixa ? `${ALTURA_FAIXA}px` : "0px");
     const base = document.title.replace(/^\[(HML|DEV)\] /, "");
-    document.title = faixa ? `[${faixa.sigla}] ${base}` : base;
+    // em desenvolvimento o título fica limpo; só a homologação ganha [HML]
+    document.title = faixa && faixa.sigla !== "DEV" ? `[${faixa.sigla}] ${base}` : base;
   }, [faixa]);
 
   if (!faixa) return null;

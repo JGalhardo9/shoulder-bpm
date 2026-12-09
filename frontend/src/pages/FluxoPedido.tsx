@@ -1,10 +1,12 @@
 /* Desenho BPMN do processo com o caminho do pedido pintado: feito, etapa atual, erro e o que falta.
-   Só para ver: sem arrastar nem rolar, sempre com o fluxo inteiro na tela. */
-import Viewer from "bpmn-js/lib/Viewer";
+   Só para ver: abre com o fluxo inteiro na tela; os botões dão zoom, arrastar o fundo move e
+   "Ampliar" deixa o desenho maior. Não se edita nada. */
+import Viewer from "bpmn-js/lib/NavigatedViewer";
 import "bpmn-js/dist/assets/diagram-js.css";
 import "bpmn-js/dist/assets/bpmn-js.css";
 import "bpmn-js/dist/assets/bpmn-font/css/bpmn-embedded.css";
-import { useEffect, useRef } from "react";
+import { Maximize2, Minimize2, Minus, Plus, Scan } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { idEtapa } from "@/construtor/bpmnParaDefinicao";
 import { cn } from "@/lib/utils";
 
@@ -34,10 +36,26 @@ export default function FluxoPedido({ xml, estados, caminho, className }: {
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<{ zoom: (z?: string | number, c?: string | { x: number; y: number }) => number } | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [ampliado, setAmpliado] = useState(false);
+
+  const caber = () => {
+    const c = canvasRef.current;
+    if (c) setZoom(c.zoom("fit-viewport", "auto"));
+  };
+  const mudarZoom = (fator: number) => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const box = ref.current!.getBoundingClientRect();
+    const novo = Math.min(4, Math.max(0.2, c.zoom() * fator));
+    setZoom(c.zoom(novo, { x: box.width / 2, y: box.height / 2 }));
+  };
 
   useEffect(() => {
-    const v = new Viewer({ container: ref.current! });
-    const caber = () => (v.get("canvas") as { zoom: (z: string, c: string) => void }).zoom("fit-viewport", "auto");
+    // sem a rodinha do mouse: ela continua rolando a página
+    const v = new Viewer({ container: ref.current!, zoomScroll: { enabled: false } } as ConstructorParameters<typeof Viewer>[0]);
+    canvasRef.current = v.get("canvas");
     const observador = new ResizeObserver(() => caber());
     v.importXML(xml)
       .then(() => {
@@ -82,14 +100,27 @@ export default function FluxoPedido({ xml, estados, caminho, className }: {
       .catch(() => undefined);
     return () => {
       observador.disconnect();
+      canvasRef.current = null;
       v.destroy();
     };
   }, [xml, estados, caminho]);
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <div className="overflow-hidden rounded-lg border border-border bg-white">
-        <div ref={ref} className="modelador-bpmn fluxo-pedido h-[420px] w-full" />
+      <div className="relative overflow-hidden rounded-lg border border-border bg-white">
+        <div ref={ref} className={cn("modelador-bpmn fluxo-pedido w-full cursor-grab transition-[height] duration-300 active:cursor-grabbing",
+          ampliado ? "h-[75vh]" : "h-[420px]")} />
+        <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded-lg border border-border bg-card/95 p-0.5 shadow-sm backdrop-blur">
+          <BotaoZoom titulo="Diminuir" onClick={() => mudarZoom(1 / 1.25)}><Minus /></BotaoZoom>
+          <span className="w-11 text-center text-xs tabular-nums text-muted-foreground">{Math.round(zoom * 100)}%</span>
+          <BotaoZoom titulo="Aumentar" onClick={() => mudarZoom(1.25)}><Plus /></BotaoZoom>
+          <span className="mx-0.5 h-5 w-px bg-border" />
+          <BotaoZoom titulo="Ver o fluxo inteiro" onClick={caber}><Scan /></BotaoZoom>
+          <BotaoZoom titulo={ampliado ? "Diminuir a área" : "Ampliar a área"} onClick={() => setAmpliado((a) => !a)}>
+            {ampliado ? <Minimize2 /> : <Maximize2 />}
+          </BotaoZoom>
+        </div>
+        <span className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-muted-foreground">Arraste para mover</span>
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {LEGENDA.map((l) => (
@@ -100,5 +131,14 @@ export default function FluxoPedido({ xml, estados, caminho, className }: {
         ))}
       </ul>
     </div>
+  );
+}
+
+function BotaoZoom({ titulo, onClick, children }: { titulo: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" title={titulo} aria-label={titulo} onClick={onClick}
+      className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground [&_svg]:size-4">
+      {children}
+    </button>
   );
 }

@@ -55,6 +55,7 @@ class ProtocoloResumo(BaseModel):
     criada_em: datetime
     atualizado_em: datetime
     alertas: int
+    teste: bool = False  # aberto na versão em homologação
 
 
 class Pessoa(BaseModel):
@@ -278,6 +279,7 @@ def _resumo(
         atualizado_em=_atualizado(inst),
         alertas=sum(1 for a in _alertas(inst, p, ativos, hoje) if a.nivel != "info")
         + (inst.status == Status.ERRO_AUTOMACAO),
+        teste=inst.teste,
     )
 
 

@@ -58,6 +58,7 @@ export default function Preencher() {
   // processo com mais de um início (ex.: a loja ou a supervisão): qual a pessoa escolheu
   const [inicio, setInicio] = useState<string | null>(null);
   const [escolherInicio, setEscolherInicio] = useState<Processo["inicios"] | null>(null);
+  const [variosInicios, setVariosInicios] = useState(false);
   const chave = inicio ? `${codigo}:${inicio}` : codigo;
   // lido ao abrir o formulário, antes de qualquer salvamento
   const [rascunho, setRascunho] = useState<Respostas | null>(null);
@@ -68,6 +69,7 @@ export default function Preencher() {
       .processo(codigo, inicio ?? undefined)
       .then((p) => {
         const inicios = p.inicios ?? [];
+        setVariosInicios(inicios.length > 1);
         if (!inicio && inicios.length > 1) {
           setEscolherInicio(inicios); // primeiro a pessoa diz por onde começa
           setProcesso(p);
@@ -115,6 +117,13 @@ export default function Preencher() {
     () => (naRevisao ? [] : (passos[passo]?.secoes.flatMap((s) => s.campos) ?? [])),
     [passos, passo, naRevisao],
   );
+
+  const voltar = () => {
+    window.scrollTo({ top: 0 });
+    if (passo > 0) setPasso((p) => p - 1);
+    else if (variosInicios) { setProcesso(null); setInicio(null); }
+    else navigate("/processos");
+  };
 
   if (erroGeral && !processo)
     return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{erroGeral}</p>;
@@ -347,11 +356,10 @@ export default function Preencher() {
 
       {/* ---------- ações ---------- */}
       <div className="sticky bottom-3 z-20 flex items-center gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-[0_12px_32px_-16px_rgba(0,0,0,0.25)] backdrop-blur">
-        {passo > 0 && (
-          <Button variant="outline" onClick={() => { setPasso((p) => p - 1); window.scrollTo({ top: 0 }); }}>
-            <ArrowLeft /> Voltar
-          </Button>
-        )}
+        {/* Voltar sempre aparece: aba anterior; na primeira, a escolha do início ou a lista de processos */}
+        <Button variant="outline" onClick={voltar}>
+          <ArrowLeft /> Voltar
+        </Button>
         <span className="ml-auto hidden items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
           <CloudCheck className="size-4" /> Rascunho salvo automaticamente
         </span>

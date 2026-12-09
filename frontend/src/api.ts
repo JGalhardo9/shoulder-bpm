@@ -538,6 +538,8 @@ export interface ProtocoloResumo {
   criada_em: string;
   atualizado_em: string;
   alertas: number;
+  /** Aberto na versão em homologação. */
+  teste?: boolean;
 }
 
 export interface AlertaSuporte {
