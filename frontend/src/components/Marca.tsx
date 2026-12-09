@@ -12,3 +12,16 @@ export function Marca({ compacta = false, className }: { compacta?: boolean; cla
     </span>
   );
 }
+
+/** Logo da Shoulder no menu lateral (pedido do Juliano, 09/12/2026); recolhido, só o símbolo. */
+export function MarcaShoulder({ compacta = false, className }: { compacta?: boolean; className?: string }) {
+  if (compacta)
+    return <img src="/marca/simbolo-shoulder.png" alt="Shoulder · BPM2" className={cn("h-8 w-auto", className)} />;
+  return (
+    <span className={cn("inline-flex items-center gap-2.5", className)}>
+      <img src="/marca/logo-shoulder.png" alt="Shoulder" className="h-5 w-auto" />
+      <span className="h-5 w-px bg-border" aria-hidden="true" />
+      <span className="text-[17px] font-semibold tracking-tight text-foreground">BPM2</span>
+    </span>
+  );
+}

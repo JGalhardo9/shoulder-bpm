@@ -25,7 +25,7 @@ import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
 import { FaixaAmbiente, trocarModo, useAmbiente } from "@/components/FaixaAmbiente";
 import { SinoAvisos } from "@/components/SinoAvisos";
-import { Marca } from "@/components/Marca";
+import { MarcaShoulder } from "@/components/Marca";
 import {
   Dica,
   DropdownMenu,
@@ -207,7 +207,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
         >
           <div className={cn("flex h-16 items-center justify-between px-5 pr-3", recolhido && "justify-center px-0")}>
             <Link to={naAdmin ? "/admin" : "/processos"} aria-label="Ir para a tela inicial">
-              <Marca compacta={recolhido} />
+              <MarcaShoulder compacta={recolhido} />
             </Link>
             {!recolhido && <SinoAvisos lado="bottom" />}
           </div>
@@ -259,7 +259,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* ---------- topo (celular) ---------- */}
           <header className="sticky top-[var(--faixa,0px)] z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur md:hidden">
-            <Link to="/processos" aria-label="Ir para a tela inicial"><Marca /></Link>
+            <Link to="/processos" aria-label="Ir para a tela inicial"><MarcaShoulder /></Link>
             <div className="flex items-center gap-1">
               <SinoAvisos />
               <button type="button" className="p-2" aria-label="Busca rápida" onClick={() => setBusca(true)}>
