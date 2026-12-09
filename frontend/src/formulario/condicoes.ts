@@ -45,6 +45,22 @@ export function avaliar(c: Condicao | null | undefined, r: Respostas): boolean {
 
 export const visivel = (campo: Campo, r: Respostas) => avaliar(campo.mostrarQuando, r);
 
+/** Data a `dias` de hoje, no formato do campo (aaaa-mm-dd), no fuso de quem está usando. */
+export function diaRelativo(dias: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const br = (iso: string) => iso.split("-").reverse().join("/");
+
+/** Data antes do mínimo ou depois do máximo do campo (em dias a partir de hoje). */
+export function foraDoLimite(c: Campo, valor: string): string | null {
+  if (c.dataMin != null && valor < diaRelativo(c.dataMin)) return `A data não pode ser antes de ${br(diaRelativo(c.dataMin))}.`;
+  if (c.dataMax != null && valor > diaRelativo(c.dataMax)) return `A data não pode ser depois de ${br(diaRelativo(c.dataMax))}.`;
+  return null;
+}
+
 export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, string> {
   const erros: Record<string, string> = {};
   for (const c of campos) {
@@ -58,6 +74,13 @@ export function errosDoPasso(campos: Campo[], r: Respostas): Record<string, stri
     if (c.obrigatorio && vazio(valor)) {
       erros[c.id] = c.tipo === "tabela" ? "Adicione pelo menos uma linha." : "Campo obrigatório.";
       continue;
+    }
+    if (c.tipo === "data" && typeof valor === "string" && valor) {
+      const fora = foraDoLimite(c, valor);
+      if (fora) {
+        erros[c.id] = fora;
+        continue;
+      }
     }
     if ((c.tipo === "texto" || c.tipo === "numero") && c.mascara && !vazio(valor) && !confere(String(valor), c.mascara)) {
       erros[c.id] = `Preencha no formato ${c.mascara}.`;

@@ -190,6 +190,14 @@ class RepositorioProcessosMemoria:
         self._homologadas.pop(codigo, None)
         self._envios.pop(codigo, None)
 
+    def incluir_exemplo(self, p: Processo) -> bool:
+        """Processo de exemplo novo, para quem já tinha o arquivo do protótipo de antes dele.
+        Não volta se o código já foi usado (inclusive por um processo apagado com pedidos)."""
+        if self.codigo_usado(p.codigo):
+            return False
+        self._versoes[p.codigo] = [p]
+        return True
+
     def salvar_rascunho(self, p: Processo) -> Processo:
         p = p.model_copy(update={"versao": self.proxima_versao(p.codigo)})
         self._rascunhos[p.codigo] = p

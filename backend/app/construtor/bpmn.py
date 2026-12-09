@@ -23,7 +23,11 @@ TIPO_BPMN = {
     TipoEtapa.AUTOMACAO: "serviceTask",
     TipoEtapa.AVISO: "sendTask",
     TipoEtapa.REGRA: "exclusiveGateway",
+    TipoEtapa.SUBPROCESSO: "callActivity",
 }
+# setas das atividades que não são o caminho normal (o construtor lê o rótulo)
+ROTULO_REPROVAR = "Reprovado"
+ROTULO_VENCER = "Prazo vencido"
 TAMANHO = {"startEvent": (36, 36), "endEvent": (36, 36), "exclusiveGateway": (50, 50)}
 TAMANHO_TAREFA = (120, 80)
 
@@ -36,9 +40,8 @@ INICIO_X = POOL_X + ROTULO_POOL + 70
 
 def _ordem(p: Processo) -> list[Etapa]:
     """Etapas em ordem de caminhada a partir do início (as soltas vão no fim)."""
-    inicio = next((e for e in p.etapas if e.tipo == TipoEtapa.INICIO), None)
     vistos: list[str] = []
-    fila = [inicio.id] if inicio else []
+    fila = [e.id for e in p.inicios()]
     while fila:
         atual = fila.pop(0)
         if atual in vistos or p.etapa(atual) is None:
@@ -49,8 +52,12 @@ def _ordem(p: Processo) -> list[Etapa]:
     return [e for i in vistos + resto if (e := p.etapa(i))]
 
 
-def _chave_raia(e: Etapa) -> str:
-    if e.tipo in (TipoEtapa.INICIO, TipoEtapa.FIM):
+def _chave_raia(e: Etapa, fim: str = "Solicitante") -> str:
+    if e.tipo == TipoEtapa.INICIO and e.responsavel:
+        return e.responsavel.descricao  # início feito por uma função (ex.: a supervisora)
+    if e.tipo == TipoEtapa.FIM:
+        return fim
+    if e.tipo == TipoEtapa.INICIO:
         return "Solicitante"
     if e.tipo in (TipoEtapa.APROVACAO, TipoEtapa.TAREFA):
         return e.responsavel.descricao if e.responsavel else "Responsável"
@@ -59,9 +66,16 @@ def _chave_raia(e: Etapa) -> str:
 
 def gerar(p: Processo) -> tuple[str, list[Raia]]:
     etapas = _ordem(p)
+    # o fim fica na raia de quem abre (o primeiro início)
+    inicios = p.inicios()
+    fim = _chave_raia(inicios[0]) if inicios else "Solicitante"
+
+    def _chave(e: Etapa) -> str:
+        return _chave_raia(e, fim)
+
     nomes_raia: list[str] = []
     for e in etapas:
-        k = _chave_raia(e)
+        k = _chave(e)
         if k not in nomes_raia:
             nomes_raia.append(k)
     # Solicitante primeiro e Sistema por último, como na leitura natural do fluxo
@@ -77,20 +91,22 @@ def gerar(p: Processo) -> tuple[str, list[Raia]]:
             resp = None
         else:
             modelo = next(
-                (e.responsavel for e in etapas if e.responsavel and _chave_raia(e) == nome), None
+                (e.responsavel for e in etapas if e.responsavel and _chave(e) == nome), None
             )
             resp = modelo.model_copy() if modelo else None
         raias.append(Raia(id=f"raia_{i}", nome=nome, responsavel=resp))
-    raia_de = {e.id: raias[nomes_raia.index(_chave_raia(e))].id for e in etapas}
+    raia_de = {e.id: raias[nomes_raia.index(_chave(e))].id for e in etapas}
 
-    # posições: coluna pela ordem, linha pela raia
+    # posições: coluna pela ordem (ou pela posição gravada na etapa), linha pela raia
     centro: dict[str, tuple[float, float]] = {}
     caixa: dict[str, tuple[float, float, float, float]] = {}
+    # posição gravada só vale se alguém a definiu (etapas antigas ficam todas em x = 0)
+    usa_posicao = any(e.posicao and e.posicao.x for e in etapas)
     for col, e in enumerate(etapas):
         tipo = TIPO_BPMN[e.tipo]
         w, h = TAMANHO.get(tipo, TAMANHO_TAREFA)
-        linha = nomes_raia.index(_chave_raia(e))
-        cx = INICIO_X + col * PASSO_X
+        linha = nomes_raia.index(_chave(e))
+        cx = INICIO_X + (e.posicao.x if usa_posicao and e.posicao else col) * PASSO_X
         cy = POOL_Y + linha * ALTURA_RAIA + ALTURA_RAIA / 2
         centro[e.id] = (cx, cy)
         caixa[e.id] = (cx - w / 2, cy - h / 2, w, h)
@@ -106,8 +122,12 @@ def gerar(p: Processo) -> tuple[str, list[Raia]]:
             prox = p.proxima(e.id)
             if prox and p.etapa(prox):
                 setas.append((f"seta_{len(setas) + 1}", e.id, prox, None))
+        for destino, rotulo in ((e.ao_reprovar, ROTULO_REPROVAR), (e.ao_vencer, ROTULO_VENCER)):
+            if destino and p.etapa(destino):
+                setas.append((f"seta_{len(setas) + 1}", e.id, destino, rotulo))
 
-    largura_pool = INICIO_X - POOL_X + max(len(etapas) - 1, 0) * PASSO_X + 120
+    colunas = max((c[0] + c[2] for c in caixa.values()), default=INICIO_X) - INICIO_X
+    largura_pool = INICIO_X - POOL_X + colunas + 120
     altura_pool = ALTURA_RAIA * len(raias)
     nome_pool = quoteattr(f"{p.codigo} {p.nome}")
 

@@ -15,7 +15,18 @@ class TipoEtapa(StrEnum):
     REGRA = "regra"
     AUTOMACAO = "automacao"
     AVISO = "aviso"
+    # inicia um pedido de outro processo (ex.: RHU.01 abre o RHU.03) e segue
+    SUBPROCESSO = "subprocesso"
     FIM = "fim"
+
+
+class AcessoCampo(StrEnum):
+    """O que a etapa faz com um campo do formulário."""
+
+    OCULTO = "oculto"  # não aparece
+    LEITURA = "leitura"  # aparece só para ver
+    EDITAVEL = "editavel"  # a pessoa pode preencher
+    OBRIGATORIO = "obrigatorio"  # a pessoa precisa preencher
 
 
 class TipoResponsavel(StrEnum):
@@ -77,6 +88,17 @@ class Etapa(Modelo):
     entao: str | None = None
     senao: str | None = None
     posicao: Posicao | None = None  # só para o desenho no construtor
+    # campos que a etapa mostra ou pede (id do campo -> acesso). No início, o que não está
+    # aqui segue o formulário; nas atividades humanas, o que não está aqui fica só para ver.
+    campos: dict[str, AcessoCampo] = {}
+    # atividade humana com prazo: vencido o prazo, a tarefa sai de quem estava e o pedido
+    # segue para esta etapa (o "escalonamento" do sistema antigo). Vazio = só marca atraso.
+    ao_vencer: str | None = None
+    # aprovação: reprovar vai para esta etapa (ex.: corrigir pendências, avisar o cancelamento)
+    # em vez de encerrar o pedido como reprovado
+    ao_reprovar: str | None = None
+    # iniciar processo: código do processo aberto; `parametros` = campo de lá -> dado daqui
+    processo_destino: str | None = None
 
 
 class TabelaExportacao(Modelo):
@@ -118,6 +140,11 @@ class Processo(Modelo):
     bpmn: str | None = None
     raias: list[Raia] = []
     exportacao: Exportacao = Exportacao()
+    # função que pode cancelar qualquer pedido (o "cancelamento forçado"; ex.: RH Rescisão)
+    funcao_cancelar: str | None = None
+
+    def inicios(self) -> list[Etapa]:
+        return [e for e in self.etapas if e.tipo == TipoEtapa.INICIO]
 
     def etapa(self, etapa_id: str) -> Etapa | None:
         return next((e for e in self.etapas if e.id == etapa_id), None)
@@ -136,15 +163,16 @@ class Processo(Modelo):
         destinos = [d for d in [self.proxima(etapa_id)] if d]
         if e and e.tipo == TipoEtapa.REGRA:
             destinos += [d for d in (e.entao, e.senao) if d]
+        if e:
+            destinos += [d for d in (e.ao_reprovar, e.ao_vencer) if d]
         return list(dict.fromkeys(destinos))
 
     def etapas_em_ordem(self) -> list[Etapa]:
         """Etapas na ordem do fluxo (seguindo as setas a partir do início), com os fins por
         último. A lista `etapas` fica na ordem em que as formas foram criadas no desenho,
         que não serve para mostrar ao usuário."""
-        inicio = next((e for e in self.etapas if e.tipo == TipoEtapa.INICIO), None)
         vistas: list[str] = []
-        fila = [inicio.id] if inicio else []
+        fila = [e.id for e in self.inicios()]
         while fila:
             atual = fila.pop(0)
             if atual in vistas or self.etapa(atual) is None:

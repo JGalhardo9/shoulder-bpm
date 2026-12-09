@@ -7,6 +7,7 @@ export type Elemento = any;
 const NOS = new Set([
   "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:UserTask", "bpmn:Task", "bpmn:ManualTask",
   "bpmn:SendTask", "bpmn:ReceiveTask", "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:ExclusiveGateway",
+  "bpmn:CallActivity",
 ]);
 /** Atividades feitas por pessoas (a função da raia). Send e receive task também ficam com a função. */
 const HUMANOS = new Set(["bpmn:UserTask", "bpmn:Task", "bpmn:ManualTask", "bpmn:SendTask", "bpmn:ReceiveTask"]);
@@ -22,8 +23,21 @@ export function idEtapa(idBpmn: string) {
 
 const TITULO_PADRAO: Record<TipoEtapa, string> = {
   inicio: "Início", fim: "Fim", tarefa: "Tarefa", aprovacao: "Aprovação",
-  automacao: "Automação", regra: "Decisão", aviso: "Aviso",
+  automacao: "Automação", regra: "Decisão", aviso: "Aviso", subprocesso: "Iniciar processo",
 };
+
+/** Setas de uma atividade que não são o caminho normal: o rótulo diz qual é. */
+export const ROTULO_REPROVAR = "Reprovado";
+export const ROTULO_VENCER = "Prazo vencido";
+const norm = (s: string | undefined) =>
+  (s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/** Para onde vai a seta: o caminho normal, "se reprovar" ou "se o prazo vencer". */
+export function papelDaSeta(rotulo: string | undefined): "normal" | "reprovar" | "vencer" {
+  const r = norm(rotulo);
+  if (r.startsWith("reprova") || r === "devolvido") return "reprovar";
+  if (r.startsWith("prazo") || r === "vencido") return "vencer";
+  return "normal";
+}
 
 function tipoEtapa(e: Elemento, anterior?: Etapa): TipoEtapa {
   switch (e.type) {
@@ -32,6 +46,7 @@ function tipoEtapa(e: Elemento, anterior?: Etapa): TipoEtapa {
     case "bpmn:ServiceTask":
     case "bpmn:ScriptTask": return "automacao";
     case "bpmn:ExclusiveGateway": return "regra";
+    case "bpmn:CallActivity": return "subprocesso";
     default: return anterior?.tipo === "aprovacao" ? "aprovacao" : "tarefa";
   }
 }
@@ -58,6 +73,7 @@ export function converter(
   }));
   const raiaPorId = new Map(raias.map((r) => [r.id, r]));
 
+  const varios = nos.filter((n) => n.type === "bpmn:StartEvent").length > 1;
   const etapas: Etapa[] = nos.map((n) => {
     const id = idEtapa(n.id);
     const ant = anteriores.get(id);
@@ -71,19 +87,34 @@ export function converter(
       const s = saidas.find((x) => (x.businessObject.name ?? "").trim().toLowerCase() === rotulo);
       return s ? idEtapa(s.businessObject.targetRef.id) : null;
     };
+    const alvoDoPapel = (papel: "reprovar" | "vencer") => {
+      const s = saidas.find((x) => papelDaSeta(x.businessObject.name) === papel && x.businessObject.targetRef);
+      return s ? idEtapa(s.businessObject.targetRef.id) : null;
+    };
+    // processo com mais de um início: quem abre por cada um é a função da raia em que ele está
+    const funcaoDaRaia = raia?.responsavel?.funcao ? { ...raia.responsavel, descricao: raia.nome } : null;
+    // prazo: aprovação começa com 2 dias úteis; tarefa começa sem prazo (pode ganhar um)
+    const prazo = ant && (ant.tipo === "aprovacao" || ant.tipo === "tarefa")
+      ? ant.prazoDiasUteis
+      : tipo === "aprovacao" ? 2 : null;
     return {
       id,
       tipo,
       titulo: n.businessObject.name || TITULO_PADRAO[tipo],
-      responsavel: humana && raia?.responsavel ? { ...raia.responsavel, descricao: raia.nome } : null,
-      // tarefa não tem prazo; aprovação tem prazo em dias úteis ou fica sem limite (null) até decidirem
-      prazoDiasUteis: tipo === "aprovacao" ? (ant?.tipo === "aprovacao" ? ant.prazoDiasUteis : 2) : null,
+      responsavel: humana && raia?.responsavel
+        ? { ...raia.responsavel, descricao: raia.nome }
+        : tipo === "inicio" && varios ? funcaoDaRaia : null,
+      prazoDiasUteis: humana ? prazo : null,
       procedure: tipo === "automacao" ? (ant?.procedure ?? null) : null,
-      parametros: tipo === "automacao" ? (ant?.parametros ?? {}) : {},
+      parametros: tipo === "automacao" || tipo === "subprocesso" ? (ant?.parametros ?? {}) : {},
       se: tipo === "regra" ? (ant?.se ?? null) : null,
       entao: tipo === "regra" ? alvo("sim") : null,
       senao: tipo === "regra" ? alvo("não") ?? alvo("nao") : null,
       posicao: null,
+      campos: humana || tipo === "inicio" ? (ant?.campos ?? {}) : {},
+      aoVencer: humana ? alvoDoPapel("vencer") : null,
+      aoReprovar: tipo === "aprovacao" ? alvoDoPapel("reprovar") : null,
+      processoDestino: tipo === "subprocesso" ? (ant?.processoDestino ?? null) : null,
     };
   });
 
@@ -94,6 +125,7 @@ export function converter(
     const de = s.businessObject.sourceRef;
     const para = s.businessObject.targetRef;
     if (!de || !para || de.$type === "bpmn:ExclusiveGateway") continue;
+    if (papelDaSeta(s.businessObject.name) !== "normal") continue; // "se reprovar" e "se o prazo vencer"
     const a = idEtapa(de.id);
     const b = idEtapa(para.id);
     if (!ids.has(a) || !ids.has(b) || vistos.has(a)) continue;

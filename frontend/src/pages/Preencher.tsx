@@ -55,14 +55,32 @@ export default function Preencher() {
   const [enviando, setEnviando] = useState(false);
   const [enviado, setEnviado] = useState(false);
   const navigate = useNavigate();
-  // lido uma única vez, antes de qualquer salvamento
-  const [rascunho] = useState(() => lerRascunho(codigo));
+  // processo com mais de um início (ex.: a loja ou a supervisão): qual a pessoa escolheu
+  const [inicio, setInicio] = useState<string | null>(null);
+  const [escolherInicio, setEscolherInicio] = useState<Processo["inicios"] | null>(null);
+  const chave = inicio ? `${codigo}:${inicio}` : codigo;
+  // lido ao abrir o formulário, antes de qualquer salvamento
+  const [rascunho, setRascunho] = useState<Respostas | null>(null);
   const [alterado, setAlterado] = useState(false);
 
   useEffect(() => {
     api
-      .processo(codigo)
+      .processo(codigo, inicio ?? undefined)
       .then((p) => {
+        const inicios = p.inicios ?? [];
+        if (!inicio && inicios.length > 1) {
+          setEscolherInicio(inicios); // primeiro a pessoa diz por onde começa
+          setProcesso(p);
+          return;
+        }
+        if (inicios.length === 0) {
+          setErroGeral("Você não pode abrir este processo. Fale com o RH ou com a TI.");
+          return;
+        }
+        setEscolherInicio(null);
+        // um início só: a API usa ele sem precisar dizer
+        const rascunho = lerRascunho(inicio ? `${codigo}:${inicio}` : codigo);
+        setRascunho(rascunho);
         const iniciais: Respostas = {};
         for (const passo of p.formulario.passos)
           for (const s of passo.secoes)
@@ -79,12 +97,12 @@ export default function Preencher() {
         setProcesso(p);
       })
       .catch(() => setErroGeral("Processo não encontrado."));
-  }, [codigo, rascunho]);
+  }, [codigo, inicio]);
 
   // salvamento automático do rascunho neste navegador (só depois de a pessoa mexer)
   useEffect(() => {
-    if (processo && alterado && !enviado) salvarRascunho(codigo, respostas);
-  }, [codigo, processo, respostas, alterado, enviado]);
+    if (processo && alterado && !enviado) salvarRascunho(chave, respostas);
+  }, [chave, processo, respostas, alterado, enviado]);
 
   const guardarRotulo = useCallback(
     (id: string, rotulo: string) => setRotulosLista((m) => (m[id] === rotulo ? m : { ...m, [id]: rotulo })),
@@ -101,6 +119,34 @@ export default function Preencher() {
   if (erroGeral && !processo)
     return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{erroGeral}</p>;
   if (!processo) return <div className="flex flex-col gap-4"><Skeleton className="h-44 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></div>;
+
+  if (escolherInicio)
+    return (
+      <div className="flex flex-col gap-6">
+        <Card className="gap-4">
+          <Link to="/processos" className="voltar self-start"><ArrowLeft aria-hidden="true" /> Processos</Link>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <SeloSigla>{processo.codigo}</SeloSigla>
+            {processo.homologacao && <SeloHomologacao rotulo={processo.homologacao} />}
+            {processo.area}
+          </div>
+          <h1 className="text-3xl font-semibold tracking-tight">{processo.nome}</h1>
+          <p className="text-muted-foreground">Por onde você quer começar?</p>
+        </Card>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {escolherInicio.map((i) => (
+            <button key={i.id} type="button" onClick={() => { setProcesso(null); setInicio(i.id); }}
+              className="group flex flex-col gap-2 rounded-xl border border-border bg-card p-5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md">
+              <span className="flex items-center justify-between gap-2 text-lg font-semibold">
+                {i.titulo}
+                <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+              </span>
+              {i.quem && <span className="text-sm text-muted-foreground">Quem abre: {i.quem}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
 
   const mudar = (id: string, valor: unknown, extras?: Record<string, unknown>) => {
     setAlterado(true);
@@ -139,9 +185,9 @@ export default function Preencher() {
     setEnviando(true);
     setErroGeral(null);
     try {
-      const { protocolo } = await api.enviar(codigo, respostas);
+      const { protocolo } = await api.enviar(codigo, respostas, inicio ?? undefined);
       setEnviado(true);
-      salvarRascunho(codigo, null);
+      salvarRascunho(chave, null);
       navigate(`/pedidos/${protocolo}`, { state: { enviado: true } });
     } catch (err) {
       if (err instanceof ErrosDeCampo) {
@@ -158,11 +204,15 @@ export default function Preencher() {
   };
 
   const descartar = () => {
-    salvarRascunho(codigo, null);
+    salvarRascunho(chave, null);
     window.location.reload();
   };
 
-  const etapasHumanas = processo.etapas.filter((e) => e.tipo !== "inicio" && e.tipo !== "fim");
+  // com desvios, o caminho depende das respostas: mostra só as atividades das pessoas
+  const comDesvios = processo.etapas.some((e) => e.tipo === "regra");
+  const etapasHumanas = processo.etapas.filter((e) =>
+    comDesvios ? e.tipo === "aprovacao" || e.tipo === "tarefa" : e.tipo !== "inicio" && e.tipo !== "fim",
+  );
 
   return (
     <div className="flex flex-col gap-6 pb-4">
@@ -257,6 +307,11 @@ export default function Preencher() {
               ))}
               <Card>
                 <h2 className="text-lg font-semibold">Depois de enviar</h2>
+                {comDesvios && (
+                  <p className="text-sm text-muted-foreground">
+                    Quais destas etapas acontecem depende das respostas (por exemplo, a forma de desligamento).
+                  </p>
+                )}
                 <ol className="flex flex-col">
                   {etapasHumanas.map((e, i) => {
                     const auto = e.tipo === "automacao";

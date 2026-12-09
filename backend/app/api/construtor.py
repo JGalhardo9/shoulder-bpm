@@ -13,8 +13,10 @@ from app.api.deps import (
     EdicaoLiberada,
     RepoUsuariosDep,
     SettingsDep,
+    UsuarioDep,
     UsuarioLogado,
     get_avisos,
+    get_enviador,
     get_repositorio_funcoes,
     usuario_dev,
 )
@@ -35,6 +37,7 @@ from app.construtor.erros import explicar
 from app.construtor.validacao import ProcedureInfo, verificar
 from app.exportacao.comandos import DadosPedido, montar
 from app.formularios.esquema import Campo, TipoCampo
+from app.infra.email import Destinatario
 from app.infra.processos_memoria import EmailSimulado, EnvioProducao
 from app.infra.usuarios import RegistroUsuario
 
@@ -367,10 +370,17 @@ def _destino(u: RegistroUsuario) -> str:
 
 
 def _enviar_email(
-    envio: EnvioProducao, para: list[RegistroUsuario], assunto: str, texto: str
+    envio: EnvioProducao, codigo: str, para: list[RegistroUsuario], assunto: str, texto: str
 ) -> None:
-    """Protótipo: o e-mail não sai, fica guardado no pedido de envio (no MVP, SMTP)."""
+    """Sai pelo SMTP (se configurado) e fica guardado no pedido de envio (aba Publicar)."""
     envio.emails.append(EmailSimulado([_destino(u) for u in para], assunto, texto, agora_local()))
+    get_enviador().enviar(
+        [Destinatario(u.nome, u.email) for u in para],
+        assunto,
+        texto,
+        protocolo=codigo,
+        link=f"/admin/construtor/{codigo}",
+    )
 
 
 def _envio_aberto_ou_409(repo: RepoDep, codigo: str) -> EnvioProducao:
@@ -420,7 +430,7 @@ def pedir_producao(
     for u in outros:
         get_avisos().registrar(u.login, "publicacao", titulo, texto, codigo)
     if outros:
-        _enviar_email(envio, outros, titulo, texto + "\n\n" + "\n".join(envio.mudancas))
+        _enviar_email(envio, codigo, outros, titulo, texto + "\n\n" + "\n".join(envio.mudancas))
     return _publicacao(repo, codigo, usuarios, eu)
 
 
@@ -447,7 +457,7 @@ def _avisar_decisao(
     para = _admins(usuarios, settings)
     if not any(u.login == envio.pedido_por for u in para):
         para += [u for u in usuarios.listar() if u.login == envio.pedido_por]
-    _enviar_email(envio, para, assunto, texto)
+    _enviar_email(envio, codigo, para, assunto, texto)
     if envio.pedido_por != eu.login:
         get_avisos().registrar(envio.pedido_por, "publicacao", assunto, texto, codigo)
 
@@ -612,7 +622,9 @@ def _no_catalogo(catalogo: CatalogoSimulado, campo: Campo) -> bool:
 
 
 @router.post("/construtor/processos/{codigo}/rascunho/opcoes")
-def opcoes_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -> list[Any]:
+def opcoes_na_previa(
+    codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep, usuario: UsuarioDep
+) -> list[Any]:
     """Pré-visualização: opções de uma lista ainda não salva (procedure simulada)."""
     try:
         campo = Campo.model_validate(pedido.campo)
@@ -623,13 +635,16 @@ def opcoes_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -
     if not _no_catalogo(catalogo, campo):
         return []
     try:
-        return [o.model_dump() for o in opcoes(catalogo, campo, pedido.valores)]
+        valores = {**pedido.valores, "$solicitante.login": usuario.login}
+        return [o.model_dump() for o in opcoes(catalogo, campo, valores)]
     except ProcedureNaoLiberada:  # parâmetro que o objeto não recebe: a verificação avisa
         return []
 
 
 @router.post("/construtor/processos/{codigo}/rascunho/consulta")
-def consulta_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep) -> dict[str, Any]:
+def consulta_na_previa(
+    codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep, usuario: UsuarioDep
+) -> dict[str, Any]:
     """Pré-visualização: roda o botão de consulta de um campo ainda não salvo (simulado)."""
     try:
         campo = Campo.model_validate(pedido.campo)
@@ -639,7 +654,8 @@ def consulta_na_previa(codigo: str, pedido: PedidoOpcoes, catalogo: CatalogoDep)
     if not (botao or le_um_valor(campo)) or not _no_catalogo(catalogo, campo):
         return {"encontrado": False, "valores": {}}
     try:
-        return consultar(catalogo, campo, pedido.valores).model_dump()
+        valores = {**pedido.valores, "$solicitante.login": usuario.login}
+        return consultar(catalogo, campo, valores).model_dump()
     except ProcedureNaoLiberada:  # parâmetro que o objeto não recebe: a verificação avisa
         return {"encontrado": False, "valores": {}}
 

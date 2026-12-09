@@ -58,7 +58,9 @@ class Tarefa:
     responsavel_descricao: str
     criada_em: datetime
     prazo: date | None
-    status: str = "aberta"  # aberta, concluida, cancelada (o pedido foi cancelado)
+    # aberta, concluida, cancelada (o pedido foi cancelado), vencida (o prazo venceu e o
+    # pedido seguiu para outra etapa)
+    status: str = "aberta"
     decisao: str | None = None  # aprovado, reprovado, concluido
     observacao: str | None = None
     concluida_por: str | None = None
@@ -108,6 +110,7 @@ class Instancia:
     tarefas: list[Tarefa] = field(default_factory=list)
     execucoes: list[Execucao] = field(default_factory=list)
     teste: bool = False  # criado na versão de homologação, para testar o processo
+    inicio: str | None = None  # por qual início o pedido foi aberto (processo com mais de um)
 
     def tarefa_aberta(self) -> Tarefa | None:
         return next((t for t in self.tarefas if t.status == "aberta"), None)
@@ -161,7 +164,13 @@ class Motor:
         ao_mudar: Callable[[Processo, "Instancia"], None] = lambda _p, _i: None,
         ao_criar_tarefa: Callable[["Tarefa", "Instancia"], None] = lambda _t, _i: None,
         ao_encerrar_por_erro: Callable[["Instancia"], None] = lambda _i: None,
+        iniciar_processo: Callable[[str, dict[str, Any], "Instancia"], str | None] = (
+            lambda _c, _d, _i: None
+        ),
     ) -> None:
+        # etapa "iniciar processo": abre o pedido do outro processo e devolve o protocolo
+        # (None = o processo não existe ou não está publicado; a etapa só fica no histórico)
+        self._iniciar_processo = iniciar_processo
         # avisa quem pediu que o pedido foi encerrado por erro
         self._ao_encerrar_por_erro = ao_encerrar_por_erro
         # avisa os responsáveis (no protótipo, o aviso dentro do sistema; no MVP, também e-mail)
@@ -178,11 +187,16 @@ class Motor:
 
     # ----- entrada -----
 
-    def iniciar(self, processo: Processo, inst: Instancia) -> None:
+    def iniciar(self, processo: Processo, inst: Instancia, inicio: str | None = None) -> None:
+        """`inicio`: qual início usar, quando o processo tem mais de um (padrão: o primeiro)."""
         inst.eventos.append(
             Evento(self._agora(), "enviado", "Solicitação enviada", usuario=inst.solicitante)
         )
-        inicio = next((e.id for e in processo.etapas if e.tipo == TipoEtapa.INICIO), None)
+        inicios = [e.id for e in processo.inicios()]
+        if inicio is not None and inicio not in inicios:
+            raise DecisaoInvalida("Este início não existe no processo.")
+        inicio = inicio or (inicios[0] if inicios else None)
+        inst.inicio = inicio
         primeira = processo.proxima(inicio) if inicio else processo.etapas[0].id
         self._avancar(processo, inst, primeira)
         self._ao_mudar(processo, inst)
@@ -196,7 +210,9 @@ class Motor:
         observacao: str | None,
         usuario: str,
         versao_lida: int,
+        dados: Mapping[str, Any] | None = None,
     ) -> None:
+        """`dados`: os campos que a pessoa preencheu nesta etapa (já conferidos pela API)."""
         tarefa = next((t for t in inst.tarefas if t.id == tarefa_id), None)
         if tarefa is None:
             raise DecisaoInvalida("Tarefa não encontrada.")
@@ -227,18 +243,58 @@ class Motor:
         tarefa.concluida_por = usuario
         tarefa.concluida_em = agora
         tarefa.versao += 1
+        if dados:
+            inst.dados.update(dados)
 
         if decisao == "reprovado":
+            fim = "devolvido" if etapa.ao_reprovar else "reprovado"
             inst.eventos.append(
-                Evento(agora, "reprovado", f"{etapa.titulo}: reprovado", obs, usuario, etapa.id)
+                Evento(agora, "reprovado", f"{etapa.titulo}: {fim}", obs, usuario, etapa.id)
             )
-            self._encerrar(inst, Status.REPROVADA, "Solicitação reprovada")
+            if etapa.ao_reprovar:
+                self._avancar(processo, inst, etapa.ao_reprovar)
+            else:
+                self._encerrar(inst, Status.REPROVADA, "Solicitação reprovada")
             self._ao_mudar(processo, inst)
             return
         titulo = f"{etapa.titulo}: aprovado" if decisao == "aprovado" else f"{etapa.titulo}: feito"
         inst.eventos.append(Evento(agora, "aprovado", titulo, obs, usuario, etapa.id))
         self._avancar(processo, inst, processo.proxima(etapa.id))
         self._ao_mudar(processo, inst)
+
+    def vencer_prazo(
+        self, processo: Processo, inst: Instancia, hoje: date, forcar: bool = False
+    ) -> bool:
+        """Prazo vencido numa etapa com "se o prazo vencer": a tarefa sai de quem estava e o
+        pedido segue para a etapa indicada. `forcar` (só para demonstrar) não olha a data.
+
+        Devolve se o pedido mudou.
+        """
+        if inst.status != Status.EM_ANDAMENTO:
+            return False
+        tarefa = inst.tarefa_aberta()
+        etapa = processo.etapa(tarefa.etapa_id) if tarefa else None
+        if tarefa is None or etapa is None or not etapa.ao_vencer:
+            return False
+        if not forcar and (tarefa.prazo is None or tarefa.prazo >= hoje):
+            return False
+        destino = processo.etapa(etapa.ao_vencer)
+        agora = self._agora()
+        tarefa.status = "vencida"
+        tarefa.concluida_em = agora
+        tarefa.versao += 1
+        inst.eventos.append(
+            Evento(
+                agora,
+                "vencido",
+                f"{etapa.titulo}: prazo vencido",
+                f"Seguiu para “{destino.titulo}”." if destino else None,
+                etapa_id=etapa.id,
+            )
+        )
+        self._avancar(processo, inst, etapa.ao_vencer)
+        self._ao_mudar(processo, inst)
+        return True
 
     def _tarefa_aberta(self, inst: Instancia, tarefa_id: int, versao_lida: int) -> Tarefa:
         tarefa = next((t for t in inst.tarefas if t.id == tarefa_id), None)
@@ -338,6 +394,9 @@ class Motor:
                 case TipoEtapa.AUTOMACAO:
                     if not self._automacao(etapa, inst):
                         return
+                    etapa_id = processo.proxima(etapa.id)
+                case TipoEtapa.SUBPROCESSO:
+                    self._subprocesso(etapa, inst)
                     etapa_id = processo.proxima(etapa.id)
                 case TipoEtapa.APROVACAO | TipoEtapa.TAREFA:
                     self._criar_tarefa(etapa, inst)
@@ -448,10 +507,27 @@ class Motor:
         )
         return True
 
+    def _subprocesso(self, etapa: Etapa, inst: Instancia) -> None:
+        codigo = etapa.processo_destino or ""
+        dados = {campo: self._valor(origem, inst) for campo, origem in etapa.parametros.items()}
+        dados = {k: v for k, v in dados.items() if v not in (None, "", [])}
+        protocolo = self._iniciar_processo(codigo, dados, inst) if codigo else None
+        if protocolo:
+            titulo, detalhe = f"{etapa.titulo}: aberto o pedido #{protocolo}", codigo
+        else:
+            titulo = f"{etapa.titulo}: não aberto"
+            detalhe = f"O processo {codigo or '(sem código)'} ainda não está publicado."
+        inst.eventos.append(Evento(self._agora(), "subprocesso", titulo, detalhe, None, etapa.id))
+
     # ----- apoio -----
 
     def _valor(self, origem: str, inst: Instancia) -> Any:
-        sistema = {"$protocolo": inst.protocolo, "$solicitante": inst.solicitante}
+        sistema = {
+            "$protocolo": inst.protocolo,
+            "$solicitante": inst.solicitante,
+            "$processo": inst.processo,
+            "$hoje": self._agora().date().isoformat(),
+        }
         return sistema[origem] if origem in sistema else inst.dados.get(origem)
 
     def _encerrar(self, inst: Instancia, status: str, titulo: str) -> None:

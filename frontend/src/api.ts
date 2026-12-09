@@ -131,6 +131,24 @@ export interface AcessoLog {
   ip: string | null;
 }
 
+export interface EmailEnviado {
+  id: number;
+  em: string;
+  para: { nome: string; email: string | null }[];
+  assunto: string;
+  texto: string;
+  protocolo: string | null;
+  link: string | null;
+  situacao: "simulado" | "enviando" | "enviado" | "erro" | "sem_destinatario";
+  erro: string | null;
+  desviado_para: string | null;
+}
+
+export interface EmailsAdmin {
+  config: { smtp: boolean; servidor: string | null; remetente: string; desvio: string | null };
+  emails: EmailEnviado[];
+}
+
 export interface EventoUsuario {
   em: string;
   por: string;
@@ -226,6 +244,9 @@ export interface Campo {
   colunas: Campo[];
   /** Texto curto com formato: 0 = número, A = letra, * = os dois (ex.: CPF "000.000.000-00"). */
   mascara?: string | null;
+  /** Data: limites em dias a partir de hoje (0 = hoje, 1 = amanhã, 30 = daqui a 30 dias). */
+  dataMin?: number | null;
+  dataMax?: number | null;
 }
 
 export interface Passo {
@@ -233,7 +254,11 @@ export interface Passo {
   secoes: { titulo: string | null; campos: Campo[] }[];
 }
 
-export type TipoEtapa = "inicio" | "aprovacao" | "tarefa" | "regra" | "automacao" | "aviso" | "fim";
+export type TipoEtapa =
+  | "inicio" | "aprovacao" | "tarefa" | "regra" | "automacao" | "aviso" | "subprocesso" | "fim";
+
+/** O que a etapa faz com um campo: esconde, mostra só para ver, deixa preencher ou exige. */
+export type AcessoCampo = "oculto" | "leitura" | "editavel" | "obrigatorio";
 
 export interface Etapa {
   id: string;
@@ -247,6 +272,14 @@ export interface Etapa {
   entao: string | null;
   senao: string | null;
   posicao: { x: number; y: number } | null;
+  /** Campos por etapa: no início, o que não está aqui segue o formulário; nas atividades, fica só para ver. */
+  campos?: Record<string, AcessoCampo>;
+  /** Vencido o prazo, o pedido segue para esta etapa (a tarefa sai de quem estava). */
+  aoVencer?: string | null;
+  /** Aprovação: reprovar vai para esta etapa em vez de encerrar o pedido. */
+  aoReprovar?: string | null;
+  /** Iniciar processo: código do processo aberto (os campos vão em `parametros`: campo de lá → dado daqui). */
+  processoDestino?: string | null;
 }
 
 export type TipoResponsavel = "funcao" | "solicitante" | "gerente_loja" | "usuarios" | "procedure" | "grupo";
@@ -277,6 +310,10 @@ export interface Processo extends ProcessoResumo {
   bpmn: string | null;
   raias: Raia[];
   exportacao: Exportacao;
+  /** Função que pode cancelar qualquer pedido (o cancelamento forçado). */
+  funcaoCancelar?: string | null;
+  /** Os inícios que a pessoa pode usar (só na tela de preencher). */
+  inicios?: { id: string; titulo: string; quem: string | null }[];
 }
 
 /** Destino de uma tabela: chave = id do campo ou dado do sistema ($protocolo, $linha…). */
@@ -422,6 +459,10 @@ export interface TarefaAberta {
   pegada_por: string | null;
   pegada_por_mim: boolean;
   pegada_em: string | null;
+  /** Campos que a pessoa preenche nesta etapa (vazio = só decidir) e os dados do pedido. */
+  formulario?: { passos: Passo[] } | null;
+  valores?: Record<string, unknown>;
+  prazo?: string | null;
 }
 
 export interface PedidoResumo {
@@ -582,7 +623,10 @@ export const api = {
   logout: () => requisicao<{ ok: boolean }>("/auth/logout", { method: "POST" }),
   processos: (q = "") =>
     requisicao<ProcessoResumo[]>(`/api/processos?q=${encodeURIComponent(q)}`),
-  processo: (codigo: string) => requisicao<Processo>(`/api/processos/${encodeURIComponent(codigo)}`),
+  processo: (codigo: string, inicio?: string) =>
+    requisicao<Processo>(
+      `/api/processos/${encodeURIComponent(codigo)}` + (inicio ? `?inicio=${encodeURIComponent(inicio)}` : ""),
+    ),
   consulta: (codigo: string, campo: string, valores: Record<string, string>) =>
     requisicao<RespostaConsulta>(
       `/api/processos/${encodeURIComponent(codigo)}/campos/${campo}/consulta?` + new URLSearchParams(valores).toString(),
@@ -592,16 +636,16 @@ export const api = {
       `/api/processos/${encodeURIComponent(codigo)}/campos/${campo}/opcoes?` +
         new URLSearchParams(coluna ? { ...valores, coluna } : valores).toString(),
     ),
-  enviar: (codigo: string, respostas: Record<string, unknown>) =>
+  enviar: (codigo: string, respostas: Record<string, unknown>, inicio?: string) =>
     requisicao<SolicitacaoCriada>(`/api/processos/${encodeURIComponent(codigo)}/solicitacoes`, {
       method: "POST",
-      body: JSON.stringify({ respostas }),
+      body: JSON.stringify({ respostas, inicio: inicio ?? null }),
     }),
   minhasTarefas: () => requisicao<TarefaResumo[]>("/api/tarefas/minhas"),
-  decidir: (tarefa: number, decisao: string, observacao: string, versao: number) =>
+  decidir: (tarefa: number, decisao: string, observacao: string, versao: number, dados: Record<string, unknown> = {}) =>
     requisicao<Pedido>(`/api/tarefas/${tarefa}/decisao`, {
       method: "POST",
-      body: JSON.stringify({ decisao, observacao, versao }),
+      body: JSON.stringify({ decisao, observacao, versao, dados }),
     }),
   pegarTarefa: (tarefa: number, versao: number) =>
     requisicao<Pedido>(`/api/tarefas/${tarefa}/pegar`, { method: "POST", body: JSON.stringify({ versao }) }),
@@ -710,9 +754,12 @@ export const api = {
       body: JSON.stringify({ funcoes }),
     }),
   logAcessos: () => requisicao<AcessoLog[]>("/api/admin/acessos"),
+  emails: () => requisicao<EmailsAdmin>("/api/admin/emails"),
   protocolos: (busca: string, filtro: FiltroProtocolo) =>
     requisicao<ProtocoloResumo[]>(`/api/admin/protocolos?${new URLSearchParams({ busca, filtro })}`),
   suporte: (protocolo: string) => requisicao<Suporte>(`/api/admin/protocolos/${encodeURIComponent(protocolo)}`),
+  vencerPrazo: (protocolo: string) =>
+    requisicao<Suporte>(`/api/admin/protocolos/${encodeURIComponent(protocolo)}/vencer-prazo`, { method: "POST" }),
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),
   removerUsuario: (id: number) => semCorpo(`/api/admin/usuarios/${id}`, "DELETE"),
   funcoes: () => requisicao<Funcao[]>("/api/admin/funcoes"),

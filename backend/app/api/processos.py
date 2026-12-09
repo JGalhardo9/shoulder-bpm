@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 
-from app.api import deps
+from app.api import deps, emails_pedido
 from app.api.deps import (
     RepoFuncoesDep,
     RepoUsuariosDep,
@@ -20,7 +20,8 @@ from app.api.deps import (
     VerHomologacaoDep,
 )
 from app.catalogo.simulado import CatalogoSimulado, Linha
-from app.construtor.definicao import Processo
+from app.construtor.acesso import formulario_do_inicio
+from app.construtor.definicao import Etapa, Processo
 from app.exportacao.comandos import DadosPedido, ExportadorSimulado, montar
 from app.formularios.condicoes import avaliar, valor_por_condicao
 from app.formularios.esquema import Campo, Exibicao, FonteLista, Formulario, TipoCampo
@@ -30,7 +31,7 @@ from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.lojas import RepositorioLojasMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuarios
-from app.motor.motor import Instancia, Motor, Tarefa
+from app.motor.motor import DecisaoInvalida, Evento, Instancia, Motor, Tarefa
 
 router = APIRouter(prefix="/api", tags=["workspace"])
 
@@ -97,6 +98,7 @@ def criar_motor(
                 f"{nome} · #{inst.protocolo}",
                 inst.protocolo,
             )
+        emails_pedido.tarefa_nova(t, inst, nome, usuarios)
 
     def avisar_encerrado(inst: Instancia) -> None:
         deps.get_avisos().registrar(
@@ -106,6 +108,36 @@ def criar_motor(
             "Deu um erro no sistema. Abra um chamado com a TI para resolver.",
             inst.protocolo,
         )
+        p = repo.obter_versao(inst.processo, inst.versao_processo)
+        emails_pedido.erro_automacao(inst, p.nome if p else inst.processo, usuarios)
+
+    def iniciar_processo(codigo: str, dados: dict[str, Any], origem: Instancia) -> str | None:
+        """Etapa "iniciar processo": abre um pedido do outro processo em nome de quem pediu
+        o original. O processo ainda não publicado (ex.: RHU.03) só fica no histórico."""
+        destino = repo.obter(codigo, homologacao=origem.teste) or repo.obter(codigo)
+        if destino is None:
+            return None
+        ids = {c.id for c in destino.formulario.campos()}
+        nova = repo.nova_instancia(
+            destino,
+            origem.solicitante,
+            {k: v for k, v in dados.items() if k in ids},
+            agora_local(),
+        )
+        nova.teste = nova.teste or origem.teste
+        criar_motor(repo, catalogo, usuarios, funcoes).iniciar(destino, nova)
+        nova.eventos.insert(
+            0,
+            Evento(
+                agora_local(),
+                "subprocesso",
+                f"Aberto pelo pedido #{origem.protocolo}",
+                origem.processo,
+            ),
+        )
+        if usuarios is not None:
+            emails_pedido.apos_acao(nova, destino.nome, 0, usuarios)
+        return nova.protocolo
 
     return Motor(
         executor=catalogo,
@@ -116,7 +148,40 @@ def criar_motor(
         ao_mudar=exportar_pedido,
         ao_criar_tarefa=avisar_tarefa,
         ao_encerrar_por_erro=avisar_encerrado,
+        iniciar_processo=iniciar_processo,
     )
+
+
+def vencer_prazos(
+    repo: RepositorioProcessosMemoria,
+    catalogo: CatalogoSimulado,
+    usuarios: RepositorioUsuarios,
+    funcoes: RepositorioFuncoesMemoria,
+    protocolo: str | None = None,
+) -> list[str]:
+    """Etapas com prazo vencido e "se o prazo vencer, ir para": o pedido segue sozinho.
+
+    Roda de tempos em tempos (job da API). Com `protocolo`, força só aquele pedido, sem olhar
+    a data (o botão "Simular prazo vencido" do suporte, só em desenvolvimento).
+    Devolve os protocolos que mudaram.
+    """
+    hoje = agora_local().date()
+    motor = criar_motor(repo, catalogo, usuarios, funcoes)
+    mudaram = []
+    alvo = [repo.instancia(protocolo)] if protocolo else repo.todas_instancias()
+    for inst in alvo:
+        if inst is None:
+            continue
+        p = repo.obter_versao(inst.processo, inst.versao_processo)
+        if p is None:
+            continue
+        antes = len(inst.eventos)
+        if motor.vencer_prazo(p, inst, hoje, forcar=protocolo is not None):
+            nomes = {u.login: u.nome for u in usuarios.listar()}
+            avisar_historico(inst, p.nome, antes, "", nomes)
+            emails_pedido.apos_acao(inst, p.nome, antes, usuarios)
+            mudaram.append(inst.protocolo)
+    return mudaram
 
 
 # o que já tem aviso próprio (tarefa nova, cancelado, erro) ou foi feito por quem pediu
@@ -160,6 +225,42 @@ class OpcaoLista(BaseModel):
 
 class Envio(BaseModel):
     respostas: dict[str, Any]
+    inicio: str | None = None  # processo com mais de um início: qual a pessoa escolheu
+
+
+class InicioSaida(BaseModel):
+    id: str
+    titulo: str
+    quem: str | None  # a função que abre por aqui (vazio = qualquer pessoa)
+
+
+def pode_iniciar(inicio: Etapa, usuario: UsuarioLogado, funcoes: RepositorioFuncoesMemoria) -> bool:
+    """Início com função: só os membros dela (e os admins) abrem por ele."""
+    r = inicio.responsavel
+    if usuario.eh_dev or r is None or not r.funcao:
+        return True
+    return usuario.login in funcoes.membros(r.funcao)
+
+
+def inicio_do_envio(
+    p: Processo, escolhido: str | None, usuario: UsuarioLogado, funcoes: RepositorioFuncoesMemoria
+) -> Etapa:
+    inicios = p.inicios()
+    if not inicios:
+        raise HTTPException(status.HTTP_409_CONFLICT, "O processo não tem início.")
+    meus = [e for e in inicios if pode_iniciar(e, usuario, funcoes)]
+    if escolhido is None:
+        if not meus:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Você não pode abrir este processo.")
+        return meus[0]
+    inicio = next((e for e in inicios if e.id == escolhido), None)
+    if inicio is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Início não encontrado")
+    if inicio not in meus:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Você não pode abrir o processo por este início."
+        )
+    return inicio
 
 
 class SolicitacaoCriada(BaseModel):
@@ -194,9 +295,13 @@ def _ler(catalogo: CatalogoSimulado, fonte: FonteLista, valores: dict[str, Any])
         if any(v in (None, "") for v in params.values()):
             return []  # falta preencher o campo de que ele depende
         return catalogo.ler(fonte.procedure, fonte.objeto, params)
+
+    def fixo(v: str | None) -> Any:
+        # valor do sistema no filtro (ex.: $solicitante.login): quem chama o põe em `valores`
+        return valores.get(v) if v and v.startswith("$") else (v or "")
+
     filtros = [
-        (f.coluna, f.op, valores.get(f.campo) if f.campo else (f.valor or ""))
-        for f in fonte.filtros
+        (f.coluna, f.op, valores.get(f.campo) if f.campo else fixo(f.valor)) for f in fonte.filtros
     ]
     if any(v in (None, "") for _c, _o, v in filtros):
         return []  # o filtro depende de um componente ainda vazio
@@ -305,6 +410,18 @@ def _conferir_listas(
     return erros
 
 
+def recalcular_valores(form: Formulario, respostas: dict[str, Any]) -> None:
+    """Valor que depende de outra resposta: o servidor refaz a conta (na escolha única,
+    com uma regra atendida só a opção dela aparece na tela, então ela também manda)."""
+    for c in form.campos():
+        if c.valores_por_condicao and (c.somente_leitura or c.tipo == TipoCampo.ESCOLHA_UNICA):
+            achou, valor = valor_por_condicao(
+                [(r.se, r.valor) for r in c.valores_por_condicao], respostas
+            )
+            if achou:
+                respostas[c.id] = valor
+
+
 # ---------- rotas ----------
 
 
@@ -330,10 +447,26 @@ def listar_processos(
 
 @router.get("/processos/{codigo}")
 def obter_processo(
-    codigo: str, usuario: UsuarioDep, homologacao: VerHomologacaoDep, repo: RepoDep
+    codigo: str,
+    usuario: UsuarioDep,
+    homologacao: VerHomologacaoDep,
+    repo: RepoDep,
+    funcoes: RepoFuncoesDep,
+    inicio: str | None = None,
 ) -> dict[str, Any]:
+    """`inicio`: o formulário como ele aparece por aquele início (campos por etapa)."""
     p = obter_processo_ou_404(repo, codigo, homologacao)
     dados = p.model_dump(by_alias=True)
+    meus = [e for e in p.inicios() if pode_iniciar(e, usuario, funcoes)]
+    dados["inicios"] = [
+        InicioSaida(
+            id=e.id, titulo=e.titulo, quem=e.responsavel.descricao if e.responsavel else None
+        ).model_dump()
+        for e in meus
+    ]
+    escolhido = next((e for e in meus if e.id == inicio), meus[0] if meus else None)
+    if escolhido is not None:
+        dados["formulario"] = formulario_do_inicio(p, escolhido).model_dump(by_alias=True)
     # versão em homologação (só admins): a tela mostra o selo; o pedido sai como teste
     dados["homologacao"] = (
         repo.rotulo_do_rascunho(codigo, p) if repo.homologacao(codigo) is p else None
@@ -362,6 +495,7 @@ def opcoes_do_campo(
     if campo.tipo != TipoCampo.LISTA or campo.lista is None or le_um_valor(campo):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma lista")
     valores = {k: v for k, v in request.query_params.items() if k != "coluna"}
+    valores["$solicitante.login"] = _u.login
     return opcoes(catalogo, campo, valores)
 
 
@@ -378,7 +512,7 @@ def consulta_do_campo(
     campo = _campo(obter_processo_ou_404(repo, codigo, homologacao).formulario, campo_id, None)
     if not (campo.tipo == TipoCampo.CONSULTA and campo.lista) and not le_um_valor(campo):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Este campo não é uma consulta")
-    return consultar(catalogo, campo, dict(request.query_params))
+    return consultar(catalogo, campo, {**request.query_params, "$solicitante.login": _u.login})
 
 
 @router.post("/processos/{codigo}/solicitacoes", status_code=status.HTTP_201_CREATED)
@@ -393,27 +527,26 @@ def enviar_solicitacao(
     funcoes: RepoFuncoesDep,
 ) -> SolicitacaoCriada:
     p = obter_processo_ou_404(repo, codigo, homologacao)
-    form = p.formulario
+    inicio = inicio_do_envio(p, envio.inicio, usuario, funcoes)
+    form = formulario_do_inicio(p, inicio)
     respostas = dict(envio.respostas)
+    respostas["$solicitante.login"] = usuario.login
 
     for c in form.campos():  # somente leitura: o servidor decide o valor
         if c.somente_leitura:
             respostas[c.id] = _valor_sistema(c.padrao, usuario)  # sem padrão: vem da lista
-    # valor que depende de outra resposta: o servidor refaz a conta (na escolha única,
-    # com uma regra atendida só a opção dela aparece na tela, então ela também manda)
-    for c in form.campos():
-        if c.valores_por_condicao and (c.somente_leitura or c.tipo == TipoCampo.ESCOLHA_UNICA):
-            achou, valor = valor_por_condicao(
-                [(r.se, r.valor) for r in c.valores_por_condicao], respostas
-            )
-            if achou:
-                respostas[c.id] = valor
-
+    recalcular_valores(form, respostas)
     erros = _conferir_listas(form, respostas, catalogo)
+    # de novo: a regra pode depender de um campo que a lista acabou de preencher
+    recalcular_valores(form, respostas)
     erros |= {k: v for k, v in validar_respostas(form, respostas).items() if k not in erros}
     if erros:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"campos": erros})
 
     inst = repo.nova_instancia(p, usuario.login, limpar_respostas(form, respostas), agora_local())
-    criar_motor(repo, catalogo, usuarios, funcoes).iniciar(p, inst)
+    try:
+        criar_motor(repo, catalogo, usuarios, funcoes).iniciar(p, inst, inicio.id)
+    except DecisaoInvalida as erro:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
+    emails_pedido.apos_acao(inst, p.nome, 0, usuarios)
     return SolicitacaoCriada(protocolo=inst.protocolo)

@@ -16,7 +16,10 @@ import {
   CircleDot,
   Cog,
   Diamond,
+  ExternalLink,
   Hand,
+  Plus,
+  X,
   Maximize2,
   SquareUser,
   Undo2,
@@ -28,13 +31,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import type { Campo, Funcao, ProcedureCatalogo, Processo, Responsavel, TipoEtapa, UsuarioAdmin } from "@/api";
+import type { AcessoCampo, Campo, Funcao, ProcedureCatalogo, Processo, Responsavel, TipoEtapa, UsuarioAdmin } from "@/api";
 import { DialogoFuncao } from "@/components/DialogoFuncao";
 import { Avatar, Input, Label } from "@/components/ui/basicos";
 import { Segmentado } from "@/components/ui/escolhas";
 import { Dica, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/sobreposicoes";
 import { cn } from "@/lib/utils";
-import { converter, ehHumano, ehNo, idEtapa, raiaDoElemento, type Elemento } from "./bpmnParaDefinicao";
+import {
+  converter, ehHumano, ehNo, idEtapa, papelDaSeta, raiaDoElemento, ROTULO_REPROVAR, ROTULO_VENCER, type Elemento,
+} from "./bpmnParaDefinicao";
 import { LigacaoParametros } from "./LigacaoParametros";
 import { ligarParametros, todosCampos } from "./util";
 
@@ -59,6 +64,7 @@ const GRUPOS: { titulo: string; itens: ItemPaleta[] }[] = [
       { id: "tarefa", rotulo: "Tarefa", icone: SquareUser, tipo: "bpmn:UserTask", etapa: "tarefa" },
       { id: "aprovacao", rotulo: "Aprovação", icone: CheckCircle2, tipo: "bpmn:UserTask", etapa: "aprovacao" },
       { id: "automacao", rotulo: "Automação", icone: Cog, tipo: "bpmn:ServiceTask", etapa: "automacao" },
+      { id: "subprocesso", rotulo: "Iniciar processo", icone: ExternalLink, tipo: "bpmn:CallActivity", etapa: "subprocesso" },
     ],
   },
   {
@@ -452,7 +458,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
     "bpmn:Participant": "Processo", "bpmn:Lane": "Função", "bpmn:StartEvent": "Início", "bpmn:EndEvent": "Fim",
     "bpmn:UserTask": "Atividade humana", "bpmn:Task": "Atividade humana", "bpmn:ServiceTask": "Automação",
     "bpmn:SendTask": "Atividade humana (envio)", "bpmn:ReceiveTask": "Atividade humana (recebimento)",
-    "bpmn:ExclusiveGateway": "Decisão", "bpmn:SequenceFlow": "Seta",
+    "bpmn:ExclusiveGateway": "Decisão", "bpmn:SequenceFlow": "Seta", "bpmn:CallActivity": "Iniciar processo",
   };
 
   const cabecalho = (
@@ -545,13 +551,15 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
             aoMudar={(v) => { tiposNovos[elemento.id] = v; mudarEtapa({ tipo: v, prazoDiasUteis: v === "aprovacao" ? 2 : null }); }}
             opcoes={[{ valor: "tarefa", rotulo: "Tarefa" }, { valor: "aprovacao", rotulo: "Aprovação" }]} />
         </Campo_>
-        {tipo === "aprovacao" && (
-          <Campo_ rotulo="Prazo para aprovar">
-            <Segmentado<"dias" | "sem"> rotulo="Prazo para aprovar" valor={etapa?.prazoDiasUteis == null ? "sem" : "dias"}
+        {(
+          <Campo_ rotulo={tipo === "aprovacao" ? "Prazo para aprovar" : "Prazo"}>
+            <Segmentado<"dias" | "sem"> rotulo="Prazo" valor={etapa?.prazoDiasUteis == null ? "sem" : "dias"}
               aoMudar={(v) => mudarEtapa({ prazoDiasUteis: v === "sem" ? null : 2 })}
               opcoes={[{ valor: "dias", rotulo: "Em dias úteis" }, { valor: "sem", rotulo: "Sem limite" }]} />
             {etapa?.prazoDiasUteis == null ? (
-              <p className="text-xs text-muted-foreground">Fica com o responsável até ele aprovar ou reprovar.</p>
+              <p className="text-xs text-muted-foreground">
+                {tipo === "aprovacao" ? "Fica com o responsável até ele aprovar ou reprovar." : "Fica com o responsável até ele concluir."}
+              </p>
             ) : (
               <div className="flex items-center gap-2">
                 <Input key={etapa.prazoDiasUteis} type="number" min={1} max={60} className="w-24" defaultValue={etapa.prazoDiasUteis}
@@ -564,6 +572,79 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
         <div className="rounded-lg border border-border bg-muted/50 p-3 text-xs">
           <span className="text-muted-foreground">Quem faz: </span>
           {lane ? <strong>{lane.businessObject.name || "Função"}</strong> : <span className="text-destructive">coloque a atividade dentro de uma função</span>}
+        </div>
+        <SaidasDaAtividade elemento={elemento} servico={servico} aprovacao={tipo === "aprovacao"}
+          comPrazo={etapa?.prazoDiasUteis != null} />
+        <EditorAcessos modo="atividade" campos={campos} valor={etapa?.campos ?? {}}
+          aoMudar={(c) => mudarEtapa({ campos: c })} />
+      </div>
+    );
+  }
+
+  // ---- início ----
+  if (elemento.type === "bpmn:StartEvent") {
+    const varios = processo.etapas.filter((e) => e.tipo === "inicio").length > 1;
+    const lanes = servico("elementRegistry").getAll().filter((e: Elemento) => e.type === "bpmn:Lane");
+    const lane = raiaDoElemento(elemento, lanes);
+    return (
+      <div className="flex flex-col gap-4">
+        {cabecalho}
+        {campoNome("Nome do início")}
+        {varios && (
+          <div className="rounded-lg border border-border bg-muted/50 p-3 text-xs">
+            <span className="text-muted-foreground">Quem abre por aqui: </span>
+            {lane ? <strong>{lane.businessObject.name || "Função"}</strong> : <span className="text-destructive">coloque o início dentro de uma função</span>}
+            <p className="mt-1 text-muted-foreground">Com mais de um início, a pessoa escolhe por onde começa; cada um só para a sua função.</p>
+          </div>
+        )}
+        <EditorAcessos modo="inicio" campos={campos} valor={etapa?.campos ?? {}}
+          aoMudar={(c) => mudarEtapa({ campos: c })} />
+      </div>
+    );
+  }
+
+  // ---- iniciar outro processo ----
+  if (elemento.type === "bpmn:CallActivity") {
+    const ligados = Object.entries(etapa?.parametros ?? {});
+    const origens = [
+      { valor: "$protocolo", rotulo: "Sistema: protocolo" },
+      { valor: "$solicitante", rotulo: "Sistema: quem pediu" },
+      { valor: "$hoje", rotulo: "Sistema: data de hoje" },
+      ...campos.map((c) => ({ valor: c.id, rotulo: c.rotulo })),
+    ];
+    const salvar = (lista: [string, string][]) => mudarEtapa({ parametros: Object.fromEntries(lista.filter(([k]) => k.trim())) });
+    return (
+      <div className="flex flex-col gap-4">
+        {cabecalho}
+        {campoNome("Nome da etapa")}
+        <Campo_ rotulo="Processo que será aberto (código)">
+          <Input key={etapa?.processoDestino ?? ""} defaultValue={etapa?.processoDestino ?? ""} placeholder="Ex.: RHU.03"
+            onBlur={(e) => mudarEtapa({ processoDestino: e.target.value.trim().toUpperCase() || null })} />
+          <p className="text-xs text-muted-foreground">
+            Abre um pedido desse processo em nome de quem pediu este e segue. Se ele ainda não estiver publicado, fica só no histórico.
+          </p>
+        </Campo_>
+        <div className="flex flex-col gap-2">
+          <Label className="text-xs text-muted-foreground">O que vai para o outro processo</Label>
+          {ligados.map(([destino, origem], i) => (
+            <div key={i} className="flex items-center gap-1.5">
+              <Input className="h-8 min-w-0 flex-1 text-xs" defaultValue={destino} placeholder="campo de lá"
+                onBlur={(e) => salvar(ligados.map((x, j) => (j === i ? [e.target.value.trim(), x[1]] : x)))} />
+              <span className="text-muted-foreground">←</span>
+              <select className="h-8 min-w-0 flex-1 rounded-md border border-border bg-card px-2 text-xs" value={origem}
+                onChange={(e) => salvar(ligados.map((x, j) => (j === i ? [x[0], e.target.value] : x)))}>
+                {origens.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+              </select>
+              <button type="button" aria-label="Remover" onClick={() => salvar(ligados.filter((_, j) => j !== i))}
+                className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                <X className="size-3.5" />
+              </button>
+            </div>
+          ))}
+          <button type="button" onClick={() => salvar([...ligados, [`campo_${ligados.length + 1}`, "$protocolo"]])}
+            className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+            <Plus className="size-3.5" /> Adicionar dado
+          </button>
         </div>
       </div>
     );
@@ -659,15 +740,124 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
   // ---- a Pool só segura as raias: nada para editar ----
   if (elemento.type === "bpmn:Participant") return cabecalho;
 
-  // ---- seta, início, fim ----
+  // ---- seta, fim ----
   const rotulos: Record<string, string> = {
     "bpmn:SequenceFlow": "Rótulo da seta",
-    "bpmn:StartEvent": "Nome do início", "bpmn:EndEvent": "Nome do fim",
+    "bpmn:EndEvent": "Nome do fim",
   };
   return (
     <div className={cn("flex flex-col gap-4")}>
       {cabecalho}
       {campoNome(rotulos[elemento.type] ?? "Nome")}
+    </div>
+  );
+}
+
+// ---------------- saídas de uma atividade: o caminho normal, "se reprovar" e "se o prazo vencer" ----------------
+
+type Papel = "normal" | "reprovar" | "vencer";
+const ROTULO_DO_PAPEL: Record<Papel, string> = { normal: "", reprovar: ROTULO_REPROVAR, vencer: ROTULO_VENCER };
+
+function SaidasDaAtividade({ elemento, servico, aprovacao, comPrazo }: {
+  elemento: Elemento;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  servico: (nome: string) => any;
+  aprovacao: boolean;
+  comPrazo: boolean;
+}) {
+  const saidas: Elemento[] = (elemento.outgoing ?? []).filter((s: Elemento) => s.type === "bpmn:SequenceFlow");
+  const opcoes: { valor: Papel; rotulo: string }[] = [
+    { valor: "normal", rotulo: "Segue" },
+    ...(aprovacao ? [{ valor: "reprovar" as const, rotulo: "Reprovar" }] : []),
+    ...(comPrazo ? [{ valor: "vencer" as const, rotulo: "Prazo vencido" }] : []),
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <Label className="text-xs text-muted-foreground">Saídas</Label>
+      {saidas.length === 0 && <p className="text-xs text-muted-foreground">Ligue uma seta até a próxima etapa.</p>}
+      {saidas.map((s) => (
+        <div key={s.id} className="flex flex-col gap-1.5 rounded-lg border border-border px-3 py-2 text-xs">
+          <span className="truncate">→ {s.businessObject.targetRef?.name || "etapa"}</span>
+          {opcoes.length > 1 && (
+            <Segmentado<Papel> rotulo="Quando seguir por esta seta" valor={papelDaSeta(s.businessObject.name)}
+              aoMudar={(v) => servico("modeling").updateLabel(s, ROTULO_DO_PAPEL[v])} opcoes={opcoes} />
+          )}
+        </div>
+      ))}
+      {(aprovacao || comPrazo) && (
+        <p className="text-xs text-muted-foreground">
+          {aprovacao && "Sem seta de reprovar, reprovar encerra o pedido. "}
+          {comPrazo && "Com seta de prazo vencido, a tarefa sai de quem estava e o pedido segue por ela."}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ---------------- campos por etapa ----------------
+
+const ACESSOS_ATIVIDADE: { valor: AcessoCampo | ""; rotulo: string }[] = [
+  { valor: "", rotulo: "Só ver" },
+  { valor: "editavel", rotulo: "Preencher" },
+  { valor: "obrigatorio", rotulo: "Obrigatório" },
+];
+const ACESSOS_INICIO: { valor: AcessoCampo | ""; rotulo: string }[] = [
+  { valor: "", rotulo: "Como no formulário" },
+  { valor: "oculto", rotulo: "Esconder" },
+  { valor: "leitura", rotulo: "Só ver" },
+  { valor: "editavel", rotulo: "Preencher" },
+  { valor: "obrigatorio", rotulo: "Obrigatório" },
+];
+
+/** O que a etapa faz com cada campo do formulário. Na atividade, a pessoa preenche só os marcados. */
+function EditorAcessos({ modo, campos, valor, aoMudar }: {
+  modo: "inicio" | "atividade";
+  campos: Campo[];
+  valor: Record<string, AcessoCampo>;
+  aoMudar: (v: Record<string, AcessoCampo>) => void;
+}) {
+  const [aberto, setAberto] = useState(Object.keys(valor).length > 0);
+  const [busca, setBusca] = useState("");
+  const opcoes = modo === "inicio" ? ACESSOS_INICIO : ACESSOS_ATIVIDADE;
+  const marcados = Object.keys(valor).length;
+  const mudar = (id: string, a: AcessoCampo | "") => {
+    const { [id]: _antes, ...resto } = valor;
+    aoMudar(a ? { ...resto, [id]: a } : resto);
+  };
+  const lista = campos.filter((c) => !busca || c.rotulo.toLowerCase().includes(busca.toLowerCase()));
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" onClick={() => setAberto((x) => !x)}
+        className="flex items-center justify-between text-left text-xs font-medium text-muted-foreground hover:text-foreground">
+        {modo === "inicio" ? "Campos neste início" : "Campos desta etapa"}
+        <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px]">
+          {marcados ? `${marcados} ajustado${marcados === 1 ? "" : "s"}` : aberto ? "fechar" : "abrir"}
+        </span>
+      </button>
+      {aberto && (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {modo === "inicio"
+              ? "O que alguma atividade preenche fica escondido na abertura, a não ser que você escolha outra coisa aqui."
+              : "A pessoa preenche os marcados ao concluir; o resto do pedido ela só vê."}
+          </p>
+          {campos.length > 8 && (
+            <Input className="h-8 text-xs" placeholder="Procurar campo…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          )}
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {lista.map((c) => (
+              <label key={c.id} className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted/60",
+                valor[c.id] && "bg-primary/5")}>
+                <span className="min-w-0 flex-1 truncate" title={c.rotulo}>{c.rotulo}</span>
+                <select className="h-7 shrink-0 rounded-md border border-border bg-card px-1.5 text-xs" value={valor[c.id] ?? ""}
+                  aria-label={`O que fazer com ${c.rotulo}`} onChange={(e) => mudar(c.id, e.target.value as AcessoCampo | "")}>
+                  {opcoes.map((o) => <option key={o.valor} value={o.valor}>{o.rotulo}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -316,6 +316,18 @@ export default function ConstrutorEditor() {
               <Label htmlFor="processo-descricao">Descrição <span className="font-normal text-muted-foreground">(aparece no cartão do processo)</span></Label>
               <Input id="processo-descricao" value={processo.descricao} onChange={(e) => mudar({ ...processo, descricao: e.target.value })} />
             </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-3">
+              <Label htmlFor="processo-cancelar">
+                Quem mais pode cancelar <span className="font-normal text-muted-foreground">(além de quem pediu e dos admins)</span>
+              </Label>
+              <select id="processo-cancelar" value={processo.funcaoCancelar ?? ""}
+                className="h-9 rounded-lg border border-border bg-card px-3 text-sm sm:max-w-sm"
+                onChange={(e) => mudar({ ...processo, funcaoCancelar: e.target.value || null })}>
+                <option value="">Ninguém</option>
+                {funcoes.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">A função escolhida vê e cancela qualquer pedido deste processo (o “cancelamento forçado”).</p>
+            </div>
           </div>
         </Card>
       )}

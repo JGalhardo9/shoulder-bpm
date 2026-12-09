@@ -604,6 +604,7 @@ function PropriedadesCampo({ campo, processo, catalogo, aoMudar }: {
         </label>
       </div>
       {(campo.tipo === "texto" || campo.tipo === "numero") && <FormatoTexto key={`${campo.id}-${campo.tipo}`} campo={campo} aoMudar={aoMudar} />}
+      {campo.tipo === "data" && <LimitesData key={campo.id} campo={campo} aoMudar={aoMudar} />}
       {campo.tipo === "consulta" ? (
         <>
           <label className="campo">
@@ -1346,6 +1347,29 @@ function FormatoTexto({ campo, aoMudar }: { campo: Campo; aoMudar: (m: Partial<C
         </label>
       )}
       {mascara && <span className="legenda">A pessoa digita só {ehNumero ? "os números" : "os números e letras"}; a pontuação aparece sozinha.</span>}
+    </div>
+  );
+}
+
+// ---------------- data: de quando até quando a pessoa pode escolher ----------------
+
+function LimitesData({ campo, aoMudar }: { campo: Campo; aoMudar: (m: Partial<Campo>) => void }) {
+  const numero = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? null : Math.round(Number(v)));
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="linha-dupla">
+        <label className="campo">
+          A partir de <span className="legenda">(dias de hoje)</span>
+          <input type="number" defaultValue={campo.dataMin ?? ""} placeholder="Sem limite"
+            onBlur={(e) => aoMudar({ dataMin: numero(e.target.value) })} />
+        </label>
+        <label className="campo">
+          Até <span className="legenda">(dias de hoje)</span>
+          <input type="number" defaultValue={campo.dataMax ?? ""} placeholder="Sem limite"
+            onBlur={(e) => aoMudar({ dataMax: numero(e.target.value) })} />
+        </label>
+      </div>
+      <span className="legenda">0 = hoje, 1 = amanhã, 30 = daqui a 30 dias, −1 = ontem.</span>
     </div>
   );
 }

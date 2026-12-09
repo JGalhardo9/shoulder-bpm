@@ -54,6 +54,9 @@ class RepositorioFuncoesMemoria:
     def __init__(self, iniciais: list[Funcao] | None = None) -> None:
         self._funcoes: dict[str, Funcao] = {f.id: f for f in iniciais or []}
 
+    def incluir_exemplo(self, f: Funcao) -> None:
+        self._funcoes.setdefault(f.id, f)
+
     def listar(self) -> list[Funcao]:
         return sorted(self._funcoes.values(), key=lambda f: f.nome.lower())
 

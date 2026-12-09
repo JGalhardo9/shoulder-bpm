@@ -204,27 +204,29 @@ def test_api_remover_usuario_e_funcoes(cliente: TestClient) -> None:
     ana = next(u for u in cliente.get("/api/admin/usuarios").json() if u["login"] == "ana.ribeiro")
 
     r = cliente.post(
-        "/api/admin/funcoes", json={"nome": "Gerência de Loja", "membros": ["ana.ribeiro"]}
+        "/api/admin/funcoes", json={"nome": "Gerência de Franquia", "membros": ["ana.ribeiro"]}
     )
-    assert r.status_code == 201 and r.json()["id"] == "gerencia_de_loja"
-    assert cliente.post("/api/admin/funcoes", json={"nome": "gerência de loja"}).status_code == 409
+    assert r.status_code == 201 and r.json()["id"] == "gerencia_de_franquia"
+    assert (
+        cliente.post("/api/admin/funcoes", json={"nome": "gerência de franquia"}).status_code == 409
+    )
     assert cliente.post(
         "/api/admin/funcoes", json={"nome": "X", "membros": ["ninguem"]}
     ).status_code in (409, 422)
     usuarios = {u["login"]: u for u in cliente.get("/api/admin/usuarios").json()}
-    assert usuarios["ana.ribeiro"]["funcoes"] == ["gerencia_de_loja"]
+    assert "gerencia_de_franquia" in usuarios["ana.ribeiro"]["funcoes"]
 
     assert cliente.delete(f"/api/admin/usuarios/{ana['id']}").status_code == 204
     assert "ana.ribeiro" not in {u["login"] for u in cliente.get("/api/admin/usuarios").json()}
     funcao = next(
-        f for f in cliente.get("/api/admin/funcoes").json() if f["id"] == "gerencia_de_loja"
+        f for f in cliente.get("/api/admin/funcoes").json() if f["id"] == "gerencia_de_franquia"
     )
     assert funcao["membros"] == []  # saiu das funções
     assert cliente.post("/auth/dev-login", json={"login": "ana.ribeiro"}).status_code == 403
 
     # função em uso num processo não é apagada; a que não está em uso, sim
     assert cliente.delete("/api/admin/funcoes/gerencia_comercial").status_code == 409
-    assert cliente.delete("/api/admin/funcoes/gerencia_de_loja").status_code == 204
+    assert cliente.delete("/api/admin/funcoes/gerencia_de_franquia").status_code == 204
 
 
 def test_log_de_acessos(cliente: TestClient) -> None:

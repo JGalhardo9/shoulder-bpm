@@ -16,6 +16,7 @@ from app.api.deps import (
     RepoUsuariosDep,
     SettingsDep,
     UsuarioLogado,
+    get_emails,
     usuario_dev,
 )
 from app.api.processos import LojasDep, RepoDep
@@ -456,6 +457,66 @@ def log_de_acessos(log: LogAcessosDep) -> list[AcessoSaida]:
     ]
 
 
+# ---------- E-mails ----------
+
+
+class DestinatarioSaida(BaseModel):
+    nome: str
+    email: str | None
+
+
+class EmailSaida(BaseModel):
+    id: int
+    em: datetime
+    para: list[DestinatarioSaida]
+    assunto: str
+    texto: str
+    protocolo: str | None
+    link: str | None
+    situacao: str  # simulado, enviando, enviado, erro ou sem_destinatario
+    erro: str | None
+    desviado_para: str | None
+
+
+class ConfigEmail(BaseModel):
+    smtp: bool  # há servidor configurado (senão, tudo é simulado)
+    servidor: str | None
+    remetente: str
+    desvio: str | None
+
+
+class Emails(BaseModel):
+    config: ConfigEmail
+    emails: list[EmailSaida]
+
+
+@router.get("/emails")
+def emails_enviados(settings: SettingsDep) -> Emails:
+    return Emails(
+        config=ConfigEmail(
+            smtp=bool(settings.smtp_servidor),
+            servidor=settings.smtp_servidor,
+            remetente=settings.smtp_remetente,
+            desvio=settings.email_desvio,
+        ),
+        emails=[
+            EmailSaida(
+                id=e.id,
+                em=e.em,
+                para=[DestinatarioSaida(nome=d.nome, email=d.email) for d in e.para],
+                assunto=e.assunto,
+                texto=e.texto,
+                protocolo=e.protocolo,
+                link=e.link,
+                situacao=e.situacao,
+                erro=e.erro,
+                desviado_para=e.desviado_para,
+            )
+            for e in get_emails().listar()
+        ],
+    )
+
+
 # ---------- Funções ----------
 
 
@@ -533,7 +594,9 @@ def alterar_funcao(
 
 def _usa_funcao(p: Processo, funcao_id: str) -> bool:
     resps = [e.responsavel for e in p.etapas] + [r.responsavel for r in p.raias]
-    return any(r is not None and r.funcao == funcao_id for r in resps)
+    return p.funcao_cancelar == funcao_id or any(
+        r is not None and r.funcao == funcao_id for r in resps
+    )
 
 
 @router.delete("/funcoes/{funcao_id}", status_code=status.HTTP_204_NO_CONTENT)

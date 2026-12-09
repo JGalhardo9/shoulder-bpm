@@ -46,6 +46,19 @@ class Settings(BaseSettings):
     # Só vale em dev e sem BPM_DATABASE_URL; a pasta dados/ fica fora do git.
     arquivo_dados: str = "dados/prototipo.pkl"
 
+    # E-mail (SMTP). Sem servidor, o e-mail só fica registrado em Administração › E-mails.
+    smtp_servidor: str | None = None
+    smtp_porta: int = 587
+    smtp_seguranca: str = "starttls"  # starttls, ssl ou nenhuma
+    smtp_usuario: str | None = None
+    smtp_senha: SecretStr | None = None
+    smtp_remetente: str = "BPM2 <bpm2@localhost>"
+    # Desvio: se preenchido, TODO e-mail vai só para este endereço (use em dev e hml para não
+    # mandar e-mail de teste para as lojas). O assunto mostra para quem iria.
+    email_desvio: str | None = None
+    # Endereço do sistema, para o link "Abrir no BPM2" dos e-mails
+    url_sistema: str = "http://localhost:5173"
+
     # Login simulado: só existe em desenvolvimento, nunca em hml/prod
     dev_login_habilitado: bool = True
     # Logins que, no login simulado, entram como DEV (ex.: BPM_DEV_LOGIN_ADMINS=["admin","juliano"])

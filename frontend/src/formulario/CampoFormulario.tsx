@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { aplicarMascara, soNumeros } from "./mascara";
 import { api, type Campo, type OpcaoLista, type RespostaConsulta } from "../api";
-import { regraQueBate, type Respostas } from "./condicoes";
+import { diaRelativo, regraQueBate, type Respostas } from "./condicoes";
 import { Anexos, Tabela } from "./Tabela";
 
 interface Props {
@@ -42,6 +42,7 @@ function dependencias(campo: Campo, r: Respostas): Record<string, string> | null
     return valores;
   }
   for (const idCampo of Object.values(campo.lista?.parametros ?? {})) {
+    if (idCampo.startsWith("$")) continue; // valor do sistema (ex.: quem pede): a API põe sozinha
     const v = r[idCampo];
     if (v === undefined || v === null || v === "") return null;
     valores[idCampo] = String(v);
@@ -72,6 +73,8 @@ function Lista({ codigo, campo, respostas, aoMudar, aoRotulo, buscarOpcoes, idIn
         setOpcoes(o);
         // a escolha anterior não existe mais (mudou a filial, por exemplo): limpa
         if (valor && !o.some((x) => x.valor === valor)) aoMudar(campo.id, "", {});
+        // obrigatório com uma opção só (ex.: a loja de quem pede): já vem escolhida
+        else if (!valor && campo.obrigatorio && o.length === 1) aoMudar(campo.id, o[0].valor, o[0].extras);
       })
       .finally(() => vivo && setCarregando(false));
     return () => {
@@ -321,6 +324,10 @@ export default function CampoFormulario(props: Props) {
       <input
         id={idInput}
         type={campo.tipo === "numero" && !comFormato ? "number" : campo.tipo === "data" ? "date" : "text"}
+        {...(campo.tipo === "data" && {
+          min: campo.dataMin != null ? diaRelativo(campo.dataMin) : undefined,
+          max: campo.dataMax != null ? diaRelativo(campo.dataMax) : undefined,
+        })}
         value={String(valor ?? "")}
         aria-describedby={descricao}
         aria-invalid={Boolean(erro)}

@@ -7,6 +7,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
+from app.api import emails_pedido
 from app.api.deps import (
     AnexosDep,
     AvisosDep,
@@ -14,19 +15,23 @@ from app.api.deps import (
     RepoUsuariosDep,
     UsuarioDep,
     UsuarioLogado,
+    get_repositorio_funcoes,
 )
 from app.api.processos import (
     CatalogoDep,
     RepoDep,
+    _conferir_listas,
     agora_local,
     avisar_historico,
     criar_motor,
     opcoes,
+    recalcular_valores,
 )
 from app.catalogo.simulado import CatalogoSimulado
+from app.construtor.acesso import formulario_da_tarefa, ocultos_no_pedido
 from app.construtor.definicao import Processo, TipoEtapa
-from app.formularios.esquema import Campo, Exibicao, TipoCampo
-from app.formularios.validacao import campos_visiveis
+from app.formularios.esquema import Campo, Exibicao, Formulario, TipoCampo
+from app.formularios.validacao import campos_visiveis, validar_respostas
 from app.infra.anexos import LIMITE_BYTES
 from app.motor.motor import (
     DecisaoInvalida,
@@ -124,6 +129,11 @@ class TarefaAberta(BaseModel):
     titulo: str
     tipo: str
     versao: int
+    # campos que a pessoa preenche nesta etapa (vazio = só decidir) e os dados do pedido,
+    # para as condições e as listas que dependem de outros campos
+    formulario: Formulario | None = None
+    valores: dict[str, Any] = {}
+    prazo: date | None = None
     compartilhada: bool = False
     pegada_por: str | None = None  # nome de quem pegou
     pegada_por_mim: bool = False
@@ -171,6 +181,7 @@ class Decisao(BaseModel):
     decisao: str
     observacao: str | None = Field(default=None, max_length=2000)
     versao: int
+    dados: dict[str, Any] = {}  # os campos que a etapa pede
 
 
 class VersaoLida(BaseModel):
@@ -233,27 +244,30 @@ def _cita_anexo(valor: Any, anexo_id: str) -> bool:
 
 def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) -> list[PassoLido]:
     visiveis = {c.id for c in campos_visiveis(p.formulario, inst.dados)}
+    # vazios que não fazem falta: a parte das atividades ainda não feita e o que o início
+    # usado escondeu
+    ocultos = ocultos_no_pedido(p, p.etapa(inst.inicio) if inst.inicio else None)
+    dados = {**inst.dados, "$solicitante.login": inst.solicitante}
     saida = []
     for passo in p.formulario.passos:
         campos = []
         for c in passo.campos():
-            if c.id not in visiveis or c.tipo == TipoCampo.INFORMATIVO:
+            if c.id not in visiveis or c.tipo in (TipoCampo.INFORMATIVO, TipoCampo.CONSULTA):
                 continue
             valor = inst.dados.get(c.id)
+            if c.id in ocultos and valor in (None, "", []):
+                continue
             linhas = None
             if c.tipo == TipoCampo.TABELA and isinstance(valor, list):
                 linhas = [
-                    {
-                        col.rotulo: _texto(col, lin.get(col.id), inst.dados, catalogo)
-                        for col in c.colunas
-                    }
+                    {col.rotulo: _texto(col, lin.get(col.id), dados, catalogo) for col in c.colunas}
                     for lin in valor
                     if isinstance(lin, dict)
                 ]
             campos.append(
                 CampoLido(
                     rotulo=c.rotulo,
-                    valor=_texto(c, valor, inst.dados, catalogo),
+                    valor=_texto(c, valor, dados, catalogo),
                     linhas=linhas,
                     anexos=_anexos_lidos(valor) if c.tipo == TipoCampo.ANEXO else None,
                 )
@@ -277,7 +291,7 @@ def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLi
         elif etapa.id == inst.etapa_atual:
             estado = "atual"
         elif (
-            (t and t.status == "concluida")
+            (t and t.status in ("concluida", "vencida"))
             or (etapa.id in passou and etapa.tipo == TipoEtapa.AUTOMACAO)
             or etapa.tipo == TipoEtapa.FIM
             and inst.status == Status.CONCLUIDA
@@ -290,6 +304,9 @@ def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLi
         responsavel: str | None
         if t and t.status == "aberta" and t.pegada_por:
             responsavel = f"{nomes.get(t.pegada_por, t.pegada_por)} (pegou)"
+        elif t and t.status == "vencida":
+            quem = ", ".join(nomes.get(r, r) for r in t.responsaveis)
+            responsavel = f"{quem} (prazo vencido)" if quem else "Prazo vencido"
         elif t:
             responsavel = ", ".join(nomes.get(r, r) for r in t.responsaveis) or None
         elif etapa.tipo == TipoEtapa.AUTOMACAO:
@@ -326,14 +343,23 @@ def _situacao(inst: Instancia, nomes: dict[str, str], admin: bool = False) -> st
     return f"Aguardando {t.titulo.lower()} · com {quem}{prazo}"
 
 
-def _pode_cancelar(inst: Instancia, usuario: UsuarioLogado) -> bool:
+def _da_funcao_que_cancela(p: Processo | None, usuario: UsuarioLogado) -> bool:
+    """A função do processo que faz o cancelamento forçado (ex.: RH Rescisão)."""
+    if p is None or not p.funcao_cancelar:
+        return False
+    return usuario.login in get_repositorio_funcoes().membros(p.funcao_cancelar)
+
+
+def _pode_cancelar(inst: Instancia, usuario: UsuarioLogado, p: Processo | None = None) -> bool:
     aberto = inst.status == Status.EM_ANDAMENTO
-    return aberto and (usuario.login == inst.solicitante or usuario.eh_dev)
+    return aberto and (
+        usuario.login == inst.solicitante or usuario.eh_dev or _da_funcao_que_cancela(p, usuario)
+    )
 
 
-def _pode_ver(inst: Instancia, usuario: UsuarioLogado) -> bool:
+def _pode_ver(inst: Instancia, usuario: UsuarioLogado, p: Processo | None = None) -> bool:
     envolvidos = {inst.solicitante} | {r for t in inst.tarefas for r in t.responsaveis}
-    return usuario.eh_dev or usuario.login in envolvidos
+    return usuario.eh_dev or usuario.login in envolvidos or _da_funcao_que_cancela(p, usuario)
 
 
 def _pedido(
@@ -346,6 +372,11 @@ def _pedido(
     aberta = inst.tarefa_aberta()
     resumo = _tarefa_aberta(aberta, p, usuario, nomes) if aberta else None
     minha = resumo if aberta and usuario.login in aberta.responsaveis else None
+    etapa = p.etapa(aberta.etapa_id) if aberta else None
+    if minha is not None and etapa is not None:
+        form = formulario_da_tarefa(p, etapa)
+        if form.passos:
+            minha = minha.model_copy(update={"formulario": form, "valores": dict(inst.dados)})
     liberar = (
         resumo
         if aberta and usuario.eh_dev and aberta.pegada_por and aberta.pegada_por != usuario.login
@@ -364,7 +395,7 @@ def _pedido(
         eventos=[_evento(e, nomes) for e in reversed(inst.eventos)],
         dados=_dados_legiveis(p, inst, catalogo),
         minha_tarefa=minha,
-        pode_cancelar=_pode_cancelar(inst, usuario),
+        pode_cancelar=_pode_cancelar(inst, usuario, p),
         liberar=liberar,
     )
 
@@ -381,6 +412,7 @@ def _tarefa_aberta(
         pegada_por=nomes.get(t.pegada_por, t.pegada_por) if t.pegada_por else None,
         pegada_por_mim=t.pegada_por == usuario.login,
         pegada_em=t.pegada_em,
+        prazo=t.prazo,
     )
 
 
@@ -413,7 +445,8 @@ def _evento(e: Evento, nomes: dict[str, str]) -> EventoSaida:
 
 def _instancia_visivel(repo: RepoDep, protocolo: str, usuario: UsuarioLogado) -> Instancia:
     inst = repo.instancia(protocolo)
-    if inst is None or not _pode_ver(inst, usuario):
+    p = repo.obter_versao(inst.processo, inst.versao_processo) if inst else None
+    if inst is None or not _pode_ver(inst, usuario, p):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Pedido não encontrado")
     return inst
 
@@ -424,6 +457,39 @@ def _versao_do_pedido(repo: RepoDep, inst: Instancia) -> Processo:
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Versão do processo não encontrada")
     return p
+
+
+def _dados_da_etapa(
+    p: Processo, inst: Instancia, t: Tarefa, envio: Decisao, catalogo: CatalogoSimulado
+) -> dict[str, Any]:
+    """Confere os campos que a etapa pede e devolve o que vai para os dados do pedido.
+
+    Só os campos da etapa são aceitos; o resto do envio é ignorado. Ao reprovar, o que é
+    obrigatório não é cobrado (quem reprova não precisa preencher a parte de quem aprova).
+    """
+    etapa = p.etapa(t.etapa_id)
+    if etapa is None:
+        return {}
+    form = formulario_da_tarefa(p, etapa)
+    editaveis = {c.id for c in form.campos()}
+    if not editaveis:
+        return {}
+    respostas: dict[str, Any] = {
+        **inst.dados,
+        **{k: v for k, v in envio.dados.items() if k in editaveis},
+        "$solicitante.login": inst.solicitante,
+    }
+    recalcular_valores(form, respostas)
+    erros = _conferir_listas(form, respostas, catalogo)
+    recalcular_valores(form, respostas)
+    erros |= {k: v for k, v in validar_respostas(form, respostas).items() if k not in erros}
+    if envio.decisao == "reprovado":
+        erros = {k: v for k, v in erros.items() if v != "Campo obrigatório."}
+    if erros:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {"campos": erros})
+    # o que a etapa preencheu, inclusive o que as listas dela trouxeram para outros campos
+    destinos = {d for c in form.campos() if c.lista for d in c.lista.saidas.values()}
+    return {k: respostas.get(k) for k in editaveis | destinos if k in respostas}
 
 
 # ---------- rotas ----------
@@ -474,12 +540,20 @@ def decidir(
     achado = repo.tarefa(tarefa_id)
     if achado is None or usuario.login not in achado[0].responsaveis:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tarefa não encontrada")
-    _t, inst = achado
+    t, inst = achado
     p = _versao_do_pedido(repo, inst)
     antes = len(inst.eventos)
+    novos = _dados_da_etapa(p, inst, t, dados, catalogo)
     try:
         criar_motor(repo, catalogo, usuarios, funcoes).decidir(
-            p, inst, tarefa_id, dados.decisao, dados.observacao, usuario.login, dados.versao
+            p,
+            inst,
+            tarefa_id,
+            dados.decisao,
+            dados.observacao,
+            usuario.login,
+            dados.versao,
+            novos,
         )
     except TarefaJaConcluida as erro:
         raise HTTPException(
@@ -490,6 +564,7 @@ def decidir(
     except DecisaoInvalida as erro:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(erro)) from erro
     avisar_historico(inst, p.nome, antes, usuario.login, _nomes(usuarios))
+    emails_pedido.apos_acao(inst, p.nome, antes, usuarios)
     return _pedido(inst, p, usuario, _nomes(usuarios), catalogo)
 
 
@@ -637,9 +712,11 @@ def cancelar_pedido(
     avisos: AvisosDep,
 ) -> Pedido:
     inst = _instancia_visivel(repo, protocolo, usuario)
-    if usuario.login != inst.solicitante and not usuario.eh_dev:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só quem pediu pode cancelar o pedido.")
     p = _versao_do_pedido(repo, inst)
+    if not (
+        usuario.login == inst.solicitante or usuario.eh_dev or _da_funcao_que_cancela(p, usuario)
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Só quem pediu pode cancelar o pedido.")
     com_tarefa = {r for t in inst.tarefas if t.status == "aberta" for r in t.responsaveis}
     try:
         criar_motor(repo, catalogo, usuarios, funcoes).cancelar(
@@ -647,6 +724,9 @@ def cancelar_pedido(
         )
     except DecisaoInvalida as erro:
         raise HTTPException(status.HTTP_409_CONFLICT, str(erro)) from erro
+    emails_pedido.cancelado(
+        inst, p.nome, com_tarefa | {inst.solicitante}, usuario.login, dados.motivo, usuarios
+    )
     nomes = _nomes(usuarios)
     quem = nomes.get(usuario.login, usuario.login)
     for login in com_tarefa | {inst.solicitante}:

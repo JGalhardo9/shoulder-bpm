@@ -265,6 +265,61 @@ def _libera_acessos(p: Mapping[str, Any]) -> list[Linha]:
     return [{"resultado": "Acessos liberados (simulado)", "chave": p.get("@chave_execucao")}]
 
 
+# RHU.01 (desligamento): lojas que cada pessoa atende — fictício; quem não está aqui vê todas
+_LOJAS_DO_USUARIO = {"ana.ribeiro": ("101", "102"), "eva.martins": ("101", "102", "103")}
+
+# (filial, chapa, nome, cargo, sindicato, início do trintídio, data-base, dias de aviso)
+_ATIVOS_RHU = [
+    ("101", "200101", "MARINA ALVES TEIXEIRA", "GERENTE LOJA", "", "", "", ""),
+    ("101", "200102", "PAULO HENRIQUE DIAS", "VENDEDOR", "", "", "", ""),
+    ("101", "200103", "LETICIA ROCHA MOURA", "CAIXA", "", "", "", ""),
+    ("101", "200104", "SABRINA COSTA LEAL", "GERENTE ASSISTENTE", "", "", "", ""),
+    ("102", "200201", "RENATA BORGES LIMA", "GERENTE DE LOJA", "", "", "", ""),
+    (
+        "102",
+        "200202",
+        "TIAGO NUNES FARIA",
+        "VENDEDOR",
+        "SINDICATO DOS COMERCIÁRIOS (FICTÍCIO)",
+        "2027-01-02",
+        "2027-02-01",
+        "36",
+    ),
+    ("102", "200203", "BEATRIZ GOMES PINTO", "VENDEDORA", "", "", "", ""),
+    ("103", "200301", "CAMILA DUARTE SILVA", "SUBGERENTE", "", "", "", ""),
+    ("103", "200302", "VITORIA ARAUJO MELO", "VENDEDORA", "", "", "", ""),
+]
+
+
+def _filiais_do_usuario(p: Mapping[str, Any]) -> list[Linha]:
+    minhas = _LOJAS_DO_USUARIO.get(str(p.get("@usuario") or ""))
+    return [f for f in _lojas(p) if minhas is None or f["id"] in minhas]
+
+
+def _ativos_rhu(p: Mapping[str, Any]) -> list[Linha]:
+    filial = str(p.get("@filial") or "")
+    return [
+        {
+            "id": chapa,
+            "rotulo": nome,
+            "chapa": chapa,
+            "cargo": cargo,
+            "sindicato": sind,
+            "data_trintidio": trint,
+            "data_base": base,
+            "dias_aviso": dias,
+        }
+        for (fil, chapa, nome, cargo, sind, trint, base, dias) in _ATIVOS_RHU
+        if fil == filial
+    ]
+
+
+def _aviso_por_email(p: Mapping[str, Any]) -> list[Linha]:
+    return [{"resultado": "E-mail enviado (simulado)", "chave": p.get("@chave_execucao")}]
+
+
+_PARAMS_AVISO_RHU = ("@protocolo", "@filial", "@colaborador", "@chave_execucao")
+
 PROCEDURES: dict[str, ProcedureSimulada] = {
     p.nome: p
     for p in [
@@ -368,6 +423,52 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
                 "@chave_execucao",
             ),
             _altera_vendedor,
+        ),
+        ProcedureSimulada(
+            "RHU01_LISTA_FILIAIS_USUARIO",
+            "lista",
+            "Lojas que a pessoa atende (quem abre o desligamento)",
+            ("@usuario",),
+            _filiais_do_usuario,
+            ("id", "rotulo", "marca"),
+        ),
+        ProcedureSimulada(
+            "RHU01_LISTA_FUNCIONARIOS_ATIVOS",
+            "lista",
+            "Funcionários ativos da loja, com cargo, chapa e dados do sindicato",
+            ("@filial",),
+            _ativos_rhu,
+            (
+                "id",
+                "rotulo",
+                "chapa",
+                "cargo",
+                "sindicato",
+                "data_trintidio",
+                "data_base",
+                "dias_aviso",
+            ),
+        ),
+        ProcedureSimulada(
+            "RHU01_AVISA_SUPERVISAO",
+            "acao",
+            "Avisa por e-mail a supervisão comercial da loja",
+            _PARAMS_AVISO_RHU,
+            _aviso_por_email,
+        ),
+        ProcedureSimulada(
+            "RHU01_AVISA_DIRETORIA",
+            "acao",
+            "Avisa por e-mail a diretoria, a gerência comercial e o RH",
+            _PARAMS_AVISO_RHU,
+            _aviso_por_email,
+        ),
+        ProcedureSimulada(
+            "RHU01_AVISA_FINALIZACAO",
+            "acao",
+            "Avisa por e-mail que o desligamento foi finalizado",
+            _PARAMS_AVISO_RHU,
+            _aviso_por_email,
         ),
         ProcedureSimulada(
             "VW_LOJAS_ATIVAS",

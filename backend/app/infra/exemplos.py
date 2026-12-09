@@ -14,6 +14,8 @@ def usuarios_exemplo() -> list[RegistroUsuario]:
         ("bruno.costa", "Bruno Costa"),  # Gerência Comercial
         ("carla.souza", "Carla Souza"),  # RH
         ("diego.lima", "Diego Lima"),  # compras
+        ("eva.martins", "Eva Martins"),  # Supervisão Comercial
+        ("gabriela.rocha", "Gabriela Rocha"),  # RH Rescisão
     ]
     return [
         RegistroUsuario(id=i, login=login, nome=nome, email=f"{login}@{dominio}")
@@ -31,6 +33,20 @@ def funcoes_exemplo() -> list[Funcao]:
         ),
         Funcao(id="rh", nome="RH", membros=("carla.souza",)),
         Funcao(id="compras", nome="Compras", membros=("diego.lima",)),
+        # RHU.01 (desligamento)
+        Funcao(
+            id="gerencia_loja",
+            nome="Gerência de Loja",
+            membros=("ana.ribeiro",),
+            tem_subfuncao=True,
+        ),
+        Funcao(
+            id="supervisao_comercial",
+            nome="Supervisão Comercial",
+            membros=("eva.martins",),
+            tem_subfuncao=True,
+        ),
+        Funcao(id="rh_rescisao", nome="RH Rescisão", membros=("gabriela.rocha",)),
     ]
 
 
@@ -527,4 +543,297 @@ CML01: dict[str, Any] = {
 
 
 def processos_exemplo() -> list[Processo]:
-    return [Processo.model_validate(TIC01), Processo.model_validate(CML01)]
+    return [
+        Processo.model_validate(TIC01),
+        Processo.model_validate(CML01),
+        Processo.model_validate(RHU01),
+    ]
+
+
+# RHU.01 — Desligamento de pessoal (recriado a partir do processo mais complexo da plataforma
+# atual; pessoas, lojas e procedures fictícias). Dois inícios (a loja, ou a supervisão quando
+# quem sai é gerente), campos por etapa, escalonamento por prazo vencido, laço de correção
+# e a etapa que abre o RHU.03 (fica só no histórico enquanto o RHU.03 não existir).
+_S_N = [{"valor": "S", "rotulo": "Sim"}, {"valor": "N", "rotulo": "Não"}]
+_PD = {"campo": "forma_desligamento", "op": "=", "valor": "PD"}
+_FD = {"campo": "forma_desligamento", "op": "=", "valor": "FD"}
+_CUMPRE = {"campo": "cumprir_aviso", "op": "=", "valor": "S"}
+_NAO_CUMPRE = {"campo": "cumprir_aviso", "op": "=", "valor": "N"}
+_GERENCIAL = {"campo": "cargo_gerencial", "op": "=", "valor": "Sim"}
+# uma lista só dos cargos de gerência (no antigo, cada desvio tinha a sua)
+CARGOS_GERENCIAIS = ("GERENTE", "GERENTE LOJA", "GERENTE DE LOJA", "GERENTE ASSISTENTE")
+_AVISO_EMAIL = {"@protocolo": "$protocolo", "@filial": "filial", "@colaborador": "funcionario"}
+_RESCISAO = (
+    "extrato_fgts",
+    "trct",
+    "comprovante_trct",
+    "grrf",
+    "comprovante_grrf",
+    "chave_conectividade",
+    "documentos_rescisao",
+)
+_LOJA = {"descricao": "Gerência de Loja", "funcao": "gerencia_loja", "campoLoja": "filial"}
+_SUPERVISAO = {
+    "descricao": "Supervisão Comercial",
+    "funcao": "supervisao_comercial",
+    "campoLoja": "filial",
+}
+_COMERCIAL = {
+    "descricao": "Gerência Comercial",
+    "funcao": "gerencia_comercial",
+    "campoLoja": "filial",
+}
+_RH = {"descricao": "RH", "funcao": "rh"}
+_RESC = {"descricao": "RH Rescisão", "funcao": "rh_rescisao"}
+
+
+def _anexo(id_: str, rotulo: str, **extra: Any) -> dict[str, Any]:
+    return {"id": id_, "tipo": "anexo", "rotulo": rotulo, **extra}
+
+
+def _pos(coluna: float) -> dict[str, float]:
+    return {"x": coluna, "y": 0}
+
+
+RHU01: dict[str, Any] = {
+    "codigo": "RHU.01",
+    "nome": "Desligamento de pessoal",
+    "area": "RH",
+    "descricao": "Informar o desligamento de um funcionário (pediu demissão ou foi demitido).",
+    "palavrasBusca": [
+        "desligamento", "demissao", "demitir", "demitido", "pediu demissao", "rescisao",
+        "aviso previo", "saida", "funcionario", "colaborador",
+    ],
+    "versao": 1,
+    "funcaoCancelar": "rh_rescisao",
+    "formulario": {"passos": [
+        {"titulo": "Solicitação", "secoes": [
+            {"titulo": "Quem sai", "campos": [
+                {"id": "requisicao_nome", "tipo": "texto", "rotulo": "Requisição - Nome",
+                 "somenteLeitura": True, "padrao": "$solicitante.nome"},
+                {"id": "requisicao_data", "tipo": "data", "rotulo": "Requisição - Data",
+                 "somenteLeitura": True, "padrao": "$hoje"},
+                {"id": "filial", "tipo": "lista", "rotulo": "Filial Origem", "obrigatorio": True,
+                 "ajuda": "Só as lojas que você atende.",
+                 "lista": {"procedure": "RHU01_LISTA_FILIAIS_USUARIO",
+                           "parametros": {"@usuario": "$solicitante.login"}}},
+                {"id": "funcionario", "tipo": "lista", "rotulo": "Funcionário - Nome",
+                 "obrigatorio": True, "largura": 2,
+                 "lista": {"procedure": "RHU01_LISTA_FUNCIONARIOS_ATIVOS",
+                           "parametros": {"@filial": "filial"},
+                           "preenche": {
+                               "cargo": "funcionario_cargo", "chapa": "funcionario_registro",
+                               "sindicato": "sindicato", "data_trintidio": "data_trintidio",
+                               "data_base": "data_base_sindicato", "dias_aviso": "dias_aviso",
+                           }}},
+                {"id": "funcionario_cargo", "tipo": "texto", "rotulo": "Funcionário - Cargo",
+                 "somenteLeitura": True},
+                {"id": "funcionario_registro", "tipo": "texto",
+                 "rotulo": "Funcionário - Registro", "somenteLeitura": True},
+                {"id": "cargo_gerencial", "tipo": "texto", "rotulo": "Cargo de gerência?",
+                 "somenteLeitura": True,
+                 "ajuda": "Decide quem acompanha o pedido (loja ou supervisão).",
+                 "valoresPorCondicao": [
+                     {"se": {"ou": [
+                         {"campo": "funcionario_cargo", "op": "=", "valor": c}
+                         for c in CARGOS_GERENCIAIS
+                     ]}, "valor": "Sim"},
+                     {"se": {"campo": "funcionario_cargo", "op": "preenchido"}, "valor": "Não"},
+                 ]},
+            ]},
+            {"titulo": "Desligamento", "campos": [
+                {"id": "forma_desligamento", "tipo": "escolha_unica",
+                 "rotulo": "Forma de desligamento", "obrigatorio": True,
+                 "opcoes": [{"valor": "PD", "rotulo": "Pediu demissão"},
+                            {"valor": "FD", "rotulo": "Foi demitido"}]},
+                {"id": "devolveu_uniforme", "tipo": "escolha_unica",
+                 "rotulo": "Devolveu o uniforme?", "obrigatorio": True, "opcoes": _S_N},
+                {"id": "cumprir_aviso", "tipo": "escolha_unica",
+                 "rotulo": "Vai cumprir o aviso prévio?", "obrigatorio": True, "opcoes": _S_N},
+                {"id": "descontar_aviso", "tipo": "escolha_unica",
+                 "rotulo": "Descontar o aviso prévio?", "obrigatorio": True, "opcoes": _S_N,
+                 "mostrarQuando": {"e": [_PD, _NAO_CUMPRE]}},
+                {"id": "tipo_aviso", "tipo": "escolha_unica", "rotulo": "Tipo de aviso prévio",
+                 "obrigatorio": True, "mostrarQuando": _FD,
+                 "opcoes": [{"valor": "CHR", "rotulo": "Carga horária reduzida"},
+                            {"valor": "7DM", "rotulo": "7 dias a menos"}]},
+                {"id": "data_desligamento", "tipo": "data",
+                 "rotulo": "Data do desligamento", "obrigatorio": True,
+                 "dataMin": 0, "dataMax": 30, "ajuda": "De hoje até 30 dias para a frente."},
+                {"id": "data_inicio_aviso", "tipo": "data", "rotulo": "Início do aviso prévio",
+                 "obrigatorio": True, "dataMin": 1, "mostrarQuando": _CUMPRE,
+                 "ajuda": "A partir de amanhã."},
+                {"id": "data_fim_aviso", "tipo": "data", "rotulo": "Término do aviso prévio",
+                 "dataMin": 1, "mostrarQuando": _CUMPRE},
+            ]},
+            {"titulo": "Dados do sindicato",
+             "campos": [
+                {"id": f, "tipo": "texto", "rotulo": r, "somenteLeitura": True,
+                 # o próprio "sindicato" aparece pelo trintídio (não pode depender de si)
+                 "mostrarQuando": {
+                     "campo": "data_trintidio" if f == "sindicato" else "sindicato",
+                     "op": "preenchido",
+                 }}
+                for f, r in (
+                    ("sindicato", "Sindicato"),
+                    ("data_trintidio", "Início do trintídio"),
+                    ("data_base_sindicato", "Data-base do sindicato"),
+                    ("dias_aviso", "Dias de aviso prévio"),
+                )
+             ] + [
+                {"id": "msg_trintidio", "tipo": "informativo", "rotulo": "Atenção",
+                 "largura": 3, "mostrarQuando": {"campo": "sindicato", "op": "preenchido"},
+                 "texto": "O desligamento cai perto da data-base do sindicato (trintídio). "
+                          "Confira com o RH antes de seguir."},
+             ]},
+            {"titulo": "Avaliação", "campos": [
+                {"id": "motivo", "tipo": "escolha_unica", "rotulo": "Motivo do desligamento",
+                 "obrigatorio": True,
+                 "opcoes": [{"valor": m, "rotulo": m} for m in (
+                     "Postura / Comportamento", "Perfil Pessoal", "Baixa Performance",
+                     "Redução do Quadro", "Outros",
+                 )]},
+                {"id": "justificativa", "tipo": "texto_longo", "rotulo": "Justificativa",
+                 "obrigatorio": True, "largura": 3},
+                {"id": "solicita_substituicao", "tipo": "escolha_unica",
+                 "rotulo": "Vai precisar de alguém no lugar?", "obrigatorio": True,
+                 "opcoes": _S_N},
+                {"id": "tipo_vaga", "tipo": "escolha_unica", "rotulo": "A vaga será",
+                 "obrigatorio": True,
+                 "mostrarQuando": {"campo": "solicita_substituicao", "op": "=", "valor": "S"},
+                 "ajuda": "Externa: abre uma requisição de pessoal (RHU.03).",
+                 "opcoes": [{"valor": "Interna", "rotulo": "Interna"},
+                            {"valor": "Externa", "rotulo": "Externa"}]},
+            ]},
+            {"titulo": "Documentos", "campos": [
+                _anexo("carta_demissao", "Carta de demissão", mostrarQuando=_PD),
+                _anexo("carta_demissao_assinada", "Carta de demissão assinada",
+                       mostrarQuando=_PD),
+                _anexo("espelho_ponto", "Espelho de ponto"),
+            ]},
+        ]},
+        {"titulo": "Aprovações", "secoes": [
+            {"titulo": "Gerência", "campos": [
+                {"id": "autoriza_substituicao", "tipo": "escolha_unica",
+                 "rotulo": "Autoriza a substituição do colaborador?", "opcoes": _S_N},
+            ]},
+        ]},
+        {"titulo": "GP Rescisão", "secoes": [
+            {"titulo": "Aviso de desligamento", "campos": [
+                _anexo("aviso_desligamento", "Aviso de desligamento"),
+                {"id": "checklist_aviso", "tipo": "escolha_multipla", "rotulo": "Conferência",
+                 "largura": 3,
+                 "opcoes": [{"valor": v, "rotulo": v} for v in (
+                     "Dados do colaborador conferidos", "Datas do aviso conferidas",
+                     "Documentos da loja conferidos",
+                 )]},
+                _anexo("guia_exame_medico", "Guia do exame demissional"),
+            ]},
+            {"titulo": "Aviso assinado", "campos": [
+                _anexo("aviso_assinado", "Aviso de desligamento assinado"),
+                _anexo("exame_medico", "Exame demissional"),
+            ]},
+            {"titulo": "Rescisão", "campos": [
+                _anexo("extrato_fgts", "Extrato do FGTS"),
+                _anexo("trct", "TRCT"),
+                _anexo("comprovante_trct", "Comprovante do TRCT"),
+                _anexo("grrf", "GRRF"),
+                _anexo("comprovante_grrf", "Comprovante da GRRF"),
+                {"id": "chave_conectividade", "tipo": "texto", "rotulo": "Chave de conectividade"},
+                _anexo("documentos_rescisao", "Outros documentos", largura=3),
+            ]},
+        ]},
+    ]},
+    "etapas": [
+        {"id": "inicio_loja", "tipo": "inicio", "titulo": "Informar desligamento",
+         "responsavel": _LOJA, "posicao": _pos(0),
+         "campos": {"carta_demissao_assinada": "obrigatorio"}},
+        {"id": "inicio_supervisao", "tipo": "inicio",
+         "titulo": "Informar desligamento de gerente", "responsavel": _SUPERVISAO,
+         "posicao": _pos(0), "campos": {"carta_demissao": "oculto"}},
+        {"id": "pediu_demissao", "tipo": "regra", "titulo": "Foi demitido?", "se": _FD,
+         "entao": "ger_aprovar", "senao": "programar_rescisao", "posicao": _pos(1)},
+        {"id": "ger_aprovar", "tipo": "aprovacao", "titulo": "Aprovar desligamento",
+         "responsavel": _COMERCIAL, "prazoDiasUteis": 2, "aoVencer": "rh_aprovar",
+         "campos": {"autoriza_substituicao": "obrigatorio"}, "posicao": _pos(2)},
+        {"id": "rh_aprovar", "tipo": "aprovacao", "titulo": "Aprovar desligamento (RH)",
+         "responsavel": _RH, "prazoDiasUteis": 2, "aoVencer": "cargo_supervisora",
+         "campos": {"autoriza_substituicao": "obrigatorio"}, "posicao": _pos(3)},
+        {"id": "cargo_supervisora", "tipo": "regra", "titulo": "Quem sai é gerente?",
+         "se": _GERENCIAL, "entao": "informar_diretoria", "senao": "informar_supervisao",
+         "posicao": _pos(4)},
+        {"id": "informar_supervisao", "tipo": "automacao", "titulo": "Avisar a supervisão",
+         "procedure": "RHU01_AVISA_SUPERVISAO", "parametros": _AVISO_EMAIL, "posicao": _pos(5)},
+        {"id": "supervisao_autorizar", "tipo": "aprovacao", "titulo": "Autorizar desligamento",
+         "responsavel": _SUPERVISAO, "prazoDiasUteis": 2, "aoVencer": "informar_diretoria",
+         "posicao": _pos(6)},
+        {"id": "informar_diretoria", "tipo": "automacao",
+         "titulo": "Avisar diretoria, comercial e RH", "procedure": "RHU01_AVISA_DIRETORIA",
+         "parametros": _AVISO_EMAIL, "posicao": _pos(7)},
+        {"id": "anexar_aviso", "tipo": "aprovacao", "titulo": "Anexar aviso de desligamento",
+         "responsavel": _RESC, "prazoDiasUteis": 1, "posicao": _pos(8),
+         "campos": {"aviso_desligamento": "obrigatorio", "checklist_aviso": "obrigatorio",
+                    "guia_exame_medico": "editavel"}},
+        {"id": "cargo_aviso", "tipo": "regra", "titulo": "Quem sai é gerente?",
+         "se": _GERENCIAL, "entao": "sup_preencher_aviso", "senao": "loja_preencher_aviso",
+         "posicao": _pos(9)},
+        {"id": "loja_preencher_aviso", "tipo": "tarefa", "titulo": "Devolver aviso assinado",
+         "responsavel": _LOJA, "prazoDiasUteis": 1, "posicao": _pos(10),
+         "campos": {"aviso_assinado": "obrigatorio", "espelho_ponto": "obrigatorio",
+                    "exame_medico": "editavel"}},
+        {"id": "sup_preencher_aviso", "tipo": "tarefa", "titulo": "Devolver aviso assinado",
+         "responsavel": _SUPERVISAO, "prazoDiasUteis": 1, "posicao": _pos(10),
+         "campos": {"aviso_assinado": "obrigatorio", "espelho_ponto": "obrigatorio",
+                    "exame_medico": "editavel"}},
+        {"id": "programar_rescisao", "tipo": "aprovacao", "titulo": "Programar rescisão",
+         "responsavel": _RESC, "prazoDiasUteis": 2, "posicao": _pos(11),
+         "campos": {**{c: "editavel" for c in _RESCISAO}, "trct": "obrigatorio",
+                    "extrato_fgts": "obrigatorio"}},
+        {"id": "abrir_vaga", "tipo": "regra", "titulo": "Abrir vaga externa?",
+         "se": {"e": [
+             {"campo": "solicita_substituicao", "op": "=", "valor": "S"},
+             {"campo": "tipo_vaga", "op": "=", "valor": "Externa"},
+             {"campo": "autoriza_substituicao", "op": "!=", "valor": "N"},
+         ]},
+         "entao": "abrir_rhu03", "senao": "cargo_homolog", "posicao": _pos(12)},
+        {"id": "abrir_rhu03", "tipo": "subprocesso", "titulo": "Abrir requisição de pessoal",
+         "processoDestino": "RHU.03", "posicao": _pos(13),
+         "parametros": {"filial": "filial", "cargo": "funcionario_cargo",
+                        "chapa_substituido": "funcionario_registro",
+                        "nome_substituido": "funcionario", "data_requisicao": "$hoje"}},
+        {"id": "cargo_homolog", "tipo": "regra", "titulo": "Quem sai é gerente?",
+         "se": _GERENCIAL, "entao": "sup_homolog", "senao": "loja_homolog",
+         "posicao": _pos(14)},
+        {"id": "loja_homolog", "tipo": "aprovacao", "titulo": "Conferir homologação",
+         "responsavel": _LOJA, "prazoDiasUteis": 2, "aoReprovar": "corrigir_pendencias",
+         "posicao": _pos(15)},
+        {"id": "sup_homolog", "tipo": "aprovacao", "titulo": "Conferir homologação",
+         "responsavel": _SUPERVISAO, "prazoDiasUteis": 2, "aoReprovar": "corrigir_pendencias",
+         "posicao": _pos(15)},
+        {"id": "corrigir_pendencias", "tipo": "tarefa", "titulo": "Corrigir pendências",
+         "responsavel": _RESC, "prazoDiasUteis": 2, "posicao": _pos(16),
+         "campos": {c: "editavel" for c in _RESCISAO}},
+        {"id": "informar_fim", "tipo": "automacao", "titulo": "Avisar o fim do desligamento",
+         "procedure": "RHU01_AVISA_FINALIZACAO", "parametros": _AVISO_EMAIL,
+         "posicao": _pos(16)},
+        {"id": "fim", "tipo": "fim", "titulo": "Desligamento concluído", "posicao": _pos(17)},
+    ],
+    "transicoes": [
+        ["inicio_loja", "pediu_demissao"],
+        ["inicio_supervisao", "pediu_demissao"],
+        ["ger_aprovar", "cargo_supervisora"],
+        ["rh_aprovar", "cargo_supervisora"],
+        ["informar_supervisao", "supervisao_autorizar"],
+        ["supervisao_autorizar", "informar_diretoria"],
+        ["informar_diretoria", "anexar_aviso"],
+        ["anexar_aviso", "cargo_aviso"],
+        ["loja_preencher_aviso", "programar_rescisao"],
+        ["sup_preencher_aviso", "programar_rescisao"],
+        ["programar_rescisao", "abrir_vaga"],
+        ["abrir_rhu03", "cargo_homolog"],
+        ["loja_homolog", "fim"],
+        ["sup_homolog", "informar_fim"],
+        ["informar_fim", "fim"],
+        ["corrigir_pendencias", "programar_rescisao"],
+    ],
+}  # fmt: skip

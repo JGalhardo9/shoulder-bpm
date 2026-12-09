@@ -225,6 +225,15 @@ Regras e condições de campo são uma árvore JSON (`campo`, `op`, `valor`, com
 
 Uma interface `Notificador` com duas implementações no MVP: e-mail por SMTP (servidor da empresa) e notificação dentro do sistema. Teams pode entrar depois sem mudar o motor.
 
+**E-mail (09/12/2026, já no protótipo).** `infra/email.py` envia pelo SMTP quando `BPM_SMTP_SERVIDOR` está preenchido (também `BPM_SMTP_PORTA`, `_SEGURANCA` starttls/ssl/nenhuma, `_USUARIO`, `_SENHA`, `_REMETENTE`); sem servidor, o e-mail fica só registrado ("Simulado"). `BPM_EMAIL_DESVIO` manda **todo** e-mail para uma caixa de teste (usar em dev e hml), com o assunto dizendo para quem iria; `BPM_URL_SISTEMA` monta o botão "Abrir no BPM2". O envio roda numa thread à parte e cada e-mail (enviado, simulado, com erro ou sem e-mail cadastrado) aparece em **Administração › E-mails** (`pages/Emails.tsx`, `GET /api/admin/emails`). Quais e-mails saem (`api/emails_pedido.py`, decidido pelo Juliano: só os principais):
+- **tarefa nova** → quem deve fazer (função com várias pessoas: todas, com a dica de "Pegar para mim");
+- **aprovado, reprovado ou concluído** → quem pediu, um e-mail por ação, nunca para quem decidiu;
+- **cancelado** → quem pediu e quem estava com a tarefa, menos quem cancelou, com o motivo;
+- **erro de automação** → quem pediu, sem o motivo técnico, com a orientação de abrir chamado;
+- **envio para produção** (pedido, aprovação, recusa) → os admins.
+
+Comentários, "pegou" e "devolveu" ficam só no sino. Pedido de teste leva `[TESTE]` no assunto. No MVP o registro vira uma tabela do schema `bpm`.
+
 ### Testes
 
 - **Motor, regras e formulários:** testes unitários com pytest, sem banco, cobrindo todos os tipos de etapa e caminhos de regra.
@@ -322,6 +331,15 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Depois vem a automação simulada `CML01_ALTERAR_VENDEDOR_VENDA_NEW`.
   - Ficaram de fora por ora: o lote de pedidos Omni e os botões "Validar pedido" e "Carrega itens do ticket", que no MVP viram listas e validações por procedure.
   - **Anexos (07/12/2026):** o arquivo vai para a API ao ser escolhido (`POST /api/anexos`, só imagem ou PDF, até 10 MB) e o pedido guarda id, nome, tamanho e tipo. Na página do pedido (Pendências, Acompanhar) as imagens aparecem em miniatura e abrem ampliadas, com "Abrir em nova aba" e "Baixar"; o PDF abre numa aba nova. Só abre o arquivo quem enviou ou quem pode ver o pedido (`GET /api/anexos/{id}`). Anexos de antes disso só têm o nome ("Arquivo não guardado"). No protótipo os arquivos ficam na memória (e no arquivo local); no MVP, `bpm.Anexo`.
+- **RHU.01 como terceiro exemplo (09/12/2026).** Desligamento de pessoal, o processo mais complexo do sistema antigo, recriado com nomes e procedures fictícios (`RHU01_*`). Decisões do Juliano:
+  - **Dois inícios:** "Informar desligamento" (Gerência de Loja) e "Informar desligamento de gerente" (Supervisão Comercial). Com mais de um início, a pessoa escolhe por onde começa e cada início só aparece para a sua função (a raia em que ele está) e para os admins.
+  - **Escalonamento como no antigo:** a atividade com prazo pode ter a seta **"Prazo vencido"** (`Etapa.aoVencer`): vencido o prazo, a tarefa sai de quem estava ("vencida") e o pedido segue por ela. Um job confere os prazos a cada 5 minutos; em dev, Protocolos tem o botão "Simular prazo vencido" (`POST /api/admin/protocolos/{p}/vencer-prazo`). Isso substitui o "SLA com escalonamento fica fora" só onde o processo desenhar a seta.
+  - **Reprovar devolve:** a aprovação pode ter a seta **"Reprovado"** (`Etapa.aoReprovar`), que leva a outra etapa (ex.: corrigir pendências) em vez de encerrar o pedido; o e-mail diz "Pedido devolvido".
+  - **Iniciar processo** (`subprocesso`, callActivity no desenho): abre um pedido de outro processo (`processoDestino`) em nome de quem pediu, com os dados ligados em `parametros` (campo de lá ← campo daqui ou `$protocolo`/`$solicitante`/`$hoje`). Se o processo não estiver publicado, só fica no histórico ("não aberto") e o pedido segue. Pronto para o RHU.03.
+  - **Campos por etapa** (`Etapa.campos`: oculto, leitura, editavel, obrigatorio; `construtor/acesso.py`): na atividade, a pessoa preenche ao concluir só os campos marcados (o resto ela vê); no início, o que alguma atividade preenche fica escondido, salvo outra escolha. Configurado no painel da atividade e do início ("Campos desta etapa").
+  - Tarefa também pode ter prazo (dias úteis ou sem limite).
+  - **Quem mais pode cancelar** (`Processo.funcaoCancelar`, aba Começar): a função vê e cancela qualquer pedido do processo.
+  - Data com limite (`dataMin`/`dataMax`, em dias a partir de hoje) e `$solicitante.login` como parâmetro ou filtro de lista (ex.: só as lojas de quem pede).
 - **Motor no protótipo (02/12/2026).** `backend/app/motor/motor.py`, em Python puro e testado sem banco.
   - Etapas humanas viram tarefas com prazo em dias úteis.
   - Regras desviam o caminho.
@@ -409,7 +427,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
 - [ ] Decidir o destino das cópias de procedures (`_BKP`, `_TESTE`, `_dev`, nomes de pessoas) e do prefixo `CMLO5_`.
 
 * [ ] Existe um banco de homologação (cópia de produção) ou é preciso criar?
-* [ ] Qual servidor de e-mail (SMTP) o sistema deve usar para os avisos?
+* [ ] Qual servidor de e-mail (SMTP) o sistema deve usar para os avisos? (o envio já está pronto; falta só preencher as variáveis `BPM_SMTP_*`)
 * [x] Onde ficará o repositório e a integração contínua? GitHub (`JGalhardo9/shoulder-bpm`) com GitHub Actions.
 
 ## Como rodar em desenvolvimento

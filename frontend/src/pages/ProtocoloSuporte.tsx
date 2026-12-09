@@ -1,4 +1,5 @@
 import {
+  Timer,
   ArrowLeft,
   CircleAlert,
   CircleCheck,
@@ -17,6 +18,7 @@ import { toast } from "@/components/ui/avisos";
 import { Card, Skeleton } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { Segmentado } from "@/components/ui/escolhas";
+import { useAmbiente } from "@/components/FaixaAmbiente";
 import { cn } from "@/lib/utils";
 import { diaMes, quando } from "./formatos";
 import FluxoPedido from "./FluxoPedido";
@@ -66,6 +68,21 @@ function Dado({ rotulo, children }: { rotulo: string; children: React.ReactNode 
 export default function ProtocoloSuporte() {
   const { protocolo = "" } = useParams();
   const [s, setS] = useState<Suporte | null>(null);
+  const ambiente = useAmbiente();
+  const [vencendo, setVencendo] = useState(false);
+  // só em desenvolvimento: faz o prazo da etapa atual vencer agora (para demonstrar o escalonamento)
+  const vencerPrazo = async () => {
+    if (!s) return;
+    setVencendo(true);
+    try {
+      setS(await api.vencerPrazo(s.pedido.protocolo));
+      toast.success("Prazo vencido: o pedido seguiu para a próxima etapa.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setVencendo(false);
+    }
+  };
   const [erro, setErro] = useState<string | null>(null);
   const [aba, setAba] = useState<Aba>("formulario");
   const [escondidos, setEscondidos] = useState(false);
@@ -127,6 +144,12 @@ export default function ProtocoloSuporte() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link to="/admin/protocolos" className="voltar"><ArrowLeft aria-hidden="true" /> Protocolos</Link>
           <div className="flex flex-wrap gap-2">
+            {ambiente?.ambiente === "dev" && s.atual && (
+              <Button variant="outline" size="sm" disabled={vencendo} onClick={() => void vencerPrazo()}
+                title="Só em desenvolvimento: faz o prazo da etapa atual vencer agora">
+                <Timer /> Simular prazo vencido
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={copiar}><Copy /> Copiar resumo</Button>
             <Button variant="outline" size="sm" asChild>
               <Link to={`/pedidos/${p.protocolo}`}><ExternalLink /> Ver como o usuário vê</Link>

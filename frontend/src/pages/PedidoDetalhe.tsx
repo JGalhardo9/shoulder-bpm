@@ -24,7 +24,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
-import { api, enderecoAnexo, type AnexoPedido, type Pedido } from "../api";
+import { api, enderecoAnexo, ErrosDeCampo, type AnexoPedido, type Campo, type Pedido } from "../api";
+import CampoFormulario from "../formulario/CampoFormulario";
+import { aplicarValores, errosDoPasso, visivel, type Respostas } from "../formulario/condicoes";
 import { Card, Label, Skeleton, Textarea } from "@/components/ui/basicos";
 import { toast } from "@/components/ui/avisos";
 import { Button } from "@/components/ui/button";
@@ -57,6 +59,8 @@ export const EVENTO: Record<string, { icone: LucideIcon; cor: string }> = {
   comentario: { icone: MessageSquare, cor: "bg-indigo-50 text-indigo-600" },
   pegou: { icone: Hand, cor: "bg-primary/10 text-primary" },
   devolveu: { icone: Undo2, cor: "bg-muted text-muted-foreground" },
+  vencido: { icone: Clock, cor: "bg-amber-50 text-amber-700" },
+  subprocesso: { icone: ExternalLink, cor: "bg-indigo-50 text-indigo-600" },
 };
 
 // ---------------- pegar para mim (tarefa de função com várias pessoas) ----------------
@@ -156,6 +160,28 @@ function Decisao({ pedido, aoDecidir, aoDevolver }: {
   const [enviando, setEnviando] = useState(false);
   const [devolvendo, setDevolvendo] = useState(false);
   const aprovacao = tarefa.tipo === "aprovacao";
+  // campos que esta etapa pede (a parte desta pessoa); o resto do pedido aparece em Dados
+  const secoes = (tarefa.formulario?.passos ?? []).flatMap((p) => p.secoes);
+  const campos: Campo[] = secoes.flatMap((s) => s.campos);
+  const [respostas, setRespostas] = useState<Respostas>(() => ({ ...(tarefa.valores ?? {}) }));
+  const [errosCampo, setErrosCampo] = useState<Record<string, string>>({});
+
+  const mudar = (id: string, valor: unknown, extras?: Record<string, unknown>) => {
+    setRespostas((r) => {
+      const novo = { ...r, [id]: valor };
+      const campo = campos.find((c) => c.id === id);
+      const mudaram = [id];
+      if (campo?.lista && extras) {
+        for (const [coluna, destino] of Object.entries(campo.lista.preenche)) {
+          if (!destino) continue;
+          novo[destino] = extras[coluna] ?? "";
+          mudaram.push(destino);
+        }
+      }
+      return aplicarValores(campos, novo, mudaram);
+    });
+    setErrosCampo(({ [id]: _removido, ...resto }) => resto);
+  };
 
   const devolver = async () => {
     setEnviando(true);
@@ -177,12 +203,23 @@ function Decisao({ pedido, aoDecidir, aoDevolver }: {
       document.getElementById("observacao")?.focus();
       return;
     }
+    if (decisao !== "reprovado") {
+      const e = errosDoPasso(campos, respostas);
+      setErrosCampo(e);
+      if (Object.keys(e).length) {
+        setErro("Preencha os campos marcados antes de seguir.");
+        document.getElementById(`campo-${Object.keys(e)[0]}`)?.focus();
+        return;
+      }
+    }
     setEnviando(true);
     setErro(null);
     try {
-      aoDecidir(await api.decidir(tarefa.id, decisao, observacao, tarefa.versao));
+      const dados = Object.fromEntries(campos.map((c) => [c.id, respostas[c.id] ?? null]));
+      aoDecidir(await api.decidir(tarefa.id, decisao, observacao, tarefa.versao, dados));
       window.dispatchEvent(new Event("bpm:tarefas-mudaram"));
     } catch (e) {
+      if (e instanceof ErrosDeCampo) setErrosCampo(e.campos);
       setErro((e as Error).message);
     } finally {
       setEnviando(false);
@@ -201,6 +238,7 @@ function Decisao({ pedido, aoDecidir, aoDevolver }: {
             {tarefa.pegada_por_mim ? `Você pegou${tarefa.pegada_em ? ` em ${quando(tarefa.pegada_em)}` : ""}` : "Está com você"}
           </p>
           <h2 id="titulo-decisao" className="text-xl font-semibold">{tarefa.titulo}</h2>
+          {tarefa.prazo && <p className="text-sm text-muted-foreground">Prazo: {diaMes(tarefa.prazo)}</p>}
         </div>
         {tarefa.pegada_por_mim && (
           <Button variant="ghost" size="sm" disabled={enviando} onClick={() => setDevolvendo(true)}
@@ -212,6 +250,21 @@ function Decisao({ pedido, aoDecidir, aoDevolver }: {
       <Confirmacao aberto={devolvendo} titulo="Devolver a tarefa?" perigo={false}
         texto="A tarefa sai de você e volta para todas as pessoas da função, que recebem um aviso. Você pode pegá-la de novo depois, se ninguém pegar antes."
         botao="Devolver" ocupado={enviando} aoConfirmar={() => void devolver()} aoFechar={() => setDevolvendo(false)} />
+      {secoes.map((secao, i) => {
+        const visiveis = secao.campos.filter((c) => visivel(c, respostas));
+        if (!visiveis.length) return null;
+        return (
+          <div key={i} className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+            {secao.titulo && <h3 className="text-sm font-semibold">{secao.titulo}</h3>}
+            <div className="grade-form">
+              {visiveis.map((c) => (
+                <CampoFormulario key={c.id} codigo={pedido.processo} campo={c} respostas={respostas}
+                  erro={errosCampo[c.id]} aoMudar={mudar} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
       <div className="flex flex-col gap-2">
         <Label htmlFor="observacao">
           Observação {aprovacao && <span className="font-normal text-muted-foreground">(obrigatória para reprovar)</span>}

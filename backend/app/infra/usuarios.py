@@ -3,7 +3,7 @@
 A subfunção são as lojas a que a pessoa tem acesso: marcas inteiras e lojas avulsas.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
@@ -132,6 +132,10 @@ class RepositorioUsuariosMemoria:
 
     def _proximo_id(self) -> int:
         return max(self._usuarios, default=0) + 1
+
+    def incluir_exemplo(self, r: RegistroUsuario) -> None:
+        """Pessoa de exemplo nova (ver `completar_exemplos`), com o próximo id livre."""
+        self._usuarios[self._proximo_id()] = replace(r, id=self._proximo_id())
 
     def _buscar(self, login: str, email: str | None) -> RegistroUsuario | None:
         chaves = {login.lower()} | ({email.lower()} if email else set())

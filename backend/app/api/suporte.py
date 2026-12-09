@@ -14,9 +14,11 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
-from app.api.deps import RepoUsuariosDep, UsuarioDep, usuario_dev
+from app.api.deps import RepoFuncoesDep, RepoUsuariosDep, SettingsDep, UsuarioDep, usuario_dev
 from app.api.pedidos import Pedido, _nomes, _pedido, _situacao, _texto, _versao_do_pedido
-from app.api.processos import CatalogoDep, RepoDep, agora_local
+from app.api.processos import CatalogoDep, RepoDep, agora_local, vencer_prazos
+from app.config import Ambiente
+from app.construtor.acesso import ocultos_no_pedido
 from app.construtor.bpmn import gerar as gerar_bpmn
 from app.construtor.definicao import Processo, TipoEtapa
 from app.formularios.esquema import TipoCampo
@@ -150,7 +152,9 @@ def _estados(p: Processo, pedido: Pedido, inst: Instancia) -> dict[str, str]:
     passou = {e.etapa_id for e in inst.eventos if e.etapa_id}
     for etapa in p.etapas:
         if etapa.tipo == TipoEtapa.INICIO:
-            estados[etapa.id] = "feito"
+            # com mais de um início, só o usado fica pintado
+            usado = inst.inicio is None or inst.inicio == etapa.id
+            estados[etapa.id] = "feito" if usado else "pendente"
         elif etapa.id not in estados:  # regras e avisos: feitos se o pedido passou por eles
             estados[etapa.id] = "feito" if etapa.id in passou else "pendente"
     return estados
@@ -159,7 +163,10 @@ def _estados(p: Processo, pedido: Pedido, inst: Instancia) -> dict[str, str]:
 def _alertas(inst: Instancia, p: Processo, ativos: dict[str, bool], hoje: date) -> list[Alerta]:
     saida: list[Alerta] = []
     # o erro de automação já aparece na situação e na aba Automações: não vira alerta
-    erros_form = validar_respostas(p.formulario, inst.dados)
+    ocultos = ocultos_no_pedido(p, p.etapa(inst.inicio) if inst.inicio else None)
+    erros_form = {
+        k: v for k, v in validar_respostas(p.formulario, inst.dados).items() if k not in ocultos
+    }
     if erros_form:
         n = len(erros_form)
         saida.append(
@@ -385,3 +392,25 @@ def detalhar(
             for x in reversed(inst.execucoes)
         ],
     )
+
+
+@router.post("/protocolos/{protocolo}/vencer-prazo")
+def simular_prazo_vencido(
+    protocolo: str,
+    usuario: UsuarioDep,
+    repo: RepoDep,
+    catalogo: CatalogoDep,
+    usuarios: RepoUsuariosDep,
+    funcoes: RepoFuncoesDep,
+    settings: SettingsDep,
+) -> Suporte:
+    """Só em desenvolvimento: faz o prazo da etapa atual vencer agora, para demonstrar o
+    "se o prazo vencer, ir para" sem esperar os dias úteis."""
+    if settings.ambiente != Ambiente.DESENVOLVIMENTO:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Só no ambiente de desenvolvimento.")
+    if not vencer_prazos(repo, catalogo, usuarios, funcoes, protocolo.strip().lstrip("#")):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "A etapa atual não tem “se o prazo vencer, ir para”.",
+        )
+    return detalhar(protocolo, usuario, repo, catalogo, usuarios)

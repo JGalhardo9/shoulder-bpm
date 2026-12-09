@@ -31,3 +31,6 @@ SEGUIMENTO.md
 
 # Dados do protótipo guardados pela API (podem ter nomes de pessoas)
 backend/dados/
+
+# Mapeamentos de processos do BPM antigo (nomes internos de procedures, views e tabelas)
+mapeamentos/

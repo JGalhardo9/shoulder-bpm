@@ -11,6 +11,7 @@ from app.infra.acessos import Acesso, LogAcessosMemoria, Resultado
 from app.infra.anexos import AnexosMemoria
 from app.infra.avisos import AvisosMemoria
 from app.infra.db import get_session
+from app.infra.email import CaixaEmails, EnviadorEmail
 from app.infra.exemplos import funcoes_exemplo, usuarios_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.usuarios import (
@@ -70,6 +71,16 @@ _repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())
 _log_acessos = LogAcessosMemoria()
 _avisos = AvisosMemoria()
 _anexos = AnexosMemoria()
+_emails = CaixaEmails()
+_enviador = EnviadorEmail(lambda: _emails, get_settings)
+
+
+def get_emails() -> CaixaEmails:
+    return _emails
+
+
+def get_enviador() -> EnviadorEmail:
+    return _enviador
 
 
 def get_avisos() -> AvisosMemoria:

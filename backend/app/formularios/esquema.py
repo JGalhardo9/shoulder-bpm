@@ -124,6 +124,9 @@ class Campo(Modelo):
     texto: str | None = None  # conteúdo do campo informativo
     # texto curto com formato: 0 = número, A = letra, * = os dois (ex.: CPF "000.000.000-00")
     mascara: str | None = None
+    # data: limites em dias a partir de hoje (0 = hoje, 1 = amanhã, 30 = daqui a 30 dias)
+    data_min: int | None = Field(default=None, ge=-3650, le=3650)
+    data_max: int | None = Field(default=None, ge=-3650, le=3650)
     colunas: list["Campo"] = []  # campo do tipo tabela: colunas de cada linha
 
 

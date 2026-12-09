@@ -1,7 +1,7 @@
 """Validação das respostas de um formulário (vale igual no navegador e na API)."""
 
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from app.formularios.condicoes import avaliar
@@ -31,9 +31,16 @@ def _erro_de_tipo(campo: Campo, valor: Any) -> str | None:
                     return "Informe um número."
         case TipoCampo.DATA:
             try:
-                date.fromisoformat(str(valor))
+                d = date.fromisoformat(str(valor))
             except ValueError:
                 return "Informe uma data válida."
+            hoje = date.today()
+            if campo.data_min is not None and d < hoje + timedelta(days=campo.data_min):
+                minimo = hoje + timedelta(days=campo.data_min)
+                return f"A data não pode ser antes de {minimo.strftime('%d/%m/%Y')}."
+            if campo.data_max is not None and d > hoje + timedelta(days=campo.data_max):
+                maximo = hoje + timedelta(days=campo.data_max)
+                return f"A data não pode ser depois de {maximo.strftime('%d/%m/%Y')}."
         case TipoCampo.ESCOLHA_UNICA:
             if campo.opcoes and valor not in {o.valor for o in campo.opcoes}:
                 return "Escolha uma das opções."

@@ -5,6 +5,7 @@ etapas existentes; todo parâmetro de procedure está ligado; não há etapas se
 etapas que nunca são alcançadas; o formulário só usa campos e procedures que existem.
 """
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -15,8 +16,10 @@ from app.formularios.esquema import Campo, Exibicao, TipoCampo, TipoObjeto
 from app.formularios.mascara import LIMITE as LIMITE_MASCARA
 from app.formularios.mascara import padrao_valido
 
-VALORES_DO_SISTEMA = {"$protocolo", "$solicitante"}
+VALORES_DO_SISTEMA = {"$protocolo", "$solicitante", "$processo", "$hoje"}
 PARAMETROS_AUTOMATICOS = {"@chave_execucao"}
+# valores do sistema que um objeto do formulário pode receber (IN) ou usar no filtro
+VALORES_DO_FORMULARIO = {"$solicitante.login"}
 
 Erro = Callable[[str | None, str], None]
 Catalogo = Mapping[str, "ProcedureInfo"]
@@ -224,7 +227,7 @@ def _verificar_lista(
             continue
         if not origem:
             erro(alvo, f"O parâmetro {param} de {nome} não está ligado a nenhum campo.")
-        elif origem not in existentes:
+        elif origem not in existentes and origem not in VALORES_DO_FORMULARIO:
             erro(alvo, f"O parâmetro {param} de {nome} usa um campo que foi apagado (“{origem}”).")
     # parâmetro adicionado à mão (ou coluna trocada para IN) que o objeto não recebe
     for param in sorted(set(fonte.parametros) - set(info.parametros)):
@@ -257,8 +260,15 @@ def _verificar_etapas(
         erro(i, f"Há duas etapas com o mesmo identificador (“{i}”). Apague uma e desenhe de novo.")
     existentes = set(ids)
     inicios = [e for e in p.etapas if e.tipo == TipoEtapa.INICIO]
-    if len(inicios) != 1:
-        erro(None, "O processo precisa ter exatamente uma etapa de início.")
+    if not inicios:
+        erro(None, "O processo precisa ter pelo menos uma etapa de início.")
+    if p.funcao_cancelar and funcoes is not None and p.funcao_cancelar not in funcoes:
+        erro(None, "A função que pode cancelar os pedidos foi apagada: escolha outra em Começar.")
+    if len(inicios) > 1:
+        for e in inicios:
+            r = e.responsavel
+            if r and r.funcao and funcoes is not None and r.funcao not in funcoes:
+                erro(e.id, f"O início “{e.titulo}” usa uma função que foi apagada.")
     if not any(e.tipo == TipoEtapa.FIM for e in p.etapas):
         erro(None, "O processo precisa ter pelo menos uma etapa de fim.")
     for de, para in p.transicoes:
@@ -271,6 +281,28 @@ def _verificar_etapas(
     origens_validas = campos | VALORES_DO_SISTEMA
     for e in p.etapas:
         nome = f"“{e.titulo}”"
+        for cid in sorted(set(e.campos) - campos):
+            erro(e.id, f"A etapa {nome} cita o campo “{cid}”, que não existe mais.")
+        if e.campos and e.tipo not in (TipoEtapa.INICIO, TipoEtapa.APROVACAO, TipoEtapa.TAREFA):
+            erro(e.id, f"A etapa {nome} não mostra formulário: tire os campos dela.")
+        if e.ao_vencer:
+            if e.ao_vencer not in existentes:
+                erro(e.id, f"“Se o prazo vencer” da etapa {nome} aponta para etapa que não existe.")
+            elif e.prazo_dias_uteis is None:
+                erro(e.id, f"A etapa {nome} diz para onde ir se o prazo vencer, mas não tem prazo.")
+        if e.ao_reprovar:
+            if e.tipo != TipoEtapa.APROVACAO:
+                erro(e.id, f"Só aprovação tem “se reprovar”: confira a etapa {nome}.")
+            elif e.ao_reprovar not in existentes:
+                erro(e.id, f"“Se reprovar” da etapa {nome} aponta para uma etapa que não existe.")
+        if e.tipo == TipoEtapa.SUBPROCESSO:
+            if not re.fullmatch(r"[A-Z]{2,5}\.\d{2}", e.processo_destino or ""):
+                erro(e.id, f"A etapa {nome} não diz qual processo abrir (ex.: RHU.03).")
+            elif e.processo_destino == p.codigo:
+                erro(e.id, f"A etapa {nome} abriria o próprio processo de novo.")
+            for campo_de_la, origem in e.parametros.items():
+                if origem not in origens_validas:
+                    erro(e.id, f"A etapa {nome} manda “{origem}” para {campo_de_la}: não existe.")
         if e.tipo in (TipoEtapa.APROVACAO, TipoEtapa.TAREFA):
             r = e.responsavel
             tipo = r.tipo_efetivo() if r else None
@@ -342,8 +374,8 @@ def _verificar_etapas(
         if e.tipo == TipoEtapa.FIM and p.saidas(e.id) and p.transicoes:
             erro(e.id, f"A etapa de fim {nome} não pode ter seta saindo.")
 
-    if len(inicios) == 1:
-        alcancadas = _alcancaveis(p, inicios[0].id)
+    if inicios:
+        alcancadas = set().union(*(_alcancaveis(p, i.id) for i in inicios))
         for e in p.etapas:
             if e.id not in alcancadas:
                 erro(e.id, f"A etapa “{e.titulo}” nunca é alcançada a partir do início.")
