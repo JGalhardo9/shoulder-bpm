@@ -318,6 +318,179 @@ def _aviso_por_email(p: Mapping[str, Any]) -> list[Linha]:
     return [{"resultado": "E-mail enviado (simulado)", "chave": p.get("@chave_execucao")}]
 
 
+# CML.04 (vale-troca e bonificação): clientes, vendas, parcelas e itens — tudo fictício
+# (código, nome, CPF, celular, e-mail)
+_CLIENTES = [
+    ("C001", "ADRIANA FONSECA MELO", "000.000.011-01", "(11) 90000-0001", "adriana@exemplo.com.br"),
+    (
+        "C002",
+        "BEATRIZ CAMPOS VIEIRA",
+        "000.000.012-82",
+        "(11) 90000-0002",
+        "beatriz@exemplo.com.br",
+    ),
+    ("C003", "CLARA MENDES ROCHA", "000.000.013-63", "(21) 90000-0003", "clara@exemplo.com.br"),
+    ("C004", "DANIELA PIRES COSTA", "000.000.014-44", "(31) 90000-0004", "daniela@exemplo.com.br"),
+]
+# (filial, venda, data, ticket ou pedido, NF, série, cliente)
+_VENDAS_CML04 = [
+    ("101", "V101-0001", "18/11/2026", "20142701", "000045871", "1", "C001"),
+    ("101", "V101-0002", "26/11/2026", "20143150", "000045990", "1", "C002"),
+    ("102", "V102-0001", "21/11/2026", "30155377", "000031204", "2", "C003"),
+    ("103", "V103-0001", "24/11/2026", "40110298", "000012877", "1", "C004"),
+]
+# venda -> parcelas: (forma de pagamento, valor)
+_PARCELAS_CML04 = {
+    "V101-0001": [("CARTÃO DE CRÉDITO 1/2", 459.95), ("CARTÃO DE CRÉDITO 2/2", 459.95)],
+    "V101-0002": [("PIX", 389.90)],
+    "V102-0001": [("CARTÃO DE DÉBITO", 699.80)],
+    "V103-0001": [("VALE-TROCA", 120.00), ("CARTÃO DE CRÉDITO 1/1", 239.90)],
+}
+# venda -> itens: (produto, grade, cor, quantidade, desconto, frete, valor)
+_ITENS_CML04 = {
+    "V101-0001": [
+        ("VESTIDO MIDI LINHO", "M", "AREIA", 1, 0.00, 0.00, 599.90),
+        ("BLUSA SEDA MANGA LONGA", "P", "OFF WHITE", 1, 30.00, 0.00, 320.00),
+    ],
+    "V101-0002": [("CALÇA ALFAIATARIA", "40", "PRETO", 1, 0.00, 0.00, 389.90)],
+    "V102-0001": [
+        ("SAIA PLISSADA", "38", "VERDE", 1, 0.00, 19.90, 349.90),
+        ("CAMISA TRICOLINE", "P", "BRANCO", 1, 0.00, 0.00, 330.00),
+    ],
+    "V103-0001": [("JAQUETA JEANS", "M", "AZUL", 1, 0.00, 0.00, 359.90)],
+}
+_PERCENTUAIS_BONUS = ("10", "15", "20", "30", "50", "100")
+# (código, motivo, tipo)
+_MOTIVOS_CML04 = [
+    ("1", "Produto com defeito", "troca"),
+    ("2", "Troca fora do prazo", "troca"),
+    ("3", "Atraso na entrega", "troca"),
+    ("4", "Atendimento abaixo do esperado", "bonificacao"),
+    ("5", "Cliente fidelidade", "bonificacao"),
+    ("6", "Outro", "troca"),
+    ("7", "Outro", "bonificacao"),
+]
+
+
+def _numero(valor: Any) -> float:
+    try:
+        return float(str(valor).replace(",", "."))
+    except ValueError:
+        return 0.0
+
+
+def _clientes_cml04(_p: Mapping[str, Any]) -> list[Linha]:
+    return [
+        {"id": cod, "rotulo": f"{nome} - {cpf}", "nome": nome, "cpf": cpf, "celular": cel}
+        for (cod, nome, cpf, cel, _email) in _CLIENTES
+    ]
+
+
+def _vendas_cml04(p: Mapping[str, Any]) -> list[Linha]:
+    filial = str(p.get("@filial") or "")
+    clientes = {c[0]: c for c in _CLIENTES}
+    linhas = []
+    for fil, venda, data, ticket, nf, serie, cli in _VENDAS_CML04:
+        if fil != filial:
+            continue
+        _cod, nome, cpf, _cel, email = clientes[cli]
+        total = sum(v for (*_x, v) in _ITENS_CML04[venda])
+        linhas.append(
+            {
+                "id": venda,
+                "rotulo": f"Ticket/Pedido {ticket} - {data} - {nome} - {_brl(total)}",
+                "nome_cliente": nome,
+                "cpf_cliente": cpf,
+                "email": email,
+                "nf_troca": nf,
+                "serie_nf": serie,
+            }
+        )
+    return linhas
+
+
+def _parcelas_cml04(p: Mapping[str, Any]) -> list[Linha]:
+    """Uma linha só, com as parcelas numa coluna (no banco: FOR JSON), para a tabela de itens."""
+    venda = str(p.get("@venda") or "")
+    if venda not in _PARCELAS_CML04:
+        return []
+    ticket = next(v[3] for v in _VENDAS_CML04 if v[1] == venda)
+    parcelas = [
+        {"parcela": str(n), "ticket": ticket, "pagamento": forma, "valor": _brl(valor)}
+        for n, (forma, valor) in enumerate(_PARCELAS_CML04[venda], start=1)
+    ]
+    return [{"parcelas": parcelas, "quantidade": len(parcelas)}]
+
+
+def _itens_cml04(p: Mapping[str, Any]) -> list[Linha]:
+    """Itens da venda (numa coluna, para a tabela) e as somas: valor da troca e frete."""
+    venda = str(p.get("@venda") or "")
+    if venda not in _ITENS_CML04:
+        return []
+    ticket = next(v[3] for v in _VENDAS_CML04 if v[1] == venda)
+    itens = _ITENS_CML04[venda]
+    return [
+        {
+            "itens": [
+                {
+                    "item": str(n),
+                    "produto": prod,
+                    "ticket": ticket,
+                    "grade": grade,
+                    "cor": cor,
+                    "quantidade": str(qtd),
+                    "desconto": _brl(desc),
+                    "frete": _brl(frete),
+                    "valor": _brl(valor),
+                }
+                for n, (prod, grade, cor, qtd, desc, frete, valor) in enumerate(itens, start=1)
+            ],
+            "valor_troca": round(sum(i[6] for i in itens), 2),
+            "soma_frete": round(sum(i[5] for i in itens), 2),
+        }
+    ]
+
+
+def _percentuais_cml04(_p: Mapping[str, Any]) -> list[Linha]:
+    return [{"id": pct, "rotulo": f"{pct}%"} for pct in _PERCENTUAIS_BONUS]
+
+
+def _motivos_cml04(p: Mapping[str, Any]) -> list[Linha]:
+    tipo = str(p.get("@tipo") or "")
+    return [{"id": cod, "rotulo": m, "tipo": t} for (cod, m, t) in _MOTIVOS_CML04 if t == tipo]
+
+
+def _calcula_vale_cml04(p: Mapping[str, Any]) -> list[Linha]:
+    """Cálculo fictício (a regra real fica na procedure do banco): bônus = % do valor da troca;
+    o frete entra no total só se a loja marcar; o cupom é o total mais o bônus."""
+    troca = _numero(p.get("@valor_troca"))
+    bonus = round(troca * _numero(p.get("@percentual")) / 100, 2)
+    frete = _numero(p.get("@soma_frete")) if p.get("@adiciona_frete") == "S" else 0.0
+    total = round(troca + frete, 2)
+    return [
+        {
+            "bonus": bonus,
+            "saldo_bonus": round(bonus + _numero(p.get("@saldo_vale_troca")), 2),
+            "total_troca": total,
+            "valor_cupom": round(total + bonus, 2),
+        }
+    ]
+
+
+def _gera_vale_cml04(p: Mapping[str, Any]) -> list[Linha]:
+    """Gera o vale (no antigo, um web service de gift card); devolve o código do vale."""
+    bonificacao = p.get("@tipo") == "bonificacao"
+    valor = _numero(p.get("@valor_bonificacao" if bonificacao else "@valor_bonus"))
+    codigo = "VT" + "".join(ch for ch in str(p.get("@protocolo") or "") if ch.isdigit())
+    return [
+        {
+            "resultado": f"Vale {codigo} gerado de {_brl(valor)} (simulado)",
+            "codigo_vale": codigo,
+            "mensagem": f"Vale de {_brl(valor)} gerado para o CPF do cliente.",
+        }
+    ]
+
+
 _PARAMS_AVISO_RHU = ("@protocolo", "@filial", "@colaborador", "@chave_execucao")
 
 PROCEDURES: dict[str, ProcedureSimulada] = {
@@ -469,6 +642,86 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
             "Avisa por e-mail que o desligamento foi finalizado",
             _PARAMS_AVISO_RHU,
             _aviso_por_email,
+        ),
+        ProcedureSimulada(
+            "CML04_LISTA_FILIAIS_USUARIO",
+            "lista",
+            "Lojas que a pessoa atende (a matriz vê todas)",
+            ("@usuario",),
+            _filiais_do_usuario,
+            ("id", "rotulo", "marca"),
+        ),
+        ProcedureSimulada(
+            "CML04_LISTA_CLIENTES",
+            "lista",
+            "Clientes do varejo ativos, com CPF e celular",
+            (),
+            _clientes_cml04,
+            ("id", "rotulo", "nome", "cpf", "celular"),
+        ),
+        ProcedureSimulada(
+            "CML04_LISTA_VENDAS",
+            "lista",
+            "Tickets e pedidos da loja, com o cliente e a nota fiscal",
+            ("@filial",),
+            _vendas_cml04,
+            ("id", "rotulo", "nome_cliente", "cpf_cliente", "email", "nf_troca", "serie_nf"),
+        ),
+        ProcedureSimulada(
+            "CML04_PARCELAS_VENDA",
+            "consulta",
+            "Parcelas (formas de pagamento) do ticket ou pedido",
+            ("@venda",),
+            _parcelas_cml04,
+            ("parcelas", "quantidade"),
+        ),
+        ProcedureSimulada(
+            "CML04_ITENS_VENDA",
+            "consulta",
+            "Itens do ticket ou pedido, com o valor da troca e a soma do frete",
+            ("@venda",),
+            _itens_cml04,
+            ("itens", "valor_troca", "soma_frete"),
+        ),
+        ProcedureSimulada(
+            "CML04_LISTA_PERCENTUAIS",
+            "lista",
+            "Percentuais de bônus do vale-troca",
+            (),
+            _percentuais_cml04,
+            ("id", "rotulo"),
+        ),
+        ProcedureSimulada(
+            "CML04_LISTA_MOTIVOS",
+            "lista",
+            "Motivos da solicitação, por tipo (troca ou bonificação)",
+            ("@tipo",),
+            _motivos_cml04,
+            ("id", "rotulo", "tipo"),
+        ),
+        ProcedureSimulada(
+            "CML04_CALCULA_VALE",
+            "consulta",
+            "Calcula o bônus, o total da troca e o valor do cupom (só calcula, não grava)",
+            ("@percentual", "@valor_troca", "@soma_frete", "@adiciona_frete", "@saldo_vale_troca"),
+            _calcula_vale_cml04,
+            ("bonus", "saldo_bonus", "total_troca", "valor_cupom"),
+        ),
+        ProcedureSimulada(
+            "CML04_GERA_VALE",
+            "acao",
+            "Gera o vale-troca ou o vale-bônus (gift card) e devolve o código",
+            (
+                "@protocolo",
+                "@tipo",
+                "@cpf_troca",
+                "@cpf_bonificacao",
+                "@valor_bonus",
+                "@valor_bonificacao",
+                "@chave_execucao",
+            ),
+            _gera_vale_cml04,
+            ("resultado", "codigo_vale", "mensagem"),
         ),
         ProcedureSimulada(
             "VW_LOJAS_ATIVAS",

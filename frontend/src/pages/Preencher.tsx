@@ -111,7 +111,12 @@ export default function Preencher() {
     [],
   );
 
-  const passos = processo?.formulario.passos ?? [];
+  // aba sem nenhum campo visível agora (ex.: a parte da bonificação quando é troca) é pulada
+  const passos = useMemo(
+    () => (processo?.formulario.passos ?? []).filter((p) =>
+      p.secoes.some((s) => s.campos.some((c) => visivel(c, respostas)))),
+    [processo, respostas],
+  );
   const naRevisao = passo === passos.length;
   const camposDoPasso = useMemo(
     () => (naRevisao ? [] : (passos[passo]?.secoes.flatMap((s) => s.campos) ?? [])),
@@ -161,7 +166,7 @@ export default function Preencher() {
     setAlterado(true);
     setRespostas((r) => {
       const novo = { ...r, [id]: valor };
-      const todos = passos.flatMap((p) => p.secoes.flatMap((s) => s.campos));
+      const todos = (processo?.formulario.passos ?? []).flatMap((p) => p.secoes.flatMap((s) => s.campos));
       const campo = todos.find((c) => c.id === id);
       const mudaram = [id];
       if (campo?.lista && extras) {
@@ -318,7 +323,7 @@ export default function Preencher() {
                 <h2 className="text-lg font-semibold">Depois de enviar</h2>
                 {comDesvios && (
                   <p className="text-sm text-muted-foreground">
-                    Quais destas etapas acontecem depende das respostas (por exemplo, a forma de desligamento).
+                    Quais destas etapas acontecem depende das respostas do formulário.
                   </p>
                 )}
                 <ol className="flex flex-col">

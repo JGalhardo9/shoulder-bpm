@@ -354,6 +354,14 @@ def _verificar_etapas(
                 _parametros(
                     e.id, nome, e.procedure, e.parametros, "acao", catalogo, origens_validas, erro
                 )
+                info = catalogo.get(e.procedure)
+                for coluna, campo_saida in e.saidas.items():
+                    if not campo_saida:
+                        continue
+                    if info and info.colunas and coluna not in info.colunas:
+                        erro(e.id, f"A automação {nome} usa a coluna {coluna}, que não volta.")
+                    if campo_saida not in campos:
+                        erro(e.id, f"A automação {nome} grava num campo apagado (“{campo_saida}”).")
         if e.tipo == TipoEtapa.REGRA:
             try:
                 validar(e.se)

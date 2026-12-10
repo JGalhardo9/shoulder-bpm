@@ -54,7 +54,12 @@ def enviar(c: TestClient, codigo: str, respostas: dict[str, Any]) -> str:
 
 
 def test_lista_e_busca(c: TestClient) -> None:
-    assert [p["codigo"] for p in c.get("/api/processos").json()] == ["CML.01", "RHU.01", "TIC.01"]
+    assert [p["codigo"] for p in c.get("/api/processos").json()] == [
+        "CML.01",
+        "CML.04",
+        "RHU.01",
+        "TIC.01",
+    ]
     casos = {
         "liberar acesso para funcionária nova": "TIC.01",
         "tic01": "TIC.01",

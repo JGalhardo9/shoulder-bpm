@@ -693,7 +693,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
         <Campo_ rotulo="Procedure executada">
           <Select value={etapa?.procedure ?? ""} onValueChange={(v) => {
             const p = catalogo.find((x) => x.nome === v);
-            mudarEtapa({ procedure: v, parametros: p ? ligarParametros(p.parametros, campos) : {} });
+            mudarEtapa({ procedure: v, parametros: p ? ligarParametros(p.parametros, campos) : {}, saidas: {} });
           }}>
             <SelectTrigger><SelectValue placeholder="Escolha…" /></SelectTrigger>
             <SelectContent>
@@ -705,6 +705,19 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
         {proc && (
           <LigacaoParametros parametros={proc.parametros} ligados={etapa?.parametros ?? {}} opcoes={origens}
             aoMudar={(l) => mudarEtapa({ parametros: l })} />
+        )}
+        {proc && (proc.colunas ?? []).some((c) => c !== "resultado") && (
+          <div className="flex flex-col gap-2">
+            <span className="text-xs font-medium text-muted-foreground">O que volta para o pedido</span>
+            <p className="text-xs text-muted-foreground">
+              Escolha o componente que guarda cada valor devolvido (ex.: o código gerado). Opcional.
+            </p>
+            <LigacaoParametros semTitulo opcional
+              parametros={(proc.colunas ?? []).filter((c) => c !== "resultado")}
+              ligados={etapa?.saidas ?? {}}
+              opcoes={campos.map((c) => ({ valor: c.id, rotulo: c.rotulo }))}
+              aoMudar={(l) => mudarEtapa({ saidas: l })} />
+          </div>
         )}
       </div>
     );

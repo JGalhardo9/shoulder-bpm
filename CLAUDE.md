@@ -349,6 +349,14 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Tarefa também pode ter prazo (dias úteis ou sem limite).
   - **Quem mais pode cancelar** (`Processo.funcaoCancelar`, aba Começar): a função vê e cancela qualquer pedido do processo.
   - Data com limite (`dataMin`/`dataMax`, em dias a partir de hoje) e `$solicitante.login` como parâmetro ou filtro de lista (ex.: só as lojas de quem pede).
+- **CML.04 como quarto exemplo (10/12/2026).** Vale-troca e bonificação, recriado a partir do mapeamento do sistema antigo (`mapeamentos/cml04/`, fora do git), com clientes, vendas e procedures fictícios (`CML04_*`):
+  - **Dois inícios:** Customer Experience e Gerência de Loja. Funções novas de exemplo: Customer Experience e Customer Experience Gerência (aprova).
+  - **Troca:** escolhe a venda da loja (preenche cliente e nota), os botões **Carregar parcelas** e **Carregar itens** enchem as **tabelas de itens** (só para ver) e as somas, e **Calcular vale** devolve bônus, total e valor do cupom. **Bonificação:** cliente e valor.
+  - Bonificação e troca com **100% de bônus** vão para a aprovação (sem prazo, como no antigo); aprovado, a automação gera o vale e o **código volta para o pedido**. Troca com bônus menor termina sem aprovação (igual ao antigo; avisado ao Juliano). Os e-mails de aprovado/reprovado são os do próprio sistema, no lugar das procedures de e-mail do antigo.
+  - **Botão que enche tabela:** a coluna devolvida pode trazer uma lista de linhas (no banco, `FOR JSON`), ligada como OUT a um campo `tabela`; a tabela `somenteLeitura` só mostra as linhas.
+  - **Saída da automação** (`Etapa.saidas`: coluna devolvida → campo do pedido), no painel da Automação em "O que volta para o pedido"; a verificação acusa coluna que a procedure não devolve e campo apagado.
+  - **Aba sem nenhum campo visível é pulada** no Preencher (ex.: a aba Bonificação quando é troca).
+  - Com o banco ligado, ao subir a API entram os processos de exemplo que faltam e as funções de exemplo novas, com as pessoas delas (quem foi apagado de propósito não volta; `main.completar_exemplos`).
 - **Motor no protótipo (02/12/2026).** `backend/app/motor/motor.py`, em Python puro e testado sem banco.
   - Etapas humanas viram tarefas com prazo em dias úteis.
   - Regras desviam o caminho.

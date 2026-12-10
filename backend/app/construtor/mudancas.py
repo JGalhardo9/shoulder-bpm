@@ -43,6 +43,8 @@ def _mudancas_da_etapa(a: Etapa, b: Etapa) -> list[str]:
         saida.append(f"Procedure da {nome}: {a.procedure or '—'} → {b.procedure or '—'}.")
     elif a.parametros != b.parametros:
         saida.append(f"Parâmetros da {nome} mudaram.")
+    if a.saidas != b.saidas:
+        saida.append(f"O que volta da {nome} para o pedido mudou.")
     if (a.se, a.entao, a.senao) != (b.se, b.entao, b.senao):
         saida.append(f"Regra da {nome} mudou.")
     return saida

@@ -297,6 +297,12 @@ export default function CampoFormulario(props: Props) {
   let controle;
   if (campo.tipo === "lista" && campo.lista && (campo.lista.exibicao ?? "lista") !== "lista") {
     controle = <ValorLido {...props} idInput={idInput} descricao={descricao} />;
+  } else if (campo.tipo === "tabela") {
+    controle = (
+      <Tabela codigo={props.codigo} campo={campo} respostas={respostas} descricao={descricao}
+        buscarOpcoes={props.buscarOpcoes} somenteLeitura={campo.somenteLeitura}
+        aoMudar={(v) => aoMudar(campo.id, v)} />
+    );
   } else if (campo.somenteLeitura) {
     controle = (
       <input id={idInput} readOnly aria-describedby={descricao}
@@ -308,11 +314,6 @@ export default function CampoFormulario(props: Props) {
     controle = (
       <textarea id={idInput} rows={3} value={String(valor ?? "")} aria-describedby={descricao}
         onChange={(e) => aoMudar(campo.id, e.target.value)} />
-    );
-  } else if (campo.tipo === "tabela") {
-    controle = (
-      <Tabela codigo={props.codigo} campo={campo} respostas={respostas} descricao={descricao}
-        buscarOpcoes={props.buscarOpcoes} aoMudar={(v) => aoMudar(campo.id, v)} />
     );
   } else if (campo.tipo === "anexo") {
     controle = (

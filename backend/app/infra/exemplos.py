@@ -16,6 +16,8 @@ def usuarios_exemplo() -> list[RegistroUsuario]:
         ("diego.lima", "Diego Lima"),  # sem função
         ("eva.martins", "Eva Martins"),  # Supervisão Comercial
         ("gabriela.rocha", "Gabriela Rocha"),  # RH Rescisão
+        ("fernanda.alves", "Fernanda Alves"),  # Customer Experience
+        ("igor.santos", "Igor Santos"),  # Customer Experience Gerência
     ]
     return [
         RegistroUsuario(id=i, login=login, nome=nome, email=f"{login}@{dominio}")
@@ -46,6 +48,9 @@ def funcoes_exemplo() -> list[Funcao]:
             tem_subfuncao=True,
         ),
         Funcao(id="rh_rescisao", nome="RH Rescisão", membros=("gabriela.rocha",)),
+        # CML.04 (vale-troca e bonificação)
+        Funcao(id="customer_experience", nome="Customer Experience", membros=("fernanda.alves",)),
+        Funcao(id="cx_gerencia", nome="Customer Experience Gerência", membros=("igor.santos",)),
     ]
 
 
@@ -546,6 +551,7 @@ def processos_exemplo() -> list[Processo]:
         Processo.model_validate(TIC01),
         Processo.model_validate(CML01),
         Processo.model_validate(RHU01),
+        Processo.model_validate(CML04),
     ]
 
 
@@ -834,5 +840,192 @@ RHU01: dict[str, Any] = {
         ["sup_homolog", "informar_fim"],
         ["informar_fim", "fim"],
         ["corrigir_pendencias", "programar_rescisao"],
+    ],
+}  # fmt: skip
+
+
+# CML.04 — Vale-troca e bonificação (recriado a partir da plataforma atual; clientes, vendas e
+# procedures fictícios). Dois inícios (Customer Experience ou a loja), a troca calcula o bônus
+# a partir dos itens da venda, a bonificação só informa o valor. Bonificação e troca com 100%
+# de bônus passam pela aprovação da gerência de CX; aprovado, a automação gera o vale e o
+# código volta para o pedido. A troca com bônus menor que 100% termina sem aprovação (como no
+# antigo). Os e-mails de aprovado e reprovado são os do próprio sistema.
+_TROCA = {"campo": "tipo_solicitacao", "op": "=", "valor": "troca"}
+_BONIFICACAO = {"campo": "tipo_solicitacao", "op": "=", "valor": "bonificacao"}
+_CX = {"descricao": "Customer Experience", "funcao": "customer_experience"}
+_CX_GERENCIA = {"descricao": "Customer Experience Gerência", "funcao": "cx_gerencia"}
+_VALE_OCULTO = {"codigo_vale": "oculto", "mensagem_vale": "oculto"}
+
+
+def _lido(id_: str, rotulo: str, tipo: str = "numero", **extra: Any) -> dict[str, Any]:
+    """Componente que só mostra o que um botão ou uma lista trouxe."""
+    return {"id": id_, "tipo": tipo, "rotulo": rotulo, "somenteLeitura": True, **extra}
+
+
+def _coluna(id_: str, rotulo: str) -> dict[str, Any]:
+    return {"id": id_, "tipo": "texto", "rotulo": rotulo}
+
+
+CML04: dict[str, Any] = {
+    "codigo": "CML.04",
+    "nome": "Vale-troca e bonificação",
+    "area": "Comercial",
+    "descricao": "Pedir um vale-troca com bônus ou uma bonificação para um cliente.",
+    "palavrasBusca": [
+        "vale", "vale troca", "vale-troca", "troca", "bonificacao", "bonus", "cupom",
+        "gift card", "cliente", "devolucao", "credito",
+    ],
+    "versao": 1,
+    "formulario": {"passos": [
+        {"titulo": "Solicitação", "secoes": [
+            {"campos": [
+                _lido("requisicao_nome", "Requisição - Nome", "texto", padrao="$solicitante.nome"),
+                _lido("requisicao_data", "Requisição - Data", "data", padrao="$hoje"),
+                {"id": "filial", "tipo": "lista", "rotulo": "Filial Origem", "obrigatorio": True,
+                 "ajuda": "Só as lojas que você atende.",
+                 "lista": {"procedure": "CML04_LISTA_FILIAIS_USUARIO",
+                           "parametros": {"@usuario": "$solicitante.login"}}},
+                {"id": "tipo_solicitacao", "tipo": "escolha_unica",
+                 "rotulo": "Troca ou bonificação?", "obrigatorio": True, "largura": 3,
+                 "opcoes": [{"valor": "troca", "rotulo": "Troca"},
+                            {"valor": "bonificacao", "rotulo": "Bonificação"}]},
+            ]},
+        ]},
+        {"titulo": "Troca", "secoes": [
+            {"titulo": "Ticket ou pedido", "campos": [
+                {"id": "venda", "tipo": "lista", "rotulo": "Pesquisa ticket/pedido",
+                 "obrigatorio": True, "largura": 3, "mostrarQuando": _TROCA,
+                 "ajuda": "Vendas da loja escolhida.",
+                 "lista": {"procedure": "CML04_LISTA_VENDAS",
+                           "parametros": {"@filial": "filial"},
+                           "preenche": {"nome_cliente": "cliente_nome",
+                                        "cpf_cliente": "cliente_cpf", "email": "cliente_email",
+                                        "nf_troca": "nf_troca",
+                                        "serie_nf": "serie_nf"}}},
+                _lido("cliente_nome", "Nome do cliente", "texto", mostrarQuando=_TROCA),
+                _lido("cliente_cpf", "CPF do cliente", "texto", mostrarQuando=_TROCA),
+                _lido("cliente_email", "E-mail do cliente", "texto", mostrarQuando=_TROCA),
+                _lido("nf_troca", "NF da venda", "texto", mostrarQuando=_TROCA),
+                _lido("serie_nf", "Série da NF", "texto", mostrarQuando=_TROCA),
+            ]},
+            {"titulo": "Parcelas e itens", "campos": [
+                {"id": "carregar_parcelas", "tipo": "consulta", "rotulo": "Carregar parcelas",
+                 "obrigatorio": True, "mostrarQuando": _TROCA,
+                 "lista": {"procedure": "CML04_PARCELAS_VENDA",
+                           "parametros": {"@venda": "venda"},
+                           "preenche": {"parcelas": "parcelas"}}},
+                {"id": "parcelas", "tipo": "tabela", "rotulo": "Parcelas da venda",
+                 "somenteLeitura": True, "largura": 3, "mostrarQuando": _TROCA,
+                 "colunas": [_coluna("ticket", "Ticket/Pedido"),
+                             _coluna("pagamento", "Forma de pagamento"),
+                             _coluna("valor", "Valor da parcela")]},
+                {"id": "carregar_itens", "tipo": "consulta", "rotulo": "Carregar itens",
+                 "obrigatorio": True, "mostrarQuando": _TROCA,
+                 "lista": {"procedure": "CML04_ITENS_VENDA",
+                           "parametros": {"@venda": "venda"},
+                           "preenche": {"itens": "itens_venda", "valor_troca": "valor_troca",
+                                        "soma_frete": "soma_frete"}}},
+                {"id": "itens_venda", "tipo": "tabela", "rotulo": "Itens da venda",
+                 "somenteLeitura": True, "largura": 3, "mostrarQuando": _TROCA,
+                 "colunas": [_coluna("produto", "Produto"),
+                             _coluna("ticket", "Ticket/Pedido"), _coluna("grade", "Grade"),
+                             _coluna("cor", "Cor"), _coluna("quantidade", "Quantidade"),
+                             _coluna("desconto", "Desconto"), _coluna("frete", "Frete"),
+                             _coluna("valor", "Valor do produto")]},
+                _lido("valor_troca", "Valor da troca", mostrarQuando=_TROCA,
+                      ajuda="Soma do valor dos produtos."),
+                _lido("soma_frete", "Soma do frete", mostrarQuando=_TROCA),
+            ]},
+            {"titulo": "Cálculo do vale", "campos": [
+                {"id": "adiciona_frete", "tipo": "escolha_unica", "rotulo": "Adiciona frete?",
+                 "obrigatorio": True, "padrao": "N", "mostrarQuando": _TROCA,
+                 "opcoes": [{"valor": "S", "rotulo": "Sim"}, {"valor": "N", "rotulo": "Não"}]},
+                {"id": "percentual_bonus", "tipo": "lista", "rotulo": "% de bônus do vale-troca",
+                 "obrigatorio": True, "mostrarQuando": _TROCA,
+                 "ajuda": "Com 100%, o pedido passa pela aprovação da gerência de CX.",
+                 "lista": {"procedure": "CML04_LISTA_PERCENTUAIS"}},
+                {"id": "saldo_vale_troca", "tipo": "numero", "rotulo": "Saldo de vale-troca",
+                 "padrao": 0, "mostrarQuando": _TROCA,
+                 "ajuda": "Saldo que o cliente já tem em vale-troca (0 se não tiver)."},
+                {"id": "calcular", "tipo": "consulta", "rotulo": "Calcular vale",
+                 "obrigatorio": True, "largura": 3, "mostrarQuando": _TROCA,
+                 "lista": {"procedure": "CML04_CALCULA_VALE",
+                           "parametros": {"@percentual": "percentual_bonus",
+                                          "@valor_troca": "valor_troca",
+                                          "@soma_frete": "soma_frete",
+                                          "@adiciona_frete": "adiciona_frete",
+                                          "@saldo_vale_troca": "saldo_vale_troca"},
+                           "preenche": {"bonus": "valor_bonus", "saldo_bonus": "saldo_bonus",
+                                        "total_troca": "valor_total_troca",
+                                        "valor_cupom": "valor_cupom"}}},
+                _lido("valor_bonus", "Valor do bônus", mostrarQuando=_TROCA),
+                _lido("saldo_bonus", "Saldo do bônus", mostrarQuando=_TROCA),
+                _lido("valor_total_troca", "Valor total da troca", mostrarQuando=_TROCA),
+                _lido("valor_cupom", "Valor do cupom de troca", mostrarQuando=_TROCA),
+            ]},
+        ]},
+        {"titulo": "Bonificação", "secoes": [
+            {"titulo": "Cliente", "campos": [
+                {"id": "cliente", "tipo": "lista", "rotulo": "Busca cliente",
+                 "obrigatorio": True, "largura": 3, "mostrarQuando": _BONIFICACAO,
+                 "lista": {"procedure": "CML04_LISTA_CLIENTES",
+                           "preenche": {"nome": "bon_cliente_nome", "cpf": "bon_cliente_cpf",
+                                        "celular": "bon_cliente_celular"}}},
+                _lido("bon_cliente_nome", "Nome do cliente", "texto", mostrarQuando=_BONIFICACAO),
+                _lido("bon_cliente_cpf", "CPF do cliente", "texto", mostrarQuando=_BONIFICACAO),
+                _lido("bon_cliente_celular", "Celular do cliente", "texto",
+                      mostrarQuando=_BONIFICACAO),
+                {"id": "valor_bonificacao", "tipo": "numero", "rotulo": "Valor da bonificação",
+                 "obrigatorio": True, "mostrarQuando": _BONIFICACAO},
+            ]},
+        ]},
+        {"titulo": "Motivo", "secoes": [
+            {"campos": [
+                {"id": "motivo", "tipo": "lista", "rotulo": "Motivo da solicitação",
+                 "obrigatorio": True, "largura": 2,
+                 "lista": {"procedure": "CML04_LISTA_MOTIVOS",
+                           "parametros": {"@tipo": "tipo_solicitacao"}}},
+                {"id": "obs_motivo", "tipo": "texto_longo", "rotulo": "Observação do motivo",
+                 "largura": 3},
+            ]},
+        ]},
+        {"titulo": "Aprovação e vale", "secoes": [
+            {"titulo": "Aprovação", "campos": [
+                {"id": "observacao_aprovacao", "tipo": "texto_longo",
+                 "rotulo": "Observação da aprovação", "largura": 3},
+            ]},
+            {"titulo": "Vale gerado", "campos": [
+                _lido("codigo_vale", "Código do vale", "texto"),
+                _lido("mensagem_vale", "Mensagem do vale", "texto", largura=2),
+            ]},
+        ]},
+    ]},
+    "etapas": [
+        {"id": "inicio_cx", "tipo": "inicio", "titulo": "Informar dados do vale-troca",
+         "responsavel": _CX, "posicao": _pos(0), "campos": _VALE_OCULTO},
+        {"id": "inicio_loja", "tipo": "inicio", "titulo": "Informar dados do vale-troca (loja)",
+         "responsavel": _LOJA, "posicao": _pos(0), "campos": _VALE_OCULTO},
+        {"id": "e_troca", "tipo": "regra", "titulo": "É bonificação?", "se": _BONIFICACAO,
+         "entao": "aprovar", "senao": "bonus_100", "posicao": _pos(1)},
+        {"id": "bonus_100", "tipo": "regra", "titulo": "Bônus de 100%?",
+         "se": {"campo": "percentual_bonus", "op": "=", "valor": "100"},
+         "entao": "aprovar", "senao": "fim", "posicao": _pos(2)},
+        {"id": "aprovar", "tipo": "aprovacao", "titulo": "Aprovar vale",
+         "responsavel": _CX_GERENCIA, "prazoDiasUteis": None, "posicao": _pos(3),
+         "campos": {"observacao_aprovacao": "editavel"}},
+        {"id": "gerar_vale", "tipo": "automacao", "titulo": "Gerar o vale",
+         "procedure": "CML04_GERA_VALE", "posicao": _pos(4),
+         "parametros": {"@protocolo": "$protocolo", "@tipo": "tipo_solicitacao",
+                        "@cpf_troca": "cliente_cpf", "@cpf_bonificacao": "bon_cliente_cpf",
+                        "@valor_bonus": "valor_bonus",
+                        "@valor_bonificacao": "valor_bonificacao"},
+         "saidas": {"codigo_vale": "codigo_vale", "mensagem": "mensagem_vale"}},
+        {"id": "fim", "tipo": "fim", "titulo": "Fim", "posicao": _pos(5)},
+    ],
+    "transicoes": [
+        ["inicio_cx", "e_troca"],
+        ["inicio_loja", "e_troca"],
+        ["aprovar", "gerar_vale"],
+        ["gerar_vale", "fim"],
     ],
 }  # fmt: skip

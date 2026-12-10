@@ -24,21 +24,25 @@ INTERVALO_PRAZOS = 300  # segundos entre uma conferência de prazos vencidos e o
 _log = logging.getLogger(__name__)
 
 
-def completar_exemplos() -> None:
-    """Arquivo do protótipo gravado antes de um exemplo novo existir (ex.: o RHU.01): entram
-    o processo, as pessoas e as funções que faltam. Nada que já está lá é mudado."""
+def completar_exemplos(com_banco: bool = False) -> None:
+    """Dados gravados antes de um exemplo novo existir (ex.: o CML.04): entram o processo, as
+    pessoas e as funções que faltam. Nada que já está lá é mudado.
+
+    Com o banco, só entram as pessoas das funções de exemplo que estão entrando agora: quem
+    foi apagado de propósito não volta sozinho."""
     for p in processos_exemplo():
         processos._repo.incluir_exemplo(p)
-    usuarios = deps._repo_usuarios
-    logins = {u.login for u in usuarios.listar()}
-    for u in usuarios_exemplo():
-        if u.login not in logins:
-            usuarios.incluir_exemplo(u)
     funcoes = deps._repo_funcoes
     ids = {f.id for f in funcoes.listar()}
-    for f in funcoes_exemplo():
-        if f.id not in ids:
-            funcoes.incluir_exemplo(f)
+    novas = [f for f in funcoes_exemplo() if f.id not in ids]
+    usuarios = deps._repo_usuarios
+    logins = {u.login for u in usuarios.listar()}
+    das_novas = {login for f in novas for login in f.membros}
+    for u in usuarios_exemplo():
+        if u.login not in logins and (not com_banco or u.login in das_novas):
+            usuarios.incluir_exemplo(u)
+    for f in novas:
+        funcoes.incluir_exemplo(f)
 
 
 def gravar_pedidos(repo: object) -> None:
@@ -107,6 +111,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def ciclo(_app: FastAPI) -> AsyncIterator[None]:
         if arquivo and arquivo.carregar():
             completar_exemplos()
+        elif settings.database_url is not None:
+            completar_exemplos(com_banco=True)
         job = asyncio.create_task(conferir_prazos(arquivo))
         yield
         job.cancel()

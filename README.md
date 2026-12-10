@@ -53,13 +53,14 @@ A especificação completa, com todas as decisões e o histórico delas, está e
 > [!IMPORTANT]
 > O projeto está na fase de **protótipo** para apresentação. Ele **não conecta em nenhum banco**: usuários, processos e pedidos ficam na memória da API (e num arquivo local em desenvolvimento), e as procedures são **simuladas**. O login é o de desenvolvimento; o Okta já está implementado e entra quando a infraestrutura liberar o aplicativo.
 
-Três processos de exemplo vêm prontos, recriados com nomes e dados **fictícios**:
+Quatro processos de exemplo vêm prontos, recriados com nomes e dados **fictícios**:
 
 | Código | Processo | O que demonstra |
 | --- | --- | --- |
 | **TIC.01** | Liberação de acessos | Formulário com objetos de banco e automação direta, sem aprovação |
 | **CML.01** | Alteração de vendedores nos tickets | Tabelas de itens, anexos, aprovação com prazo, tarefa por loja e exportação de dados |
 | **RHU.01** | Desligamento de pessoal | Dois inícios, escalonamento por prazo vencido, reprovar que devolve, campos por etapa e abertura de outro processo |
+| **CML.04** | Vale-troca e bonificação | Botões que carregam tabelas de itens e calculam o vale, abas que somem conforme a resposta, aprovação e automação cuja resposta (o código do vale) volta para o pedido |
 
 ## Funcionalidades
 

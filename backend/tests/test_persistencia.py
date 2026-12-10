@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from app.infra.avisos import AvisosMemoria
 from app.infra.exemplos import funcoes_exemplo, processos_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
@@ -112,3 +114,29 @@ def test_com_banco_os_processos_ficam_no_arquivo_como_estavam(tmp_path: Path) ->
     rascunho = de_novo.rascunho("TIC.01")
     assert rascunho is not None and rascunho.nome == "Rascunho de antes"
     assert [i.solicitante for i in de_novo.todas_instancias()] == ["ana"]
+
+
+def test_completar_exemplos_com_banco_so_traz_as_pessoas_das_funcoes_novas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import main
+    from app.api import deps, processos
+    from app.infra.exemplos import usuarios_exemplo
+    from app.infra.usuarios import RepositorioUsuariosMemoria
+
+    # dados de antes do CML.04, e o Diego apagado de propósito
+    novas = {"customer_experience", "cx_gerencia"}
+    antigos = [u for u in usuarios_exemplo() if u.login not in {"fernanda.alves", "igor.santos"}]
+    usuarios = RepositorioUsuariosMemoria([u for u in antigos if u.login != "diego.lima"])
+    funcoes = RepositorioFuncoesMemoria([f for f in funcoes_exemplo() if f.id not in novas])
+    procs = RepositorioProcessosMemoria([p for p in processos_exemplo() if p.codigo != "CML.04"])
+    monkeypatch.setattr(deps, "_repo_usuarios", usuarios)
+    monkeypatch.setattr(deps, "_repo_funcoes", funcoes)
+    monkeypatch.setattr(processos, "_repo", procs)
+
+    main.completar_exemplos(com_banco=True)
+
+    logins = {u.login for u in usuarios.listar()}
+    assert {"fernanda.alves", "igor.santos"} <= logins and "diego.lima" not in logins
+    assert novas <= {f.id for f in funcoes.listar()}
+    assert procs.obter("CML.04") is not None

@@ -11,11 +11,13 @@ interface Props {
   respostas: Respostas;
   descricao?: string;
   buscarOpcoes?: BuscarOpcoes;
+  /** Só para ver (ex.: as linhas vêm de um botão): sem editar, adicionar nem remover. */
+  somenteLeitura?: boolean;
   aoMudar: (valor: Linha[]) => void;
 }
 
 /** Tabela de itens (linhas repetidas). Colunas de lista buscam as opções pela API. */
-export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, aoMudar }: Props) {
+export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, somenteLeitura = false, aoMudar }: Props) {
   const linhas = (Array.isArray(respostas[campo.id]) ? respostas[campo.id] : []) as Linha[];
   const [opcoes, setOpcoes] = useState<Record<string, OpcaoLista[]>>({});
 
@@ -60,13 +62,15 @@ export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, aoMu
                   {c.obrigatorio && <span className="obrigatorio" aria-hidden="true"> *</span>}
                 </th>
               ))}
-              <th scope="col"><span className="visualmente-oculto">Ações</span></th>
+              {!somenteLeitura && <th scope="col"><span className="visualmente-oculto">Ações</span></th>}
             </tr>
           </thead>
           <tbody>
             {linhas.length === 0 && (
               <tr>
-                <td colSpan={campo.colunas.length + 2} className="legenda">Nenhuma linha ainda.</td>
+                <td colSpan={campo.colunas.length + 2} className="legenda">
+                  {somenteLeitura ? "Nada carregado ainda." : "Nenhuma linha ainda."}
+                </td>
               </tr>
             )}
             {linhas.map((linha, i) => (
@@ -76,7 +80,9 @@ export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, aoMu
                   const rotulo = `${c.rotulo}, linha ${i + 1}`;
                   return (
                     <td key={c.id}>
-                      {c.tipo === "lista" ? (
+                      {somenteLeitura ? (
+                        <span>{linha[c.id] ?? ""}</span>
+                      ) : c.tipo === "lista" ? (
                         <select aria-label={rotulo} value={linha[c.id] ?? ""}
                           onChange={(e) => mudar(i, c.id, e.target.value)}>
                           <option value="">Selecione</option>
@@ -91,21 +97,25 @@ export function Tabela({ codigo, campo, respostas, descricao, buscarOpcoes, aoMu
                     </td>
                   );
                 })}
-                <td>
-                  <button type="button" className="botao-link" onClick={() => remover(i)}
-                    aria-label={`Remover linha ${i + 1}`}>
-                    Remover
-                  </button>
-                </td>
+                {!somenteLeitura && (
+                  <td>
+                    <button type="button" className="botao-link" onClick={() => remover(i)}
+                      aria-label={`Remover linha ${i + 1}`}>
+                      Remover
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <button type="button" className="botao botao-secundario botao-pequeno" onClick={novaLinha}
-        style={{ alignSelf: "flex-start" }}>
-        + Adicionar linha
-      </button>
+      {!somenteLeitura && (
+        <button type="button" className="botao botao-secundario botao-pequeno" onClick={novaLinha}
+          style={{ alignSelf: "flex-start" }}>
+          + Adicionar linha
+        </button>
+      )}
     </div>
   );
 }

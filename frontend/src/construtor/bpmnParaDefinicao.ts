@@ -115,6 +115,7 @@ export function converter(
       aoVencer: humana ? alvoDoPapel("vencer") : null,
       aoReprovar: tipo === "aprovacao" ? alvoDoPapel("reprovar") : null,
       processoDestino: tipo === "subprocesso" ? (ant?.processoDestino ?? null) : null,
+      saidas: tipo === "automacao" ? (ant?.saidas ?? {}) : {},
     };
   });
 

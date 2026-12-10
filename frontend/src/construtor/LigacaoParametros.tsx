@@ -5,12 +5,14 @@ import { cn } from "@/lib/utils";
 const NENHUM = "__nenhum__";
 
 /** Liga cada parâmetro da procedure a um campo do formulário ou valor do sistema. */
-export function LigacaoParametros({ parametros, ligados, opcoes, aoMudar, semTitulo = false }: {
+export function LigacaoParametros({ parametros, ligados, opcoes, aoMudar, semTitulo = false, opcional = false }: {
   parametros: string[];
   ligados: Record<string, string>;
   opcoes: { valor: string; rotulo: string }[];
   aoMudar: (l: Record<string, string>) => void;
   semTitulo?: boolean;
+  /** Sem ligação não é erro (ex.: o que volta da automação). */
+  opcional?: boolean;
 }) {
   if (!parametros.length) return <p className="text-xs text-muted-foreground">Esta procedure não tem parâmetros.</p>;
   return (
@@ -29,7 +31,7 @@ export function LigacaoParametros({ parametros, ligados, opcoes, aoMudar, semTit
             else novo[param] = v;
             aoMudar(novo);
           }}>
-            <SelectTrigger className={cn("h-8 text-[13px]", !ligados[param] && "border-destructive/60")}>
+            <SelectTrigger className={cn("h-8 text-[13px]", !ligados[param] && !opcional && "border-destructive/60")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

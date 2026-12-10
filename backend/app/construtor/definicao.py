@@ -99,6 +99,9 @@ class Etapa(Modelo):
     ao_reprovar: str | None = None
     # iniciar processo: código do processo aberto; `parametros` = campo de lá -> dado daqui
     processo_destino: str | None = None
+    # automação: coluna devolvida pela procedure -> id do campo do pedido que recebe o valor
+    # (ex.: o código do vale gerado). Lida da primeira linha devolvida.
+    saidas: dict[str, str] = {}
 
 
 class TabelaExportacao(Modelo):

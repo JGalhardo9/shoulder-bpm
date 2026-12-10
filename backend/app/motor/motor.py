@@ -506,6 +506,11 @@ class Motor:
             self._ao_encerrar_por_erro(inst)
             return False
         registrar(True, [dict(linha) for linha in linhas], None)
+        # a saída da automação volta para os dados do pedido (ex.: o código do vale gerado)
+        if linhas:
+            for coluna, campo in etapa.saidas.items():
+                if campo and coluna in linhas[0]:
+                    inst.dados[campo] = linhas[0][coluna]
         resultado = str(linhas[0].get("resultado")) if linhas and "resultado" in linhas[0] else None
         inst.eventos.append(
             Evento(self._agora(), "automacao", etapa.titulo, resultado, etapa_id=etapa.id)

@@ -282,6 +282,8 @@ export interface Etapa {
   aoReprovar?: string | null;
   /** Iniciar processo: código do processo aberto (os campos vão em `parametros`: campo de lá → dado daqui). */
   processoDestino?: string | null;
+  /** Automação: coluna devolvida pela procedure → campo do pedido que recebe o valor. */
+  saidas?: Record<string, string>;
 }
 
 export type TipoResponsavel = "funcao" | "solicitante" | "gerente_loja" | "usuarios" | "procedure" | "grupo";

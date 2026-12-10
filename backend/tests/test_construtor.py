@@ -100,7 +100,7 @@ def test_construtor_so_para_dev(c: TestClient) -> None:
 
 def test_lista_e_catalogo(c: TestClient) -> None:
     codigos = [p["codigo"] for p in c.get(URL).json()]
-    assert codigos == ["CML.01", "RHU.01", "TIC.01"]
+    assert codigos == ["CML.01", "CML.04", "RHU.01", "TIC.01"]
     nomes = {p["nome"]: p for p in c.get("/api/admin/catalogo").json()}
     assert nomes["TIC01_LISTA_FUNCIONARIOS"]["parametros"] == ["@filial"]
     assert "@chave_execucao" not in nomes["TIC01_LIBERA_ACESSOS"]["parametros"]
