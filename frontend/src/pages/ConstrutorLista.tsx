@@ -92,7 +92,7 @@ export default function ConstrutorLista() {
                   <span className="flex min-w-0 items-center gap-3">
                     <span className="w-[72px] shrink-0"><SeloSigla>{p.codigo}</SeloSigla></span>
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-sm font-medium transition-colors group-hover:text-primary">{p.nome}</span>
+                      <span className="truncate text-sm font-medium transition-colors group-hover:text-marca">{p.nome}</span>
                       <span className="text-xs text-muted-foreground">{p.area}</span>
                     </span>
                   </span>

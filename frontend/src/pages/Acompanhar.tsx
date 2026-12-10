@@ -51,7 +51,7 @@ export default function Acompanhar() {
 
       {pedidos && pedidos.length === 0 && (
         <Vazio icone={Inbox} titulo="Você ainda não abriu nenhum pedido.">
-          <Link to="/processos" className="font-medium text-primary hover:underline">Escolher um processo</Link>
+          <Link to="/processos" className="font-medium text-marca hover:underline">Escolher um processo</Link>
         </Vazio>
       )}
 
@@ -71,10 +71,11 @@ export default function Acompanhar() {
                   <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                 </div>
               </div>
-              <div className="flex gap-1" aria-label={`${p.etapas_feitas} de ${p.etapas_total} etapas concluídas`}>
+              {/* concluído = barra cheia: nem todo pedido passa por todas as etapas (regras, desvios) */}
+              <div className="flex gap-1" aria-label={p.status === "concluida" ? "Pedido concluído" : `${p.etapas_feitas} de ${p.etapas_total} etapas concluídas`}>
                 {Array.from({ length: p.etapas_total }, (_, j) => (
                   <span key={j} className={cn("h-1.5 flex-1 rounded-full",
-                    j < p.etapas_feitas ? (p.status === "cancelada" ? "bg-zinc-300" : p.status === "reprovada" ? "bg-red-400" : "bg-primary")
+                    j < p.etapas_feitas || p.status === "concluida" ? (p.status === "cancelada" ? "bg-zinc-300" : p.status === "reprovada" ? "bg-red-400" : "bg-primary")
                       : j === p.etapas_feitas && p.status === "em_andamento" ? "animate-pulse bg-primary/40" : "bg-muted")} />
                 ))}
               </div>

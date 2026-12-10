@@ -412,18 +412,18 @@ export default function EditorFormulario({ processo, catalogo, idsComProblema, f
                   )}
                 </ul>
                 <button type="button" onClick={() => adicionarCampo(pi, si)}
-                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-card text-[13px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-card text-[13px] font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-marca">
                   <Plus className="size-3.5" /> Adicionar componente
                 </button>
               </motion.div>
             ))}
-            <button type="button" className="inline-flex h-7 items-center gap-1 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary" onClick={() =>
+            <button type="button" className="inline-flex h-7 items-center gap-1 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-marca" onClick={() =>
               alterar((p) => p.formulario.passos[pi].secoes.push({ titulo: null, campos: [] }))}>
               <Plus className="size-3.5" /> Adicionar bloco
             </button>
           </motion.div>
         ))}
-        <button type="button" className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border text-sm font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
+        <button type="button" className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border text-sm font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-marca"
           onClick={() => alterar((p) => p.formulario.passos.push({ titulo: "", secoes: [{ titulo: null, campos: [] }] }))}>
           <Plus className="size-4" /> Adicionar aba
         </button>
@@ -1216,7 +1216,7 @@ function EditorCondicoes({ valor, outros, aoMudar }: {
       })}
       {itens.length > 0 && (
         <button type="button" onClick={() => salvar(ligacao, [...itens, nova()])}
-          className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+          className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-marca">
           <Plus className="size-3.5" /> Adicionar condição
         </button>
       )}
@@ -1302,7 +1302,7 @@ function EditorValores({ campo, outros, aoMudar }: {
       {regras.length > 0 && (
         <>
           <button type="button" onClick={() => aoMudar([...regras, nova()])}
-            className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+            className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-marca">
             <Plus className="size-3.5" /> Adicionar regra
           </button>
           <p className="legenda">Vale a primeira regra que bater; se nenhuma bater, o componente fica vazio.

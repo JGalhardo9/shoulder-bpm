@@ -13,7 +13,7 @@ def usuarios_exemplo() -> list[RegistroUsuario]:
         ("ana.ribeiro", "Ana Ribeiro"),  # gerente de loja
         ("bruno.costa", "Bruno Costa"),  # Gerência Comercial
         ("carla.souza", "Carla Souza"),  # RH
-        ("diego.lima", "Diego Lima"),  # compras
+        ("diego.lima", "Diego Lima"),  # sem função
         ("eva.martins", "Eva Martins"),  # Supervisão Comercial
         ("gabriela.rocha", "Gabriela Rocha"),  # RH Rescisão
     ]
@@ -32,7 +32,6 @@ def funcoes_exemplo() -> list[Funcao]:
             tem_subfuncao=True,
         ),
         Funcao(id="rh", nome="RH", membros=("carla.souza",)),
-        Funcao(id="compras", nome="Compras", membros=("diego.lima",)),
         # RHU.01 (desligamento)
         Funcao(
             id="gerencia_loja",

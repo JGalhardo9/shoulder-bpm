@@ -148,7 +148,7 @@ export default function Preencher() {
               className="group flex flex-col gap-2 rounded-xl border border-border bg-card p-5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md">
               <span className="flex items-center justify-between gap-2 text-lg font-semibold">
                 {i.titulo}
-                <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-marca" />
               </span>
               {i.quem && <span className="text-sm text-muted-foreground">Quem abre: {i.quem}</span>}
             </button>
@@ -249,7 +249,7 @@ export default function Preencher() {
                   <span className={cn("flex items-center gap-2 text-sm",
                     atual ? "font-semibold text-foreground" : "text-muted-foreground", feito && "hover:text-foreground")}>
                     <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
-                      atual ? "bg-primary text-white" : feito ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>
+                      atual ? "bg-primary text-white" : feito ? "bg-primary/15 text-marca" : "bg-muted text-muted-foreground")}>
                       {feito ? <Check className="size-3" strokeWidth={3} /> : i + 1}
                     </span>
                     <span className="truncate">{titulo}</span>
@@ -261,8 +261,8 @@ export default function Preencher() {
         </ol>
         {rascunho && passo === 0 && (
           <p className="flex flex-wrap items-center gap-2 rounded-lg bg-primary/5 px-3 py-2 text-sm text-muted-foreground">
-            <History className="size-4 text-primary" /> Recuperamos o rascunho que você começou.
-            <button type="button" className="font-medium text-primary hover:underline" onClick={descartar}>Começar do zero</button>
+            <History className="size-4 text-marca" /> Recuperamos o rascunho que você começou.
+            <button type="button" className="font-medium text-marca hover:underline" onClick={descartar}>Começar do zero</button>
           </p>
         )}
       </Card>
@@ -331,7 +331,7 @@ export default function Preencher() {
                           <span aria-hidden="true" className="absolute top-8 bottom-0 left-[15px] w-0.5 bg-border" />
                         )}
                         <span className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full",
-                          auto ? "bg-muted text-muted-foreground" : "bg-primary/10 text-primary")}>
+                          auto ? "bg-muted text-muted-foreground" : "bg-primary/10 text-marca")}>
                           <Icone className="size-4" />
                         </span>
                         <span className="flex min-w-0 flex-col pt-1">

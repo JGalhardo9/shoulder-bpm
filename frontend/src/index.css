@@ -24,6 +24,8 @@
   --popover-foreground: #18181b;
   --primary: #4f46e5;
   --primary-foreground: #ffffff;
+  /* texto no tom do acento (links, número do protocolo) */
+  --marca-texto: #4f46e5;
   --secondary: #eef2ff;
   --secondary-foreground: #312e81;
   --muted: #f4f4f5;
@@ -35,7 +37,7 @@
   --border: #e4e4e7;
   --input: #e4e4e7;
   --ring: #6366f1;
-  --sucesso: #16a34a;
+  --sucesso: #08864f;
   --aviso: #d97706;
 }
 
@@ -61,6 +63,18 @@
   --color-ring: var(--ring);
   --color-sucesso: var(--sucesso);
   --color-aviso: var(--aviso);
+
+  --color-marca: var(--marca-texto);
+
+  /* verde mais forte que o padrão: o verde claro quase não aparecia */
+  --color-emerald-50: #c9f2dd;
+  --color-emerald-100: #a7ebc8;
+  --color-emerald-200: #5fcf97;
+  --color-emerald-300: #34b97a;
+  --color-emerald-500: #10a160;
+  --color-emerald-600: #08864f;
+  --color-emerald-700: #066b40;
+  --color-emerald-800: #05552f;
 
   --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -100,17 +114,17 @@
 .modelador-bpmn .djs-element.hover .djs-outline,
 .modelador-bpmn .djs-element.selected .djs-outline { stroke: var(--primary); stroke-width: 2px; }
 .modelador-bpmn .com-problema .djs-visual > :first-child { stroke: #dc2626 !important; stroke-width: 2.5px !important; }
-.modelador-bpmn .djs-direct-editing-parent { font-family: Inter, sans-serif !important; }
+.modelador-bpmn .djs-direct-editing-parent { font-family: var(--font-sans) !important; }
 .modelador-bpmn .djs-context-pad .entry[data-action="append.intermediate-event"],
 .modelador-bpmn .djs-context-pad .entry[data-action="append.text-annotation"] { display: none; }
 
 /* Fluxo do pedido (Protocolos): etapas pintadas conforme o andamento */
-.fluxo-pedido .djs-element.etapa-feito .djs-visual > :is(rect, circle, polygon) { fill: #d1fae5 !important; stroke: #059669 !important; }
+.fluxo-pedido .djs-element.etapa-feito .djs-visual > :is(rect, circle, polygon) { fill: #bbf0d3 !important; stroke: #08864f !important; stroke-width: 2px !important; }
 .fluxo-pedido .djs-element.etapa-atual .djs-visual > :is(rect, circle, polygon) { fill: #e0e7ff !important; stroke: #4f46e5 !important; stroke-width: 3px !important; }
 .fluxo-pedido .djs-element.etapa-erro .djs-visual > :is(rect, circle, polygon) { fill: #fee2e2 !important; stroke: #dc2626 !important; stroke-width: 3px !important; }
 .fluxo-pedido .djs-element.etapa-cancelado .djs-visual > :is(rect, circle, polygon) { fill: #f4f4f5 !important; stroke: #a1a1aa !important; }
 .fluxo-pedido .djs-element.etapa-cancelado .djs-visual text { fill: #a1a1aa !important; }
-.fluxo-pedido .djs-element.seta-percorrida .djs-visual > path { stroke: #059669 !important; stroke-width: 2.5px !important; }
+.fluxo-pedido .djs-element.seta-percorrida .djs-visual > path { stroke: #08864f !important; stroke-width: 3px !important; }
 .fluxo-pedido .djs-element.etapa-atual .djs-visual > rect { animation: etapa-pulsa 1.6s ease-in-out infinite; }
 @keyframes etapa-pulsa { 50% { stroke-opacity: 0.45; } }
 .fluxo-pedido, .fluxo-pedido * { user-select: none; }

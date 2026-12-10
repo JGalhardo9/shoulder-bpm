@@ -62,7 +62,7 @@ function Etapa({ icone: Icone, titulo, valor, detalhes, estado, ultima }: {
         "flex min-w-0 flex-1 flex-col gap-0.5 rounded-xl border px-3.5 py-3 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-sm",
         estado === "atual" ? "border-primary/30 bg-primary/[0.04]" : "border-border bg-white")}>
         <span className={cn("text-[11px] font-semibold tracking-wider uppercase",
-          estado === "atual" ? "text-primary" : estado === "pendente" ? "text-muted-foreground" : "text-emerald-700")}>{titulo}</span>
+          estado === "atual" ? "text-marca" : estado === "pendente" ? "text-muted-foreground" : "text-emerald-700")}>{titulo}</span>
         <span className={cn("text-sm font-semibold break-words", estado === "pendente" && "text-muted-foreground")}>{valor}</span>
         {detalhes?.map((d) => <span key={d} className="text-xs break-words text-muted-foreground">{d}</span>)}
       </div>

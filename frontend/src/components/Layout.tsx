@@ -20,7 +20,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate, useOutlet } from "react-router-dom";
+import { Link, NavLink, useLocation, useMatch, useNavigate, useOutlet, useResolvedPath } from "react-router-dom";
 import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
 import { FaixaAmbiente, trocarModo, useAmbiente } from "@/components/FaixaAmbiente";
@@ -49,19 +49,21 @@ function lerRecolhido() {
 }
 
 function ItemMenu({ item, recolhido }: { item: Item; recolhido: boolean }) {
+  // o "ativo" é calculado aqui, e não pela função de className do NavLink: com o menu recolhido a
+  // dica (Tooltip asChild) junta as classes e perdia essa função, descentralizando o ícone
+  const caminho = useResolvedPath(item.para);
+  const isActive = !!useMatch({ path: caminho.pathname, end: !!item.fim });
   const link = (
     <NavLink
       to={item.para}
       end={item.fim}
-      className={({ isActive }) =>
-        cn(
-          "group relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
-          isActive ? "font-semibold text-secondary-foreground" : "text-foreground/70 hover:bg-muted hover:text-foreground",
-          recolhido && "justify-center px-0",
-        )
-      }
+      className={cn(
+        "group relative flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40",
+        isActive ? "font-semibold text-secondary-foreground" : "text-foreground/70 hover:bg-muted hover:text-foreground",
+        recolhido && "justify-center px-0",
+      )}
     >
-      {({ isActive }) => (
+      {(
         <>
           {isActive && (
             <motion.span
@@ -205,11 +207,11 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
           className="sticky top-[var(--faixa,0px)] hidden h-[calc(100vh-var(--faixa,0px))] shrink-0 flex-col overflow-hidden border-r border-border bg-card md:flex"
         >
-          <div className={cn("flex h-16 items-center justify-between px-5 pr-3", recolhido && "justify-center px-0")}>
+          <div className={cn("relative flex h-16 items-center justify-center px-3", recolhido && "px-0")}>
             <Link to={naAdmin ? "/admin" : "/processos"} aria-label="Ir para a tela inicial">
               <MarcaShoulder compacta={recolhido} />
             </Link>
-            {!recolhido && <SinoAvisos lado="bottom" />}
+            {!recolhido && <div className="absolute top-1/2 right-3 -translate-y-1/2"><SinoAvisos lado="bottom" /></div>}
           </div>
           {recolhido && <div className="mb-2 flex justify-center"><SinoAvisos lado="right" /></div>}
 

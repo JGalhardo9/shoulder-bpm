@@ -77,7 +77,7 @@ export default function Processos({ usuario }: { usuario: Usuario }) {
     <div className="flex flex-col gap-8">
       <section className="relative z-10 flex flex-col gap-5 rounded-2xl border border-border bg-gradient-to-br from-indigo-50/80 via-card to-card p-6 shadow-xs md:p-8">
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium text-primary">Olá, {primeiroNome(usuario.nome)}.</p>
+          <p className="text-sm font-medium text-marca">Olá, {primeiroNome(usuario.nome)}.</p>
           <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Escolha o processo desejado</h1>
         </div>
         <form className="flex flex-col gap-2" onSubmit={buscar} role="search">
@@ -170,7 +170,7 @@ export default function Processos({ usuario }: { usuario: Usuario }) {
                       <strong className="text-lg leading-snug font-semibold">{p.nome}</strong>
                       {p.descricao && <span className="line-clamp-2 text-sm text-muted-foreground">{p.descricao}</span>}
                     </div>
-                    <span className="inline-flex items-center gap-1 text-sm font-medium text-primary opacity-80 transition-opacity group-hover:opacity-100">
+                    <span className="inline-flex items-center gap-1 text-sm font-medium text-marca opacity-80 transition-opacity group-hover:opacity-100">
                       Abrir solicitação <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
                     </span>
                   </Link>

@@ -64,7 +64,7 @@ export function CampoArea({ id, valor, areas, aoMudar, placeholder, required }: 
                 onMouseDown={(e) => { e.preventDefault(); escolher(a); }}
                 onMouseEnter={() => setAtivo(i)}
                 className={cn("flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors",
-                  i === ativo ? "bg-muted" : "", escolhida && "font-medium text-primary")}>
+                  i === ativo ? "bg-muted" : "", escolhida && "font-medium text-marca")}>
                 <span className="min-w-0 flex-1 truncate">{a}</span>
                 {escolhida && <Check className="size-3.5 shrink-0" />}
               </li>

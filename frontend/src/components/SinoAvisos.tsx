@@ -17,9 +17,9 @@ function Icone({ tipo, className }: { tipo: string; className?: string }) {
   return <XCircle className={className} />;
 }
 const COR: Record<string, string> = {
-  tarefa: "bg-primary/10 text-primary", historico: "bg-zinc-100 text-zinc-600", publicacao: "bg-amber-50 text-amber-700",
+  tarefa: "bg-primary/10 text-marca", historico: "bg-zinc-100 text-zinc-600", publicacao: "bg-amber-50 text-amber-700",
 };
-const COR_TOAST: Record<string, string> = { tarefa: "text-primary", historico: "text-zinc-600", publicacao: "text-amber-700" };
+const COR_TOAST: Record<string, string> = { tarefa: "text-marca", historico: "text-zinc-600", publicacao: "text-amber-700" };
 
 const hora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 

@@ -415,10 +415,10 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
     - barra de navegação embaixo no celular.
   - **Efeitos ao passar o mouse** em cartões, linhas, botões e campos. Pedido do Juliano: usar bastante.
   - **Migração aos poucos:** as telas passam do CSS antigo (`styles.css` + `hover.css`) para os componentes novos uma por vez. **Usuários** foi a primeira; desde 04/12/2026 o Workspace, o Login e o Construtor também estão no visual novo. No editor de formulário, as peças antigas (`campo`, `opcao`, `grupo-campos`…) ganharam a aparência nova por CSS, restrito a `.construtor` no fim do `styles.css`.
-- **Visual neutro do grupo (03/12/2026, substitui a identidade da Shoulder de 01/12).** O sistema é usado por Shoulder, Haight e Oriba, então **não segue o visual de nenhuma marca**:
-  - Nome: **"BPM2"** (03/12/2026, antes "Processos"), com um ícone neutro (`components/Marca.tsx`, `public/icone.svg`).
-  - **Exceção (09/12/2026, pedido do Juliano):** o topo do menu lateral (e o topo no celular) mostra o **logo da Shoulder** com "BPM2" ao lado; recolhido, só o símbolo (`MarcaShoulder`, `public/marca/logo-shoulder.png` e `simbolo-shoulder.png`). O login, o ícone da aba e as cores continuam neutros.
+- **Visual: cores neutras + logo da Shoulder (10/12/2026, decidido pelo Juliano).** As cores da Shoulder foram testadas e saíram; ficou o tema neutro de 03/12, com o logo:
   - Estilo **claro e minimalista** (referência: Linear, Notion): fundo branco e cinza (zinc), **acento índigo** `#4f46e5`, fonte **Inter**, cantos arredondados por igual (`rounded-lg` e `rounded-xl`).
+  - O topo do menu lateral (e do celular) mostra só o **logo da Shoulder**, centralizado e com animação (sem "BPM2" ao lado); recolhido, só o símbolo (`MarcaShoulder`). O login mostra o logo (sem o título "Acesse o BPM2"), e o ícone da aba é o símbolo (`public/marca/`).
+  - Os verdes (`emerald`) foram redefinidos mais fortes no `@theme`, porque o verde claro quase não aparecia. `text-marca` = o tom do acento.
   - Filtros e seletores em "pílula" branca sobre trilho cinza.
 - **Produto novo, não cópia do antigo (03/12/2026).** O que mais se usa na empresa são **usuários, funções e processos**.
   - O novo BPM não reproduz o modelo nem a complexidade da plataforma antiga. A prioridade é a **simplicidade para as funcionárias das lojas**.

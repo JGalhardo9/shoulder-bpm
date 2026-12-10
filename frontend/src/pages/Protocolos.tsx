@@ -1,9 +1,8 @@
 import { motion } from "motion/react";
-import { ChevronRight, Copy, FileSearch, Search, X } from "lucide-react";
+import { ChevronRight, FileSearch, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type FiltroProtocolo, type ProtocoloResumo } from "@/api";
-import { toast } from "@/components/ui/avisos";
 import { Skeleton } from "@/components/ui/basicos";
 import { Segmentado } from "@/components/ui/escolhas";
 import { quando } from "./formatos";
@@ -89,16 +88,6 @@ export default function Protocolos() {
       ambiente: novo.ambiente ?? ambiente,
     };
     setParams(Object.fromEntries(Object.entries(valores).filter(([, v]) => v && v !== "todos")), { replace: true });
-  };
-
-  // clicar no número copia só o protocolo, para colar numa consulta no banco
-  const copiar = async (protocolo: string) => {
-    try {
-      await navigator.clipboard.writeText(protocolo);
-      toast.success(`Protocolo ${protocolo} copiado.`);
-    } catch {
-      toast.error("O navegador não deixou copiar.");
-    }
   };
 
   // processos que aparecem na lista, para o filtro
@@ -197,12 +186,7 @@ export default function Protocolos() {
                 <Link to={`/admin/protocolos/${p.protocolo}`}
                   className="group grid grid-cols-1 gap-2 px-5 py-3.5 transition-colors hover:bg-primary/[0.03] lg:grid-cols-[100px_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,1.6fr)_115px_115px_16px] lg:items-center lg:gap-4">
                   <span className="flex items-center gap-2">
-                    <button type="button" title="Copiar o protocolo" aria-label={`Copiar o protocolo ${p.protocolo}`}
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); void copiar(p.protocolo); }}
-                      className="group/copiar inline-flex items-center gap-1 rounded-lg transition-transform active:scale-95">
-                      <SeloProtocolo>{p.protocolo}</SeloProtocolo>
-                      <Copy className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover/copiar:opacity-100" />
-                    </button>
+                    <SeloProtocolo>{p.protocolo}</SeloProtocolo>
                   </span>
                   <span className="flex min-w-0 items-center gap-2">
                     <SeloSigla>{p.processo}</SeloSigla>

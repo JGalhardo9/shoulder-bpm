@@ -112,7 +112,7 @@ function BotaoAdicionar({ rotulo, aoClicar, aria }: { rotulo: string; aoClicar: 
       type="button"
       onClick={aoClicar}
       aria-label={aria}
-      className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-zinc-300 bg-white px-3 text-xs font-medium text-muted-foreground transition-all hover:border-primary hover:bg-primary/5 hover:text-primary"
+      className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-zinc-300 bg-white px-3 text-xs font-medium text-muted-foreground transition-all hover:border-primary hover:bg-primary/5 hover:text-marca"
     >
       <span className="inline-flex size-4 items-center justify-center rounded-full bg-zinc-100 transition-colors">
         <Plus className="size-3" strokeWidth={2.5} />
@@ -443,7 +443,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
                           <td className="px-1 py-3 text-right whitespace-nowrap">
                             <Dica texto="Espelhar outro usuário" lado="left">
                               <Button variant="ghost" size="icon" aria-label={`Espelhar outro usuário em ${u.nome}`}
-                                className="size-8 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-primary/10 hover:text-primary"
+                                className="size-8 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-primary/10 hover:text-marca"
                                 onClick={() => setEspelho({ alvo: u, de: "" })}>
                                 <Copy />
                               </Button>
@@ -766,7 +766,7 @@ function ListaFuncoes({ funcoes, usuarios, nomePessoa, aoMudar, aoEditar, aoApag
         {aberta && (
           <SheetContent titulo={
             <span className="flex min-w-0 items-center gap-2.5">
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold tracking-wider text-primary uppercase">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold tracking-wider text-marca uppercase">
                 <Users className="size-3.5" /> Função
               </span>
               <span className="truncate">{aberta.nome}</span>
@@ -932,12 +932,12 @@ function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }:
                       <li key={l.id} className="group flex items-center gap-3 border-t border-border/70 py-2 text-sm first:border-t-0">
                         <span className="min-w-0 flex-1">
                           <span className="block truncate">{l.nome}</span>
-                          {l.origem === "bpm" && <span className="block text-xs text-primary">Criada no BPM</span>}
+                          {l.origem === "bpm" && <span className="block text-xs text-marca">Criada no BPM</span>}
                         </span>
                         <span className="shrink-0 text-xs text-muted-foreground">{n ? `${n} pessoa${n === 1 ? "" : "s"}` : ""}</span>
                         <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                           <Button variant="ghost" size="icon" aria-label={`Editar ${l.nome}`}
-                            className="size-7 text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                            className="size-7 text-muted-foreground hover:bg-primary/10 hover:text-marca"
                             onClick={() => abrirEdicao(l)}>
                             <Pencil />
                           </Button>
@@ -971,7 +971,7 @@ function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }:
                 {marcas.map((m) => (
                   <button key={m} type="button" aria-pressed={nova.marca === m} onClick={() => setNova({ ...nova, marca: m })}
                     className={cn("h-9 rounded-full border px-4 text-sm font-medium transition-colors",
-                      nova.marca === m ? "border-primary bg-primary/5 text-primary" : "border-border bg-card hover:border-primary/50")}>
+                      nova.marca === m ? "border-primary bg-primary/5 text-marca" : "border-border bg-card hover:border-primary/50")}>
                     {m}
                   </button>
                 ))}

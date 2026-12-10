@@ -3,7 +3,6 @@ import { ArrowRight, Check, CircleAlert, GitBranch, KeyRound, LoaderCircle, Play
 import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api, type ConfigLogin, type Usuario } from "../api";
 import { FaixaAmbiente } from "../components/FaixaAmbiente";
-import { Marca } from "../components/Marca";
 import { Input, Label } from "@/components/ui/basicos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -181,10 +180,10 @@ export default function Login({ erroInicial, aoEntrar }: Props) {
         <div className="relative flex flex-col gap-6 rounded-[20px] border border-zinc-200 bg-white/95 p-8 shadow-2xl shadow-zinc-900/10 backdrop-blur-xl transition-shadow duration-500 group-hover/cartao:shadow-indigo-500/10">
           <div className="flex flex-col items-center gap-4 text-center">
             <motion.span whileHover={{ rotate: -8, scale: 1.08 }} transition={{ type: "spring", stiffness: 400, damping: 15 }}>
-              <Marca compacta className="[&>span]:size-11 [&>span]:rounded-xl [&_svg]:size-6" />
+              <img src="/marca/logo-shoulder.png" alt="Shoulder" className="h-8 w-auto" />
             </motion.span>
             <div className="flex flex-col gap-1">
-              <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Acesse o BPM2</h1>
+              <h1 className="sr-only">Entrar</h1>
               <p className="text-sm text-muted-foreground">Use a sua conta da empresa.</p>
             </div>
           </div>

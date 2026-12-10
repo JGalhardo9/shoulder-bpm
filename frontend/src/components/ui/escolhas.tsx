@@ -41,7 +41,7 @@ export function Segmentado<T extends string>({ opcoes, valor, aoMudar, rotulo }:
             )}
             <span className="relative">{o.rotulo}</span>
             {o.contagem !== undefined && (
-              <span className={cn("relative text-xs tabular-nums", ativo ? "text-primary" : "text-muted-foreground/70")}>
+              <span className={cn("relative text-xs tabular-nums", ativo ? "text-marca" : "text-muted-foreground/70")}>
                 {o.contagem}
               </span>
             )}

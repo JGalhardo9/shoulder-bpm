@@ -141,16 +141,6 @@ export default function ProtocoloSuporte() {
   const errosForm = s.campos.filter((c) => c.erro).length;
   const falhas = s.execucoes.filter((x) => !x.sucesso).length;
 
-  // clicar no número copia só o protocolo, para colar numa consulta no banco
-  const copiarProtocolo = async () => {
-    try {
-      await navigator.clipboard.writeText(p.protocolo);
-      toast.success(`Protocolo ${p.protocolo} copiado.`);
-    } catch {
-      toast.error("O navegador não deixou copiar.");
-    }
-  };
-
   const copiar = async () => {
     try {
       await navigator.clipboard.writeText(resumoEmTexto(s));
@@ -195,12 +185,7 @@ export default function ProtocoloSuporte() {
               <h1 className="text-3xl font-semibold tracking-tight">{p.nome_processo}</h1>
               <span className="inline-flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">Protocolo</span>
-                <button type="button" title="Copiar o protocolo" aria-label={`Copiar o protocolo ${p.protocolo}`}
-                  onClick={() => void copiarProtocolo()}
-                  className="group/copiar inline-flex items-center gap-1.5 rounded-lg transition-transform active:scale-95">
-                  <SeloProtocolo grande>{p.protocolo}</SeloProtocolo>
-                  <Copy className="size-4 text-muted-foreground opacity-0 transition-opacity group-hover/copiar:opacity-100" />
-                </button>
+                <SeloProtocolo grande>{p.protocolo}</SeloProtocolo>
               </span>
             </div>
             <SeloStatus status={p.status} className="self-start">{p.situacao}</SeloStatus>
@@ -236,7 +221,7 @@ export default function ProtocoloSuporte() {
       {s.atual && (
         <Card className="gap-4">
           <div className="flex items-center gap-3">
-            <span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary"><Clock className="size-4" /></span>
+            <span className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-marca"><Clock className="size-4" /></span>
             <div>
               <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Onde está agora</p>
               <h2 className="text-lg font-semibold">{s.atual.titulo}</h2>

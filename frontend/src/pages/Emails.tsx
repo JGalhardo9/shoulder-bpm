@@ -162,7 +162,7 @@ export default function Emails() {
               <Link
                 to={aberto.link.startsWith("/admin") ? aberto.link : `/admin/protocolos/${encodeURIComponent(aberto.protocolo ?? "")}`}
                 onClick={() => setAberto(null)}
-                className="inline-flex w-fit items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
+                className="inline-flex w-fit items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-marca transition-colors hover:bg-primary/10"
               >
                 <ExternalLink className="size-4" /> {aberto.link.startsWith("/admin") ? "Abrir no Construtor" : `Abrir o protocolo #${aberto.protocolo}`}
               </Link>

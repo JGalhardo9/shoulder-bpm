@@ -366,7 +366,7 @@ export default function ModeladorBpmn({ processo, catalogo, usuarios, funcoes, a
                 onClick={(e) => item.acao ? usarItem(item, e) : undefined}
                 className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] text-foreground/80 transition-all hover:bg-card hover:text-foreground hover:shadow-sm active:scale-[0.98]"
               >
-                <span className="flex size-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors group-hover:border-primary/40 group-hover:text-primary">
+                <span className="flex size-7 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors group-hover:border-primary/40 group-hover:text-marca">
                   <item.icone className="size-4" strokeWidth={1.75} />
                 </span>
                 {item.rotulo}
@@ -547,7 +547,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
                 {funcao.membros.length} pessoa{funcao.membros.length === 1 ? "" : "s"}
               </span>
               <button type="button" onClick={() => aoAbrirFuncao(funcao, null)}
-                className="flex items-center gap-1 text-xs text-primary transition-opacity hover:opacity-80">
+                className="flex items-center gap-1 text-xs text-marca transition-opacity hover:opacity-80">
                 <Pencil className="size-3" /> Editar pessoas
               </button>
             </div>
@@ -669,7 +669,7 @@ function PainelPropriedades({ elemento, processo, catalogo, usuarios, funcoes, s
             </div>
           ))}
           <button type="button" onClick={() => salvar([...ligados, [`campo_${ligados.length + 1}`, "$protocolo"]])}
-            className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-primary">
+            className="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-dashed border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/50 hover:bg-primary/5 hover:text-marca">
             <Plus className="size-3.5" /> Adicionar dado
           </button>
         </div>

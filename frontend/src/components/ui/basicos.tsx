@@ -74,7 +74,7 @@ const badgeVariants = cva(
         outline: "border border-border text-muted-foreground",
         destructive: "bg-destructive/10 text-destructive",
         aviso: "bg-primary/20 text-aviso",
-        sucesso: "bg-primary/10 text-primary",
+        sucesso: "bg-primary/10 text-marca",
       },
     },
     defaultVariants: { variant: "default" },

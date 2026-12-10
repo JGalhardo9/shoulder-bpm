@@ -128,8 +128,8 @@ def test_api_fluxo_completo(cliente: TestClient) -> None:
     url = f"/api/admin/usuarios/{novo['id']}"
     r = cliente.put(f"{url}/subfuncao", json={"marcas": ["Haight"], "lojas": ["101"]})
     assert (r.json()["marcas"], r.json()["lojas"]) == (["Haight"], ["101"])
-    r = cliente.put(f"{url}/funcoes", json={"funcoes": ["compras"]})
-    assert r.json()["funcoes"] == ["compras"]
+    r = cliente.put(f"{url}/funcoes", json={"funcoes": ["rh_rescisao"]})
+    assert r.json()["funcoes"] == ["rh_rescisao"]
     assert cliente.put(f"{url}/funcoes", json={"funcoes": ["nao_existe"]}).status_code == 422
     _entrar(cliente, "ger@empresa.com")
     r = cliente.patch(f"/api/admin/usuarios/{novo['id']}", json={"perfil": "usuario"})
@@ -339,7 +339,7 @@ def test_espelhar_usuario(cliente: TestClient) -> None:
             "lojas": ["201"],
         },
     ).json()
-    alvo = cliente.post(url, json={"email": "alvo@empresa.com", "funcoes": ["compras"]}).json()
+    alvo = cliente.post(url, json={"email": "alvo@empresa.com", "funcoes": ["rh_rescisao"]}).json()
 
     r = cliente.post(f"{url}/{alvo['id']}/espelhar", json={"de": origem["id"]})
     assert r.status_code == 200

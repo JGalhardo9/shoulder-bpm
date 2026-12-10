@@ -1,6 +1,7 @@
 /* Peças visuais das telas do Workspace: cabeçalho da página, selo de status e estado vazio. */
-import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Check, Copy, type LucideIcon } from "lucide-react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { toast } from "@/components/ui/avisos";
 import type { StatusPedido } from "@/api";
 import { cn } from "@/lib/utils";
 
@@ -28,8 +29,36 @@ export function SeloSigla({ children }: { children: ReactNode }) {
 }
 
 /** Protocolo do pedido em destaque. */
-export function SeloProtocolo({ children, grande = false }: { children: ReactNode; grande?: boolean }) {
-  return <span className={cn("selo-protocolo", grande && "h-9 px-3.5 text-lg font-normal")}>#{children}</span>;
+/** Número do protocolo, com o botão de copiar ao lado (copia só os algarismos, para colar
+    numa consulta). Funciona dentro de um link: o clique no botão não abre o pedido. */
+export function SeloProtocolo({ children, grande = false }: { children: string; grande?: boolean }) {
+  const [copiado, setCopiado] = useState(false);
+  const copiar = async (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(children);
+      setCopiado(true);
+      toast.success(`Protocolo ${children} copiado.`);
+      window.setTimeout(() => setCopiado(false), 1500);
+    } catch {
+      toast.error("O navegador não deixou copiar.");
+    }
+  };
+  const Icone = copiado ? Check : Copy;
+  return (
+    <span className={cn(
+      "inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary font-semibold tracking-tight text-marca tabular-nums whitespace-nowrap",
+      grande ? "py-1 pr-1 pl-3 text-lg" : "py-0.5 pr-0.5 pl-2 text-[13px]",
+    )}>
+      {children}
+      <button type="button" onClick={(e) => void copiar(e)} title="Copiar o protocolo" aria-label={`Copiar o protocolo ${children}`}
+        className={cn("flex items-center justify-center rounded text-marca/60 transition-colors hover:bg-white/70 hover:text-marca active:scale-90",
+          grande ? "size-7" : "size-5")}>
+        <Icone className={grande ? "size-4" : "size-3.5"} />
+      </button>
+    </span>
+  );
 }
 
 /** Pedido de teste da versão em homologação (some na tela de produção). */

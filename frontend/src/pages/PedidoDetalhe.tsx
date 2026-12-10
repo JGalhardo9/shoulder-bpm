@@ -40,14 +40,14 @@ type Estado = Pedido["etapas"][number]["estado"];
 
 export const ESTADO: Record<Estado, { rotulo: string; icone: LucideIcon; bola: string }> = {
   feito: { rotulo: "Concluída", icone: Check, bola: "bg-primary text-white" },
-  atual: { rotulo: "Em andamento", icone: Clock, bola: "bg-white text-primary ring-2 ring-primary" },
+  atual: { rotulo: "Em andamento", icone: Clock, bola: "bg-white text-marca ring-2 ring-primary" },
   pendente: { rotulo: "A seguir", icone: Clock, bola: "bg-muted text-muted-foreground" },
   cancelado: { rotulo: "Não executada", icone: X, bola: "bg-zinc-100 text-zinc-400" },
   erro: { rotulo: "Erro", icone: CircleAlert, bola: "bg-amber-100 text-amber-700" },
 };
 
 export const EVENTO: Record<string, { icone: LucideIcon; cor: string }> = {
-  enviado: { icone: Send, cor: "bg-primary/10 text-primary" },
+  enviado: { icone: Send, cor: "bg-primary/10 text-marca" },
   tarefa: { icone: Clock, cor: "bg-muted text-muted-foreground" },
   aprovado: { icone: ThumbsUp, cor: "bg-emerald-50 text-emerald-600" },
   reprovado: { icone: ThumbsDown, cor: "bg-red-50 text-red-600" },
@@ -57,7 +57,7 @@ export const EVENTO: Record<string, { icone: LucideIcon; cor: string }> = {
   cancelado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
   encerrado: { icone: Ban, cor: "bg-zinc-100 text-zinc-600" },
   comentario: { icone: MessageSquare, cor: "bg-indigo-50 text-indigo-600" },
-  pegou: { icone: Hand, cor: "bg-primary/10 text-primary" },
+  pegou: { icone: Hand, cor: "bg-primary/10 text-marca" },
   devolveu: { icone: Undo2, cor: "bg-muted text-muted-foreground" },
   vencido: { icone: Clock, cor: "bg-amber-50 text-amber-700" },
   subprocesso: { icone: ExternalLink, cor: "bg-indigo-50 text-indigo-600" },
@@ -85,11 +85,11 @@ function PegarTarefa({ pedido, aoMudar }: { pedido: Pedido; aoMudar: (p: Pedido)
   return (
     <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} aria-labelledby="titulo-pegar"
       className="flex flex-wrap items-center gap-4 rounded-xl border-2 border-dashed border-primary/30 bg-primary/[0.03] p-6">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-marca">
         <Users className="size-4" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-xs font-semibold tracking-wider text-primary uppercase">Com a sua função</p>
+        <p className="text-xs font-semibold tracking-wider text-marca uppercase">Com a sua função</p>
         <h2 id="titulo-pegar" className="text-xl font-semibold">{tarefa.titulo}</h2>
         <p className="text-sm text-muted-foreground">
           Esta tarefa está com várias pessoas. Pegue para você para decidir: as outras passam a ver que está com você.
@@ -234,7 +234,7 @@ function Decisao({ pedido, aoDecidir, aoDevolver }: {
           <Clock className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+          <p className="text-xs font-semibold tracking-wider text-marca uppercase">
             {tarefa.pegada_por_mim ? `Você pegou${tarefa.pegada_em ? ` em ${quando(tarefa.pegada_em)}` : ""}` : "Está com você"}
           </p>
           <h2 id="titulo-decisao" className="text-xl font-semibold">{tarefa.titulo}</h2>
@@ -540,7 +540,7 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
             <PegadaPorOutra tarefa={pedido.minha_tarefa} />
           ) : (
             <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
-              <Clock className="size-5 shrink-0 text-primary" />
+              <Clock className="size-5 shrink-0 text-marca" />
               <span className="flex-1">
                 <strong className="font-semibold">{pedido.minha_tarefa.titulo}</strong>{" "}
                 {pedido.minha_tarefa.compartilhada && !pedido.minha_tarefa.pegada_por ? "está com a sua função." : "está com você."}

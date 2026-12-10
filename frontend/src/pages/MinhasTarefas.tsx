@@ -67,7 +67,7 @@ export default function MinhasTarefas() {
               <SeloSigla>{t.processo}</SeloSigla>
               <strong className="truncate text-[15px]">{t.titulo}</strong>
               {t.pegada_por_mim && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-marca">
                   <UserCheck className="size-3" /> Você pegou
                 </span>
               )}
