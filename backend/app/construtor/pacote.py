@@ -116,14 +116,14 @@ def _chave(nome: str) -> str:
 
 def ler(dados: Any) -> Pacote:
     if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
-        raise PacoteInvalido("Este arquivo não é um processo exportado do BPM2.")
+        raise PacoteInvalido("Este arquivo não é um processo exportado do BPM lite.")
     try:
         pacote = Pacote.model_validate(dados)
     except ValueError as erro:
         raise PacoteInvalido("O arquivo do processo está incompleto ou foi alterado.") from erro
     if pacote.versao_formato > VERSAO_FORMATO:
         raise PacoteInvalido(
-            "O arquivo foi exportado por uma versão mais nova do BPM2. Atualize este ambiente."
+            "O arquivo foi exportado por uma versão mais nova do BPM lite. Atualize este ambiente."
         )
     return pacote
 

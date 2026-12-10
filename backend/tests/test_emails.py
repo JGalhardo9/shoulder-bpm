@@ -9,8 +9,8 @@ from app.api.processos import get_repo_processos
 from app.config import Settings
 from app.infra.email import CaixaEmails, Destinatario, EnviadorEmail
 from app.infra.exemplos import processos_exemplo, usuarios_exemplo
-from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
+from tests.apoio_banco import novo_repo_processos
 from tests.test_formularios import COMPLETO
 from tests.test_processos import CML01_LOJA, entrar, enviar
 
@@ -22,7 +22,7 @@ def repo() -> RepositorioUsuariosMemoria:  # pessoas de exemplo
 
 @pytest.fixture
 def c(cliente: TestClient) -> Iterator[TestClient]:
-    procs = RepositorioProcessosMemoria(processos_exemplo())
+    procs = novo_repo_processos(processos_exemplo())
     cliente.app.dependency_overrides[get_repo_processos] = lambda: procs  # type: ignore[attr-defined]
     entrar(cliente, "ana.ribeiro")
     yield cliente

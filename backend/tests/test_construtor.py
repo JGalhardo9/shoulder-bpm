@@ -10,8 +10,8 @@ from app.catalogo.simulado import CatalogoSimulado
 from app.construtor.validacao import ProcedureInfo, verificar
 from app.formularios.esquema import TipoCampo
 from app.infra.exemplos import processos_exemplo, usuarios_exemplo
-from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
+from tests.apoio_banco import novo_repo_processos
 from tests.test_processos import CML01_LOJA, entrar, enviar
 
 URL = "/api/admin/construtor/processos"
@@ -24,7 +24,7 @@ def repo() -> RepositorioUsuariosMemoria:
 
 @pytest.fixture
 def c(cliente: TestClient) -> Iterator[TestClient]:
-    procs = RepositorioProcessosMemoria(processos_exemplo())
+    procs = novo_repo_processos(processos_exemplo())
     cliente.app.dependency_overrides[get_repo_processos] = lambda: procs  # type: ignore[attr-defined]
     entrar(cliente, "admin")
     yield cliente

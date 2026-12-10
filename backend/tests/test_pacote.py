@@ -12,6 +12,7 @@ from app.api.processos import get_repo_processos
 from app.infra.exemplos import processos_exemplo
 from app.infra.funcoes import Funcao, RepositorioFuncoesMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
+from tests.apoio_banco import novo_repo_processos
 from tests.test_processos import entrar
 
 URL = "/api/admin/construtor"
@@ -19,7 +20,7 @@ URL = "/api/admin/construtor"
 
 @pytest.fixture
 def procs() -> RepositorioProcessosMemoria:
-    return RepositorioProcessosMemoria(processos_exemplo())
+    return novo_repo_processos(processos_exemplo())
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def _exportar(c: TestClient, codigo: str = "CML.01") -> dict[str, Any]:
 
 def _outro_ambiente(c: TestClient, funcoes: list[Funcao]) -> RepositorioProcessosMemoria:
     """Simula produção: sem processos e com o próprio cadastro de funções."""
-    vazio = RepositorioProcessosMemoria([])
+    vazio = novo_repo_processos([])
     c.app.dependency_overrides[get_repo_processos] = lambda: vazio  # type: ignore[attr-defined]
     deps._repo_funcoes = RepositorioFuncoesMemoria(funcoes)
     return vazio

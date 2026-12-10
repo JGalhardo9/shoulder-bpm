@@ -80,7 +80,7 @@ def _html(assunto: str, texto: str, link: str | None) -> str:
     botao = (
         f'<p style="margin:20px 0 0"><a href="{html.escape(link, quote=True)}" '
         'style="background:#4f46e5;color:#fff;text-decoration:none;padding:10px 18px;'
-        'border-radius:8px;font-weight:600;display:inline-block">Abrir no BPM2</a></p>'
+        'border-radius:8px;font-weight:600;display:inline-block">Abrir no BPM lite</a></p>'
         if link
         else ""
     )
@@ -91,7 +91,7 @@ def _html(assunto: str, texto: str, link: str | None) -> str:
         f'<h1 style="font-size:18px;margin:0 0 16px">{html.escape(assunto)}</h1>'
         f"{paragrafos}{botao}"
         '<p style="margin:24px 0 0;color:#71717a;font-size:12px">'
-        "E-mail automático do BPM2. Não responda.</p></div></div>"
+        "E-mail automático do BPM lite. Não responda.</p></div></div>"
     )
 
 
@@ -156,7 +156,7 @@ class EnviadorEmail:
         msg["From"] = s.smtp_remetente
         msg["To"] = ", ".join(destinos)
         msg["Subject"] = assunto
-        msg.set_content(email.texto + (f"\n\nAbrir no BPM2: {link}" if link else ""))
+        msg.set_content(email.texto + (f"\n\nAbrir no BPM lite: {link}" if link else ""))
         msg.add_alternative(_html(email.assunto, email.texto, link), subtype="html")
         try:
             contexto = ssl.create_default_context()

@@ -18,6 +18,10 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy app tests
       - run: uv run pytest -q
+      - name: pytest com os processos no banco (SQLite em memória)
+        run: uv run pytest -q
+        env:
+          BPM_TESTE_PROCESSOS: sqlite
       - name: SQL da migração (modo offline, SQL Server e PostgreSQL)
         run: |
           uv run alembic upgrade head --sql > /dev/null

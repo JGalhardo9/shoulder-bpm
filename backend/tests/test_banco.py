@@ -31,6 +31,7 @@ def test_sql_server_usa_tipos_proprios() -> None:
     ddl = _ddl(_dialeto("mssql+pyodbc://"))
     assert "NVARCHAR(200)" in ddl and "DATETIME2" in ddl and "SYSUTCDATETIME()" in ddl
     assert "bpm_lite.[Usuario]" in ddl
+    assert "NTEXT" not in ddl and "NVARCHAR(max)" in ddl  # NTEXT é obsoleto no SQL Server
 
 
 def test_postgresql_usa_equivalentes() -> None:

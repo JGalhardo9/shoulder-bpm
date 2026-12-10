@@ -12,6 +12,7 @@ from app.api.processos import get_repo_processos
 from app.infra.exemplos import processos_exemplo, usuarios_exemplo
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
+from tests.apoio_banco import novo_repo_processos
 from tests.test_processos import entrar
 
 HOJE = date.today()
@@ -39,7 +40,7 @@ def repo() -> RepositorioUsuariosMemoria:
 
 @pytest.fixture
 def procs() -> RepositorioProcessosMemoria:
-    return RepositorioProcessosMemoria(processos_exemplo())
+    return novo_repo_processos(processos_exemplo())
 
 
 @pytest.fixture

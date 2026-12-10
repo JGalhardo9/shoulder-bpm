@@ -1,21 +1,13 @@
 """Usuários e funções: as mesmas regras na memória (protótipo) e no banco (schema bpm_lite).
 
-O banco aqui é um SQLite em memória com o schema anexado, para rodar sem servidor (também na
-CI). Com BPM_TESTE_BANCO_URL (um PostgreSQL, ex.: o local), rodam lá também, num schema
-`bpm_lite_teste` criado e apagado pelo teste (o `bpm_lite` não é tocado).
+O banco é um SQLite em memória (sem servidor, também na CI) e, com BPM_TESTE_BANCO_URL, também
+um PostgreSQL, no schema `bpm_lite_teste` (ver `apoio_banco`; o `bpm_lite` não é tocado).
 """
 
 import os
-from collections.abc import Iterator
-from typing import Any
 
 import pytest
-from sqlalchemy import Engine, create_engine, event, text
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.infra import modelos
-from app.infra.db import SCHEMA, Base
 from app.infra.funcoes import (
     Funcao,
     FuncaoNaoEncontrada,
@@ -34,50 +26,22 @@ from app.infra.usuarios import (
     RepositorioUsuariosSql,
     UsuarioNaoEncontrado,
 )
+from tests import apoio_banco
 
-_ = modelos
 DEV = "BPM-DEV"
 Repos = tuple[RepositorioUsuarios, RepositorioFuncoes]
 
 
-def _sqlite() -> Engine:
-    engine = create_engine("sqlite://", poolclass=StaticPool)
-
-    @event.listens_for(engine, "connect")
-    def _anexar(conexao: Any, _registro: Any) -> None:
-        conexao.execute(f"ATTACH DATABASE ':memory:' AS {SCHEMA}")
-
-    return engine
-
-
 def _bancos() -> list[str]:
-    return ["sqlite"] + (["externo"] if os.environ.get("BPM_TESTE_BANCO_URL") else [])
+    return ["sqlite"] + (["postgres"] if os.environ.get("BPM_TESTE_BANCO_URL") else [])
 
 
 @pytest.fixture(params=["memoria", *_bancos()])
-def repos(
-    request: pytest.FixtureRequest,
-) -> Iterator[tuple[RepositorioUsuarios, RepositorioFuncoes]]:
+def repos(request: pytest.FixtureRequest) -> Repos:
     if request.param == "memoria":
-        yield RepositorioUsuariosMemoria(), RepositorioFuncoesMemoria()
-        return
-    if request.param == "sqlite":
-        engine = _sqlite()
-        Base.metadata.create_all(engine)
-        sessoes = sessionmaker(bind=engine, expire_on_commit=False)
-        yield RepositorioUsuariosSql(sessoes), RepositorioFuncoesSql(sessoes)
-        return
-    # banco de verdade: num schema só de teste, apagado no fim (nunca o bpm_lite)
-    engine = create_engine(os.environ["BPM_TESTE_BANCO_URL"]).execution_options(
-        schema_translate_map={SCHEMA: f"{SCHEMA}_teste"}
-    )
-    with engine.begin() as c:
-        c.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{SCHEMA}_teste"'))
-    Base.metadata.create_all(engine)
-    sessoes = sessionmaker(bind=engine, expire_on_commit=False)
-    yield RepositorioUsuariosSql(sessoes), RepositorioFuncoesSql(sessoes)
-    with engine.begin() as c:
-        c.execute(text(f'DROP SCHEMA "{SCHEMA}_teste" CASCADE'))
+        return RepositorioUsuariosMemoria(), RepositorioFuncoesMemoria()
+    sessoes = apoio_banco.sqlite() if request.param == "sqlite" else apoio_banco.postgres()
+    return RepositorioUsuariosSql(sessoes), RepositorioFuncoesSql(sessoes)
 
 
 @pytest.fixture

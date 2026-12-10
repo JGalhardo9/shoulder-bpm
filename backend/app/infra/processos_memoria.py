@@ -62,7 +62,7 @@ class EnvioProducao:
 class RepositorioProcessosMemoria:
     """Versões publicadas são imutáveis; o rascunho é a única coisa editável."""
 
-    _PERSISTIR = (  # o que vai para o arquivo do protótipo
+    _PERSISTIR: tuple[str, ...] = (  # o que vai para o arquivo do protótipo
         "_versoes",
         "_publicacoes",
         "_rascunhos",
@@ -264,7 +264,7 @@ class RepositorioProcessosMemoria:
 
     def testes_na_homologacao(self, codigo: str) -> int:
         """Pedidos criados na versão que está em homologação (a regra pede pelo menos 1)."""
-        h = self._homologacao.get(codigo)
+        h = self.homologacao(codigo)
         if h is None:
             return 0
         return sum(1 for i in self.instancias_do_processo(codigo) if i.versao_processo == h.versao)
@@ -313,12 +313,18 @@ class RepositorioProcessosMemoria:
     def cancelar_envio(self, codigo: str, por: str, em: datetime) -> None:
         self._cancelar_envio(codigo, por, em, "Cancelado por quem pediu.")
 
+    def anotar_email(self, codigo: str, email: EmailSimulado) -> None:
+        """Guarda o e-mail no envio mais recente do processo (aba Publicar)."""
+        envios = self._envios.get(codigo)
+        if envios:
+            envios[-1].emails.append(email)
+
     # ----- pedidos -----
 
     def nova_instancia(
         self, processo: Processo, solicitante: str, dados: dict[str, Any], agora: datetime
     ) -> Instancia:
-        h = self._homologacao.get(processo.codigo)
+        h = self.homologacao(processo.codigo)
         inst = Instancia(
             protocolo=str(self._proximo_protocolo),
             processo=processo.codigo,

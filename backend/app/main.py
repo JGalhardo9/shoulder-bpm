@@ -17,6 +17,7 @@ from app.infra.exemplos import funcoes_exemplo, processos_exemplo, usuarios_exem
 from app.infra.logs import configurar_logs
 from app.infra.okta import criar_oauth
 from app.infra.persistencia import ArquivoDados
+from app.infra.processos_banco import RepositorioProcessosSql
 
 _ALTERA = {"POST", "PUT", "PATCH", "DELETE"}
 INTERVALO_PRAZOS = 300  # segundos entre uma conferência de prazos vencidos e outra
@@ -62,7 +63,8 @@ async def conferir_prazos(arquivo: ArquivoDados | None) -> None:
 
 def arquivo_do_prototipo(caminho: str, com_banco: bool = False) -> ArquivoDados:
     """Os repositórios em memória que vão para o arquivo (lidos na hora: os testes os trocam).
-    Com banco, usuários e funções ficam de fora: estão no schema bpm_lite."""
+    Com banco, usuários e funções ficam de fora (estão no schema bpm_lite) e, dos processos,
+    só os pedidos vão para o arquivo (`RepositorioProcessosSql._PERSISTIR`)."""
     no_banco: dict[str, Callable[[], Any]] = (
         {}
         if com_banco
@@ -87,7 +89,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configurar_logs()
 
     if settings.database_url is not None:
-        deps.usar_banco(fabrica_de_sessoes(settings.database_url.get_secret_value()))
+        sessoes = fabrica_de_sessoes(settings.database_url.get_secret_value())
+        deps.usar_banco(sessoes)
+        processos._repo = RepositorioProcessosSql(sessoes, processos_exemplo())
     arquivo = (
         arquivo_do_prototipo(settings.arquivo_dados, com_banco=settings.database_url is not None)
         if settings.guardar_em_arquivo
@@ -104,7 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with suppress(asyncio.CancelledError):
             await job
 
-    app = FastAPI(title="Novo BPM", version="0.1.0", lifespan=ciclo)
+    app = FastAPI(title="BPM lite", version="0.1.0", lifespan=ciclo)
 
     if arquivo:
 

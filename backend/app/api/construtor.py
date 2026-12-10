@@ -370,10 +370,12 @@ def _destino(u: RegistroUsuario) -> str:
 
 
 def _enviar_email(
-    envio: EnvioProducao, codigo: str, para: list[RegistroUsuario], assunto: str, texto: str
+    repo: RepoDep, codigo: str, para: list[RegistroUsuario], assunto: str, texto: str
 ) -> None:
     """Sai pelo SMTP (se configurado) e fica guardado no pedido de envio (aba Publicar)."""
-    envio.emails.append(EmailSimulado([_destino(u) for u in para], assunto, texto, agora_local()))
+    repo.anotar_email(
+        codigo, EmailSimulado([_destino(u) for u in para], assunto, texto, agora_local())
+    )
     get_enviador().enviar(
         [Destinatario(u.nome, u.email) for u in para],
         assunto,
@@ -430,11 +432,12 @@ def pedir_producao(
     for u in outros:
         get_avisos().registrar(u.login, "publicacao", titulo, texto, codigo)
     if outros:
-        _enviar_email(envio, codigo, outros, titulo, texto + "\n\n" + "\n".join(envio.mudancas))
+        _enviar_email(repo, codigo, outros, titulo, texto + "\n\n" + "\n".join(envio.mudancas))
     return _publicacao(repo, codigo, usuarios, eu)
 
 
 def _avisar_decisao(
+    repo: RepoDep,
     envio: EnvioProducao,
     codigo: str,
     nome: str,
@@ -457,7 +460,7 @@ def _avisar_decisao(
     para = _admins(usuarios, settings)
     if not any(u.login == envio.pedido_por for u in para):
         para += [u for u in usuarios.listar() if u.login == envio.pedido_por]
-    _enviar_email(envio, codigo, para, assunto, texto)
+    _enviar_email(repo, codigo, para, assunto, texto)
     if envio.pedido_por != eu.login:
         get_avisos().registrar(envio.pedido_por, "publicacao", assunto, texto, codigo)
 
@@ -480,8 +483,9 @@ def aprovar_producao(
     h = repo.homologacao(codigo)
     assert h is not None
     _conferir_verificacao(h, catalogo)  # as funções e o catálogo podem ter mudado
-    repo.decidir_envio(codigo, True, por=eu.login, em=agora_local())
-    _avisar_decisao(envio, codigo, h.nome, eu, usuarios, settings)
+    # a decisão devolve o envio já atualizado (no banco, o lido antes não muda sozinho)
+    decidido, _ = repo.decidir_envio(codigo, True, por=eu.login, em=agora_local())
+    _avisar_decisao(repo, decidido, codigo, h.nome, eu, usuarios, settings)
     return _publicacao(repo, codigo, usuarios, eu)
 
 
@@ -499,8 +503,10 @@ def recusar_producao(
         raise HTTPException(status.HTTP_409_CONFLICT, "Quem pediu não recusa: use Cancelar pedido.")
     h = repo.homologacao(codigo)
     assert h is not None
-    repo.decidir_envio(codigo, False, por=eu.login, em=agora_local(), motivo=recusa.motivo.strip())
-    _avisar_decisao(envio, codigo, h.nome, eu, usuarios, settings)
+    decidido, _ = repo.decidir_envio(
+        codigo, False, por=eu.login, em=agora_local(), motivo=recusa.motivo.strip()
+    )
+    _avisar_decisao(repo, decidido, codigo, h.nome, eu, usuarios, settings)
     return _publicacao(repo, codigo, usuarios, eu)
 
 

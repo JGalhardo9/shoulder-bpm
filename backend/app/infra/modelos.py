@@ -5,11 +5,21 @@ SQL Server e ao PostgreSQL (`infra/tipos.py`): Unicode (NVARCHAR no SQL Server),
 (DATETIME2) e agora_utc() como valor padrão.
 Fase 1: usuários e grupos, sincronizados do Okta a cada login.
 Fase 1b: o resto da tela Usuários (acesso, subfunção, histórico) e as funções.
+Fase 4: processos, versões, rascunhos e envios para produção.
 """
 
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Unicode, false, true
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    ForeignKey,
+    Unicode,
+    UniqueConstraint,
+    false,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db import SCHEMA, Base
@@ -94,3 +104,72 @@ class FuncaoMembro(Base):
         ForeignKey(f"{SCHEMA}.Funcao.id", ondelete="CASCADE"), primary_key=True
     )
     login: Mapped[str] = mapped_column(Unicode(200), primary_key=True, index=True)
+
+
+# Fase 4 (10/12/2026): processos e versões. A definição de cada versão (etapas, formulário,
+# desenho) é guardada inteira em JSON; versões publicadas e de homologação nunca mudam.
+
+
+class ProcessoBanco(Base):
+    """O processo: código, nome e área (da última definição salva) e a situação."""
+
+    __tablename__ = "Processo"
+
+    codigo: Mapped[str] = mapped_column(Unicode(20), primary_key=True)
+    nome: Mapped[str] = mapped_column(Unicode(200))
+    area: Mapped[str] = mapped_column(Unicode(100), server_default="")
+    criado_em: Mapped[datetime] = mapped_column(DataHoraUTC, server_default=agora_utc())
+    # apagado: some das telas; fica só porque pedidos antigos citam o código
+    apagado_por: Mapped[str | None] = mapped_column(Unicode(200))
+    apagado_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+    # versão que está em homologação agora (só os admins a testam)
+    versao_homologacao: Mapped[int | None]
+    homologado_por: Mapped[str | None] = mapped_column(Unicode(200))
+    homologado_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+
+
+class ProcessoVersao(Base):
+    """Versão publicada (no ar ou anterior) ou que passou pela homologação; imutável."""
+
+    __tablename__ = "ProcessoVersao"
+    __table_args__ = (UniqueConstraint("codigo", "versao"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Processo.codigo"))
+    versao: Mapped[int]  # número interno, nunca repete; a pessoa vê o rótulo (5, 5.1…)
+    definicao: Mapped[dict[str, Any]] = mapped_column(JSON)
+    publicada: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    ordem_publicacao: Mapped[int | None]  # a última publicada é a que está no ar
+    rotulo: Mapped[str | None] = mapped_column(Unicode(20))
+    publicada_por: Mapped[str | None] = mapped_column(Unicode(200))
+    publicada_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+    homologada: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class ProcessoRascunho(Base):
+    """O rascunho do construtor: a única coisa editável de um processo."""
+
+    __tablename__ = "ProcessoRascunho"
+
+    codigo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Processo.codigo"), primary_key=True)
+    definicao: Mapped[dict[str, Any]] = mapped_column(JSON)
+    salvo_em: Mapped[datetime] = mapped_column(DataHoraUTC, server_default=agora_utc())
+
+
+class EnvioProducao(Base):
+    """Pedido para levar a versão de homologação para produção (2 verificações de admin)."""
+
+    __tablename__ = "EnvioProducao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Processo.codigo"), index=True)
+    versao: Mapped[int]
+    rotulo: Mapped[str] = mapped_column(Unicode(20))
+    pedido_por: Mapped[str] = mapped_column(Unicode(200))
+    pedido_em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    mudancas: Mapped[list[str]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(Unicode(20))  # aguardando, aprovado, recusado, cancelado
+    decidido_por: Mapped[str | None] = mapped_column(Unicode(200))
+    decidido_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+    motivo: Mapped[str] = mapped_column(Unicode(), server_default="")  # NVARCHAR(max)
+    emails: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # e-mails do envio (aba Publicar)

@@ -58,11 +58,11 @@ class Settings(BaseSettings):
     smtp_seguranca: str = "starttls"  # starttls, ssl ou nenhuma
     smtp_usuario: str | None = None
     smtp_senha: SecretStr | None = None
-    smtp_remetente: str = "BPM2 <bpm2@localhost>"
+    smtp_remetente: str = "BPM lite <bpm-lite@localhost>"
     # Desvio: se preenchido, TODO e-mail vai só para este endereço (use em dev e hml para não
     # mandar e-mail de teste para as lojas). O assunto mostra para quem iria.
     email_desvio: str | None = None
-    # Endereço do sistema, para o link "Abrir no BPM2" dos e-mails
+    # Endereço do sistema, para o link "Abrir no BPM lite" dos e-mails
     url_sistema: str = "http://localhost:5173"
 
     # Login simulado: só existe em desenvolvimento, nunca em hml/prod

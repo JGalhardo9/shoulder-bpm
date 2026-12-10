@@ -28,21 +28,18 @@ class ArquivoDados:
         self.caminho = Path(caminho)
         self._objetos = objetos
         self._trava = threading.Lock()
-        # partes do arquivo que este processo não usa (ex.: usuários, com o banco ligado): são
-        # regravadas como estavam, para desligar o banco voltar ao que era antes
+        # o que está no arquivo e este processo não usa (ex.: usuários, ou os processos sem os
+        # pedidos, com o banco ligado) é regravado como estava: desligar o banco volta ao de antes
         self._outros: dict[str, dict[str, Any]] = {}
 
     def _repos(self) -> dict[str, Any]:
         return {nome: pegar() for nome, pegar in self._objetos.items()}
 
     def salvar(self) -> None:
-        estado = {
-            **self._outros,
-            **{
-                nome: {attr: getattr(repo, attr) for attr in repo._PERSISTIR}
-                for nome, repo in self._repos().items()
-            },
-        }
+        estado = dict(self._outros)
+        for nome, repo in self._repos().items():
+            proprio = {attr: getattr(repo, attr) for attr in repo._PERSISTIR}
+            estado[nome] = {**self._outros.get(nome, {}), **proprio}
         with self._trava:
             self.caminho.parent.mkdir(parents=True, exist_ok=True)
             temporario = self.caminho.with_suffix(".tmp")
@@ -63,8 +60,14 @@ class ArquivoDados:
         except Exception:
             log.exception("Não deu para ler %s; seguindo com os dados de exemplo", self.caminho)
             return False
-        self._outros = {k: v for k, v in estado.items() if k not in self._objetos}
-        for nome, repo in self._repos().items():
+        repos = self._repos()
+        self._outros = {}
+        for nome, partes in estado.items():
+            usados = repos[nome]._PERSISTIR if nome in repos else ()
+            sobra = {attr: valor for attr, valor in partes.items() if attr not in usados}
+            if sobra:
+                self._outros[nome] = sobra
+        for nome, repo in repos.items():
             for attr, valor in estado.get(nome, {}).items():
                 if attr in repo._PERSISTIR:
                     setattr(repo, attr, valor)

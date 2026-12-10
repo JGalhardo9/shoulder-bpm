@@ -1,6 +1,6 @@
 <div align="center">
 
-# BPM2
+# BPM lite
 
 **Motor genérico de processos: a TI desenha, as pessoas preenchem e acompanham, e o trabalho operacional roda pelas stored procedures que já existem no SQL Server.**
 
@@ -34,7 +34,7 @@
 
 ## Por que existe
 
-A plataforma de BPM atual separa a criação de um processo em várias telas (processos, workflows, formulários, componentes), exige configuração técnica a cada processo e deixa tarefas sem prazo e sem responsável. O BPM2 a substitui com alguns princípios:
+A plataforma de BPM atual separa a criação de um processo em várias telas (processos, workflows, formulários, componentes), exige configuração técnica a cada processo e deixa tarefas sem prazo e sem responsável. O BPM lite a substitui com alguns princípios:
 
 | Princípio | O que significa |
 | --- | --- |
@@ -212,7 +212,7 @@ cd backend
 BPM_DATABASE_URL=postgresql+psycopg://USUARIO:SENHA@localhost:5432/BANCO uv run alembic upgrade head
 ```
 
-Com `BPM_DATABASE_URL` preenchido, usuários e funções passam a ficar no banco; o resto continua no arquivo do protótipo até a vez dele. Para levar os usuários e as funções do protótipo para um banco vazio: `uv run python -m app.infra.importar_prototipo`. Os testes de repositório rodam também num PostgreSQL com `BPM_TESTE_BANCO_URL`.
+Com `BPM_DATABASE_URL` preenchido, usuários, funções e processos (com versões, rascunhos e homologação) passam a ficar no banco; os pedidos continuam no arquivo do protótipo até a vez deles. Para levar esses dados do protótipo para o banco: `uv run python -m app.infra.importar_prototipo`. `BPM_TESTE_PROCESSOS=sqlite` roda a suíte com os processos no banco; com `BPM_TESTE_PROCESSOS=postgres` e `BPM_TESTE_BANCO_URL`, num PostgreSQL.
 
 Em produção o mesmo schema vai para o SQL Server, com as mesmas migrações. No Windows, `backend/scripts/banco-local.ps1` liga e desliga um PostgreSQL instalado em pasta (sem serviço).
 
@@ -247,7 +247,7 @@ Toda a configuração vem de variáveis de ambiente com o prefixo `BPM_` (ou do 
 | `BPM_EXPORTACAO_GRAVAR` | `false` | Liga de propósito a gravação da aba "Exportar dados". |
 | `BPM_SMTP_SERVIDOR`, `_PORTA`, `_SEGURANCA`, `_USUARIO`, `_SENHA`, `_REMETENTE` | vazio, `587`, `starttls` | Envio de e-mail. Sem servidor, o e-mail só fica registrado ("Simulado"). |
 | `BPM_EMAIL_DESVIO` | vazio | Manda **todo** e-mail para uma caixa de teste (use em `dev` e `hml`). |
-| `BPM_URL_SISTEMA` | `http://localhost:5173` | Endereço usado no botão "Abrir no BPM2" dos e-mails. |
+| `BPM_URL_SISTEMA` | `http://localhost:5173` | Endereço usado no botão "Abrir no BPM lite" dos e-mails. |
 
 > [!WARNING]
 > Senhas, segredos do Okta e strings de conexão **nunca** vão para o repositório. O `.env` está no `.gitignore`.
