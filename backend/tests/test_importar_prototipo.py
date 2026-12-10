@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from app.infra.exemplos import processos_exemplo
-from app.infra.importar_prototipo import _processos
+from app.infra.importar_prototipo import _pedidos, _processos
 from app.infra.processos_banco import RepositorioProcessosSql
 from app.infra.processos_memoria import EmailSimulado, RepositorioProcessosMemoria
 from tests.apoio_banco import sqlite
@@ -54,6 +54,74 @@ def test_importar_processos_igual_a_memoria() -> None:
     sessoes = sqlite()
     with sessoes.begin() as s:
         _processos(s, memoria)
+        _pedidos(s, memoria)
     banco = RepositorioProcessosSql(sessoes)
-    banco._instancias = memoria._instancias  # os pedidos continuam no arquivo
     assert _resumo(banco) == _resumo(memoria)
+    assert banco._instancias == memoria._instancias
+    assert (banco._proximo_protocolo, banco._proxima_tarefa) == (
+        memoria._proximo_protocolo,
+        memoria._proxima_tarefa,
+    )
+
+
+def test_importar_avisos_anexos_emails_acessos_e_lojas() -> None:
+    from app.infra.acessos import Acesso, LogAcessosMemoria
+    from app.infra.anexos import AnexosMemoria
+    from app.infra.avisos import AvisosMemoria
+    from app.infra.email import CaixaEmails, Destinatario
+    from app.infra.importar_prototipo import _acessos, _anexos, _avisos, _emails, _lojas
+    from app.infra.lojas import RepositorioLojasMemoria
+    from app.infra.registros_banco import (
+        AnexosSql,
+        AvisosSql,
+        CaixaEmailsSql,
+        LogAcessosSql,
+        RepositorioLojasSql,
+    )
+
+    def ler() -> list[dict[str, str]]:
+        return [
+            {"id": "001", "rotulo": "LOJA A", "marca": "M"},
+            {"id": "002", "rotulo": "B", "marca": "M"},
+        ]
+
+    avisos, anexos, emails = AvisosMemoria(), AnexosMemoria(), CaixaEmails()
+    acessos, lojas = LogAcessosMemoria(), RepositorioLojasMemoria(ler)
+    avisos.registrar("ana", "tarefa", "T", "x", "510001")
+    avisos.registrar("ana", "historico", "H", "y", "510001")
+    avisos.marcar_lidos("ana")
+    avisos.registrar("ana", "cancelado", "C", "z", "510002")
+    arquivo = anexos.guardar("a.pdf", "application/pdf", b"%PDF-1", "ana")
+    emails.novo(para=[Destinatario("Ana", "ana@ex.com")], assunto="E1", texto="t")
+    emails.novo(para=[], assunto="E2", texto="t", situacao="enviando")
+    for login in ("ana", "bia"):
+        acessos.registrar(Acesso(login, login, "entrou", "Okta", "10.0.0.1"))
+    lojas.criar("Loja X", "M", "ana")
+    lojas.criar("Loja Y", "M", "ana")
+    lojas.remover("BPM1")
+    lojas.editar("001", "Loja A2", "M")
+    lojas.remover("002")
+
+    sessoes = sqlite()
+    with sessoes.begin() as s:
+        _avisos(s, avisos)
+        _anexos(s, anexos)
+        _emails(s, emails)
+        _acessos(s, acessos)
+        _lojas(s, lojas)
+
+    b_avisos = AvisosSql(sessoes)
+    assert [(a.titulo, a.lido) for a in b_avisos.de("ana")] == [
+        (a.titulo, a.lido) for a in avisos.de("ana")
+    ]
+    b_avisos.registrar("ana", "tarefa", "Novo", "x", "510003")  # o banco segue numerando
+    assert b_avisos.de("ana")[0].titulo == "Novo"
+    lido = AnexosSql(sessoes).obter(arquivo.id)
+    assert lido is not None and lido.conteudo == b"%PDF-1"
+    caixa = CaixaEmailsSql(sessoes)
+    assert [(e.assunto, e.situacao) for e in caixa.listar()] == [("E2", "erro"), ("E1", "simulado")]
+    assert caixa.novo(para=[], assunto="E3", texto="t").id == 3
+    assert [a.login for a in LogAcessosSql(sessoes).listar()] == ["bia", "ana"]
+    b_lojas = RepositorioLojasSql(sessoes, ler)
+    assert [(x.id, x.nome) for x in b_lojas.listar()] == [(x.id, x.nome) for x in lojas.listar()]
+    assert b_lojas.criar("Loja Z", "M", "ana").id == "BPM3"

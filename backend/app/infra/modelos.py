@@ -6,14 +6,17 @@ SQL Server e ao PostgreSQL (`infra/tipos.py`): Unicode (NVARCHAR no SQL Server),
 Fase 1: usuários e grupos, sincronizados do Okta a cada login.
 Fase 1b: o resto da tela Usuários (acesso, subfunção, histórico) e as funções.
 Fase 4: processos, versões, rascunhos e envios para produção.
+Fase 5: pedidos, tarefas, histórico e chamadas de procedure.
+Fase 6: avisos, anexos, e-mails, log de acessos e lojas do BPM.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     ForeignKey,
     Unicode,
     UniqueConstraint,
@@ -23,7 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db import SCHEMA, Base
-from app.infra.tipos import DataHoraUTC, agora_utc
+from app.infra.tipos import Binario, DataHoraUTC, agora_utc
 
 
 class Usuario(Base):
@@ -173,3 +176,163 @@ class EnvioProducao(Base):
     decidido_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
     motivo: Mapped[str] = mapped_column(Unicode(), server_default="")  # NVARCHAR(max)
     emails: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # e-mails do envio (aba Publicar)
+
+
+# Fase 5 (10/12/2026): pedidos (Instancia), tarefas, histórico (Evento) e chamadas de procedure
+# (ExecucaoAutomacao). No protótipo a API lê todos ao subir e grava os que mudaram depois de cada
+# alteração (ver processos_banco.py); no MVP cada decisão vira uma transação com rowversion.
+
+
+class InstanciaBanco(Base):
+    """Cada pedido (protocolo)."""
+
+    __tablename__ = "Instancia"
+
+    protocolo: Mapped[str] = mapped_column(Unicode(20), primary_key=True)
+    processo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Processo.codigo"), index=True)
+    versao_processo: Mapped[int]
+    solicitante: Mapped[str] = mapped_column(Unicode(200), index=True)
+    dados: Mapped[dict[str, Any]] = mapped_column(JSON)  # o formulário preenchido
+    criada_em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    status: Mapped[str] = mapped_column(Unicode(30))
+    etapa_atual: Mapped[str | None] = mapped_column(Unicode(100))
+    concluida_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+    teste: Mapped[bool] = mapped_column(Boolean, server_default=false())  # da homologação
+    inicio: Mapped[str | None] = mapped_column(Unicode(100))
+    caminho: Mapped[list[str]] = mapped_column(JSON)  # etapas percorridas, em ordem
+    atualizada_em: Mapped[datetime] = mapped_column(DataHoraUTC, server_default=agora_utc())
+
+
+class TarefaBanco(Base):
+    """Cada etapa humana de um pedido."""
+
+    __tablename__ = "Tarefa"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)  # número do motor
+    protocolo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Instancia.protocolo"), index=True)
+    etapa_id: Mapped[str] = mapped_column(Unicode(100))
+    titulo: Mapped[str] = mapped_column(Unicode(200))
+    responsaveis: Mapped[list[str]] = mapped_column(JSON)  # logins
+    responsavel_descricao: Mapped[str] = mapped_column(Unicode(300))
+    criada_em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    prazo: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(Unicode(20))  # aberta, concluida, cancelada, vencida
+    decisao: Mapped[str | None] = mapped_column(Unicode(20))
+    observacao: Mapped[str | None] = mapped_column(Unicode())
+    concluida_por: Mapped[str | None] = mapped_column(Unicode(200))
+    concluida_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+    versao: Mapped[int]  # sobe a cada mudança (no MVP, rowversion)
+    pegada_por: Mapped[str | None] = mapped_column(Unicode(200))
+    pegada_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+
+
+class EventoBanco(Base):
+    """Histórico do pedido: enviado, tarefas, decisões, comentários, automações."""
+
+    __tablename__ = "Evento"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    protocolo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Instancia.protocolo"), index=True)
+    ordem: Mapped[int]
+    em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    tipo: Mapped[str] = mapped_column(Unicode(30))
+    titulo: Mapped[str] = mapped_column(Unicode(300))
+    detalhe: Mapped[str | None] = mapped_column(Unicode())
+    usuario: Mapped[str | None] = mapped_column(Unicode(200))
+    etapa_id: Mapped[str | None] = mapped_column(Unicode(100))
+
+
+class ExecucaoAutomacao(Base):
+    """Cada chamada de procedure de automação de um pedido."""
+
+    __tablename__ = "ExecucaoAutomacao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    protocolo: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.Instancia.protocolo"), index=True)
+    ordem: Mapped[int]
+    em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    etapa_id: Mapped[str] = mapped_column(Unicode(100))
+    etapa_titulo: Mapped[str] = mapped_column(Unicode(200))
+    procedure: Mapped[str] = mapped_column(Unicode(256))
+    parametros: Mapped[dict[str, Any]] = mapped_column(JSON)
+    sucesso: Mapped[bool] = mapped_column(Boolean)
+    linhas: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # o que a procedure devolveu
+    erro: Mapped[str | None] = mapped_column(Unicode())
+    duracao_ms: Mapped[int]
+
+
+# Fase 6 (10/12/2026): o resto do protótipo. Com isto, o arquivo do protótipo não é mais usado.
+
+
+class AvisoBanco(Base):
+    """Avisos do sino (o Notificador "dentro do sistema")."""
+
+    __tablename__ = "Aviso"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    login: Mapped[str] = mapped_column(Unicode(200), index=True)
+    tipo: Mapped[str] = mapped_column(Unicode(30))
+    titulo: Mapped[str] = mapped_column(Unicode(300))
+    texto: Mapped[str] = mapped_column(Unicode())
+    protocolo: Mapped[str] = mapped_column(Unicode(20))
+    em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    lido: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class AnexoBanco(Base):
+    """Arquivo anexado a um pedido (no protótipo, o conteúdo fica no próprio banco)."""
+
+    __tablename__ = "Anexo"
+
+    id: Mapped[str] = mapped_column(Unicode(40), primary_key=True)
+    nome: Mapped[str] = mapped_column(Unicode(260))
+    tipo: Mapped[str] = mapped_column(Unicode(100))
+    conteudo: Mapped[bytes] = mapped_column(Binario)  # VARBINARY(max) / BYTEA
+    enviado_por: Mapped[str] = mapped_column(Unicode(200))
+    em: Mapped[datetime] = mapped_column(DataHoraUTC)
+
+
+class EmailBanco(Base):
+    """Cada e-mail do sistema, enviado ou simulado (Administração › E-mails)."""
+
+    __tablename__ = "Email"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    para: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # [{nome, email}]
+    assunto: Mapped[str] = mapped_column(Unicode(300))
+    texto: Mapped[str] = mapped_column(Unicode())
+    protocolo: Mapped[str | None] = mapped_column(Unicode(20))
+    link: Mapped[str | None] = mapped_column(Unicode(300))
+    em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    situacao: Mapped[str] = mapped_column(Unicode(30))
+    erro: Mapped[str | None] = mapped_column(Unicode(500))
+    desviado_para: Mapped[str | None] = mapped_column(Unicode(320))
+
+
+class AcessoBanco(Base):
+    """Log de acessos: entradas, saídas e tentativas barradas."""
+
+    __tablename__ = "Acesso"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    login: Mapped[str] = mapped_column(Unicode(200))
+    nome: Mapped[str] = mapped_column(Unicode(200))
+    resultado: Mapped[str] = mapped_column(Unicode(20))
+    origem: Mapped[str] = mapped_column(Unicode(60))
+    ip: Mapped[str | None] = mapped_column(Unicode(60))
+    em: Mapped[datetime] = mapped_column(DataHoraUTC)
+
+
+class LojaBanco(Base):
+    """O que o BPM muda na lista de lojas: lojas criadas aqui (origem "bpm") e lojas da
+    procedure com nome ou marca trocados ou apagadas (só no BPM; o banco da empresa não muda)."""
+
+    __tablename__ = "Loja"
+
+    codigo: Mapped[str] = mapped_column(Unicode(30), primary_key=True)
+    origem: Mapped[str] = mapped_column(Unicode(10))  # "bpm" ou "sistema" (da procedure)
+    nome: Mapped[str | None] = mapped_column(Unicode(80))
+    marca: Mapped[str | None] = mapped_column(Unicode(60))
+    apagada: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    criada_por: Mapped[str | None] = mapped_column(Unicode(200))
+    criada_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)

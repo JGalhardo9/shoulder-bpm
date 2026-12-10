@@ -176,7 +176,7 @@ export default function Protocolos() {
 
       {visiveis.length > 0 && (
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-          <div className="hidden grid-cols-[100px_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,1.6fr)_115px_115px_16px] gap-4 border-b border-border bg-muted/40 px-5 py-2.5 text-xs font-semibold text-muted-foreground lg:grid">
+          <div className="hidden grid-cols-[104px_minmax(0,3fr)_minmax(0,0.9fr)_minmax(0,1fr)_112px_112px_16px] gap-5 border-b border-border bg-muted/40 px-5 py-2.5 text-xs font-semibold text-muted-foreground lg:grid">
             <span>Protocolo</span><span>Processo</span><span>Solicitante</span><span>Onde está</span><span>Última mudança</span><span>Aberto em</span><span />
           </div>
           <ul>
@@ -184,7 +184,7 @@ export default function Protocolos() {
               <motion.li key={p.protocolo} initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { delay: Math.min(i * 0.02, 0.2) } }}
                 className="border-b border-border/70 last:border-b-0">
                 <Link to={`/admin/protocolos/${p.protocolo}`}
-                  className="group grid grid-cols-1 gap-2 px-5 py-3.5 transition-colors hover:bg-primary/[0.03] lg:grid-cols-[100px_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,1.6fr)_115px_115px_16px] lg:items-center lg:gap-4">
+                  className="group grid grid-cols-1 gap-2 px-5 py-3.5 transition-colors hover:bg-primary/[0.03] lg:grid-cols-[104px_minmax(0,3fr)_minmax(0,0.9fr)_minmax(0,1fr)_112px_112px_16px] lg:items-center lg:gap-5">
                   <span className="flex items-center gap-2">
                     <SeloProtocolo>{p.protocolo}</SeloProtocolo>
                   </span>

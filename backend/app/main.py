@@ -4,7 +4,6 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
-from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -18,6 +17,7 @@ from app.infra.logs import configurar_logs
 from app.infra.okta import criar_oauth
 from app.infra.persistencia import ArquivoDados
 from app.infra.processos_banco import RepositorioProcessosSql
+from app.infra.registros_banco import RepositorioLojasSql
 
 _ALTERA = {"POST", "PUT", "PATCH", "DELETE"}
 INTERVALO_PRAZOS = 300  # segundos entre uma conferência de prazos vencidos e outra
@@ -41,6 +41,13 @@ def completar_exemplos() -> None:
             funcoes.incluir_exemplo(f)
 
 
+def gravar_pedidos(repo: object) -> None:
+    """Com banco, grava os pedidos que mudaram (ver `RepositorioProcessosSql`)."""
+    gravar: Callable[[], int] | None = getattr(repo, "gravar_pedidos", None)
+    if gravar is not None:
+        gravar()
+
+
 async def conferir_prazos(arquivo: ArquivoDados | None) -> None:
     """Job do protótipo: etapas com prazo vencido seguem para "se o prazo vencer, ir para".
     No MVP vira o worker (APScheduler) descrito no CLAUDE.md."""
@@ -55,25 +62,22 @@ async def conferir_prazos(arquivo: ArquivoDados | None) -> None:
             )
             if mudaram:
                 _log.info("prazos vencidos: %s", ", ".join(mudaram))
+                gravar_pedidos(processos._repo)
                 if arquivo:
                     arquivo.salvar()
         except Exception:  # o job não pode morrer por um pedido com problema
             _log.exception("erro ao conferir prazos")
 
 
-def arquivo_do_prototipo(caminho: str, com_banco: bool = False) -> ArquivoDados:
+def arquivo_do_prototipo(caminho: str) -> ArquivoDados:
     """Os repositórios em memória que vão para o arquivo (lidos na hora: os testes os trocam).
-    Com banco, usuários e funções ficam de fora (estão no schema bpm_lite) e, dos processos,
-    só os pedidos vão para o arquivo (`RepositorioProcessosSql._PERSISTIR`)."""
-    no_banco: dict[str, Callable[[], Any]] = (
-        {}
-        if com_banco
-        else {"usuarios": lambda: deps._repo_usuarios, "funcoes": lambda: deps._repo_funcoes}
-    )
+    Só sem banco: com banco, tudo fica no schema bpm_lite e o arquivo não é lido nem gravado
+    (fica como estava, para desligar o banco voltar ao de antes)."""
     return ArquivoDados(
         caminho,
         {
-            **no_banco,
+            "usuarios": lambda: deps._repo_usuarios,
+            "funcoes": lambda: deps._repo_funcoes,
             "acessos": lambda: deps._log_acessos,
             "avisos": lambda: deps._avisos,
             "anexos": lambda: deps._anexos,
@@ -92,9 +96,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sessoes = fabrica_de_sessoes(settings.database_url.get_secret_value())
         deps.usar_banco(sessoes)
         processos._repo = RepositorioProcessosSql(sessoes, processos_exemplo())
+        processos._lojas = RepositorioLojasSql(sessoes, processos._lojas._ler)
     arquivo = (
-        arquivo_do_prototipo(settings.arquivo_dados, com_banco=settings.database_url is not None)
-        if settings.guardar_em_arquivo
+        arquivo_do_prototipo(settings.arquivo_dados)
+        if settings.guardar_em_arquivo and settings.database_url is None
         else None
     )
 
@@ -110,16 +115,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="BPM lite", version="0.1.0", lifespan=ciclo)
 
-    if arquivo:
-
-        @app.middleware("http")
-        async def _guardar(
-            req: Request, seguir: Callable[[Request], Awaitable[Response]]
-        ) -> Response:
-            resposta = await seguir(req)
-            if req.method in _ALTERA or req.url.path.startswith("/auth"):
+    @app.middleware("http")
+    async def _guardar(req: Request, seguir: Callable[[Request], Awaitable[Response]]) -> Response:
+        resposta = await seguir(req)
+        if req.method in _ALTERA or req.url.path.startswith("/auth"):
+            # o repositório em uso (os testes o trocam pelas dependências)
+            fabrica = app.dependency_overrides.get(
+                processos.get_repo_processos, processos.get_repo_processos
+            )
+            gravar_pedidos(fabrica())
+            if arquivo:
                 arquivo.salvar()  # depois de toda alteração (e de entrar/sair, pelo log)
-            return resposta
+        return resposta
 
     app.state.oauth = criar_oauth(settings)
     app.add_middleware(

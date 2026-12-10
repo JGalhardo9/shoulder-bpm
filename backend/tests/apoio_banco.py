@@ -1,7 +1,8 @@
 """Bancos para os testes: SQLite em memória (sem servidor, também na CI) ou um PostgreSQL.
 
 `BPM_TESTE_PROCESSOS=sqlite` (ou `postgres`, com `BPM_TESTE_BANCO_URL`) faz a suíte inteira usar
-o repositório de processos do banco no lugar do da memória: as mesmas regras, testadas nos dois.
+o repositório de processos do banco no lugar do da memória: as mesmas regras, testadas nos dois,
+e cada gravação dos pedidos é conferida relendo o banco (`RepositorioConferido`).
 O PostgreSQL usa o schema `bpm_lite_teste`, recriado a cada uso (o `bpm_lite` não é tocado).
 """
 
@@ -57,11 +58,31 @@ def postgres() -> sessionmaker[Session]:
     return sessionmaker(bind=_postgres, expire_on_commit=False)
 
 
+class RepositorioConferido(RepositorioProcessosSql):
+    """Nos testes: cada gravação dos pedidos é conferida lendo tudo de novo do banco."""
+
+    def gravar_pedidos(self) -> int:
+        gravados = super().gravar_pedidos()
+        relido = RepositorioProcessosSql(self._sessoes)
+        for protocolo, i in self._instancias.items():
+            r = relido._instancias.get(protocolo)
+            if r != i:
+                diferente = {
+                    k: (getattr(i, k), getattr(r, k, None))
+                    for k in vars(i)
+                    if r is None or getattr(r, k) != getattr(i, k)
+                }
+                raise AssertionError(f"o banco devolveu {protocolo} diferente: {diferente}")
+        assert relido._proxima_tarefa <= self._proxima_tarefa
+        assert relido._proximo_protocolo <= self._proximo_protocolo
+        return gravados
+
+
 def novo_repo_processos(processos: Iterable[Processo]) -> RepositorioProcessosMemoria:
     """O repositório de processos dos testes (memória, salvo `BPM_TESTE_PROCESSOS`)."""
     banco = os.environ.get("BPM_TESTE_PROCESSOS", "")
     if banco == "sqlite":
-        return RepositorioProcessosSql(sqlite(), processos)
+        return RepositorioConferido(sqlite(), processos)
     if banco == "postgres":
-        return RepositorioProcessosSql(postgres(), processos)
+        return RepositorioConferido(postgres(), processos)
     return RepositorioProcessosMemoria(list(processos))

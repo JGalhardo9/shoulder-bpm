@@ -43,7 +43,7 @@ def publicar(c: TestClient, codigo: str, quem: str = "admin") -> Any:
         return r
     procs = c.app.dependency_overrides[get_repo_processos]()  # type: ignore[attr-defined]
     h = procs.homologacao(codigo)
-    procs.nova_instancia(h, quem, {}, datetime.now())  # o pedido de teste da regra
+    procs.nova_instancia(h, quem, {}, datetime.now().astimezone())  # o pedido de teste da regra
     assert c.post(f"{URL}/{codigo}/producao").status_code == 200
     segundo = "carla.souza" if quem != "carla.souza" else "bruno.costa"
     tornar_admin(c, segundo)

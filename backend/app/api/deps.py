@@ -97,11 +97,17 @@ def get_log_acessos() -> LogAcessosMemoria:
 
 
 def usar_banco(sessoes: sessionmaker[Session]) -> None:
-    """Usuários e funções passam a ser lidos e gravados no banco (os outros dados continuam
-    na memória e no arquivo do protótipo, até a vez deles)."""
-    global _repo_usuarios, _repo_funcoes
+    """Usuários, funções, avisos, anexos, e-mails e o log de acessos passam a ser lidos e
+    gravados no banco (processos, pedidos e lojas: ver `create_app`)."""
+    global _repo_usuarios, _repo_funcoes, _avisos, _anexos, _emails, _log_acessos
+    from app.infra.registros_banco import AnexosSql, AvisosSql, CaixaEmailsSql, LogAcessosSql
+
     _repo_usuarios = RepositorioUsuariosSql(sessoes)
     _repo_funcoes = RepositorioFuncoesSql(sessoes)
+    _avisos = AvisosSql(sessoes)
+    _anexos = AnexosSql(sessoes)
+    _emails = CaixaEmailsSql(sessoes)
+    _log_acessos = LogAcessosSql(sessoes)
 
 
 def get_repositorio_funcoes() -> RepositorioFuncoes:

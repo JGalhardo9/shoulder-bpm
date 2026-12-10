@@ -212,7 +212,7 @@ cd backend
 BPM_DATABASE_URL=postgresql+psycopg://USUARIO:SENHA@localhost:5432/BANCO uv run alembic upgrade head
 ```
 
-Com `BPM_DATABASE_URL` preenchido, usuários, funções e processos (com versões, rascunhos e homologação) passam a ficar no banco; os pedidos continuam no arquivo do protótipo até a vez deles. Para levar esses dados do protótipo para o banco: `uv run python -m app.infra.importar_prototipo`. `BPM_TESTE_PROCESSOS=sqlite` roda a suíte com os processos no banco; com `BPM_TESTE_PROCESSOS=postgres` e `BPM_TESTE_BANCO_URL`, num PostgreSQL.
+Com `BPM_DATABASE_URL` preenchido, usuários, funções, processos (com versões, rascunhos e homologação) e pedidos (com tarefas, histórico e chamadas de procedure) passam a ficar no banco; avisos, anexos, e-mails, log de acessos e lojas também. Com o banco ligado, o arquivo do protótipo não é mais usado. Para levar esses dados do protótipo para o banco: `uv run python -m app.infra.importar_prototipo`. `BPM_TESTE_PROCESSOS=sqlite` roda a suíte com os processos no banco; com `BPM_TESTE_PROCESSOS=postgres` e `BPM_TESTE_BANCO_URL`, num PostgreSQL.
 
 Em produção o mesmo schema vai para o SQL Server, com as mesmas migrações. No Windows, `backend/scripts/banco-local.ps1` liga e desliga um PostgreSQL instalado em pasta (sem serviço).
 

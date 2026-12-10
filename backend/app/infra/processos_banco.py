@@ -1,17 +1,26 @@
 """Processos e versões no schema bpm_lite (SQL Server em produção, PostgreSQL no desenvolvimento).
 
-Mesmo comportamento do repositório em memória, de quem herda a parte dos **pedidos** (que ainda
-ficam na memória e no arquivo do protótipo, até a vez deles). Aqui ficam no banco:
+Mesmo comportamento do repositório em memória, de quem herda as regras. Ficam no banco:
 
 - `Processo`: código, nome, área, se foi apagado e qual versão está em homologação;
 - `ProcessoVersao`: cada versão publicada ou que passou pela homologação, com a definição
   inteira em JSON (imutável, por isso guardada num cache depois de lida);
 - `ProcessoRascunho`: o rascunho do construtor;
-- `EnvioProducao`: os pedidos para levar a homologação para produção, com os e-mails.
+- `EnvioProducao`: os pedidos para levar a homologação para produção, com os e-mails;
+- `Instancia`, `Tarefa`, `Evento` e `ExecucaoAutomacao`: os pedidos.
+
+**Pedidos no protótipo:** o motor altera o pedido no próprio objeto, em muitos pontos da API.
+Por isso a API lê todos os pedidos ao subir e, depois de cada alteração, `gravar_pedidos` grava
+no banco os que mudaram (cada um inteiro, na mesma transação). Vale para uma API só por vez; no
+MVP cada decisão vira uma transação com rowversion, como diz o CLAUDE.md.
 
 As datas vão para o banco em UTC sem fuso e voltam no fuso da máquina, como `agora_local()`.
 """
 
+import copy
+import json
+import threading
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
@@ -22,21 +31,185 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.construtor import numeracao
 from app.construtor.definicao import Processo
 from app.infra.modelos import EnvioProducao as EnvioBanco
-from app.infra.modelos import ProcessoBanco, ProcessoRascunho, ProcessoVersao
+from app.infra.modelos import (
+    EventoBanco,
+    ExecucaoAutomacao,
+    InstanciaBanco,
+    ProcessoBanco,
+    ProcessoRascunho,
+    ProcessoVersao,
+    TarefaBanco,
+)
 from app.infra.processos_memoria import (
     EmailSimulado,
     EnvioProducao,
     Publicacao,
     RepositorioProcessosMemoria,
 )
+from app.motor.motor import Evento, Execucao, Instancia, Tarefa
 
 
 def _para_banco(d: datetime) -> datetime:
-    return d.astimezone(UTC).replace(tzinfo=None) if d.tzinfo else d
+    """UTC sem fuso. Uma hora sem fuso é tomada como hora local (como faz o Python)."""
+    return d.astimezone(UTC).replace(tzinfo=None)
 
 
 def _do_banco(d: datetime) -> datetime:
     return d.replace(tzinfo=UTC).astimezone() if d.tzinfo is None else d.astimezone()
+
+
+def _opcional(d: datetime | None) -> datetime | None:
+    return _para_banco(d) if d is not None else None
+
+
+def _opcional_do_banco(d: datetime | None) -> datetime | None:
+    return _do_banco(d) if d is not None else None
+
+
+def _json_puro(valor: Any) -> Any:
+    """Só o que o JSON guarda (um valor diferente, como uma data, vira texto)."""
+    return json.loads(json.dumps(valor, default=str))
+
+
+def gravar_pedido(s: Session, i: Instancia) -> None:
+    """Grava o pedido inteiro (tarefas, histórico e chamadas são regravados)."""
+    for tabela in (TarefaBanco, EventoBanco, ExecucaoAutomacao):
+        s.execute(delete(tabela).where(tabela.protocolo == i.protocolo))
+    s.merge(
+        InstanciaBanco(
+            protocolo=i.protocolo,
+            processo=i.processo,
+            versao_processo=i.versao_processo,
+            solicitante=i.solicitante,
+            dados=_json_puro(i.dados),
+            criada_em=_para_banco(i.criada_em),
+            status=i.status,
+            etapa_atual=i.etapa_atual,
+            concluida_em=_opcional(i.concluida_em),
+            teste=i.teste,
+            inicio=i.inicio,
+            caminho=list(i.caminho),
+            atualizada_em=_para_banco(datetime.now(UTC)),
+        )
+    )
+    s.flush()  # o pedido antes das linhas que apontam para ele
+    s.add_all(
+        TarefaBanco(
+            id=t.id,
+            protocolo=i.protocolo,
+            etapa_id=t.etapa_id,
+            titulo=t.titulo,
+            responsaveis=list(t.responsaveis),
+            responsavel_descricao=t.responsavel_descricao,
+            criada_em=_para_banco(t.criada_em),
+            prazo=t.prazo,
+            status=t.status,
+            decisao=t.decisao,
+            observacao=t.observacao,
+            concluida_por=t.concluida_por,
+            concluida_em=_opcional(t.concluida_em),
+            versao=t.versao,
+            pegada_por=t.pegada_por,
+            pegada_em=_opcional(t.pegada_em),
+        )
+        for t in i.tarefas
+    )
+    s.add_all(
+        EventoBanco(
+            protocolo=i.protocolo,
+            ordem=n,
+            em=_para_banco(e.em),
+            tipo=e.tipo,
+            titulo=e.titulo,
+            detalhe=e.detalhe,
+            usuario=e.usuario,
+            etapa_id=e.etapa_id,
+        )
+        for n, e in enumerate(i.eventos, start=1)
+    )
+    s.add_all(
+        ExecucaoAutomacao(
+            protocolo=i.protocolo,
+            ordem=n,
+            em=_para_banco(x.em),
+            etapa_id=x.etapa_id,
+            etapa_titulo=x.etapa_titulo,
+            procedure=x.procedure,
+            parametros=_json_puro(x.parametros),
+            sucesso=x.sucesso,
+            linhas=_json_puro(x.linhas),
+            erro=x.erro,
+            duracao_ms=x.duracao_ms,
+        )
+        for n, x in enumerate(i.execucoes, start=1)
+    )
+
+
+def ler_pedidos(s: Session) -> list[Instancia]:
+    tarefas: dict[str, list[Tarefa]] = defaultdict(list)
+    for t in s.scalars(select(TarefaBanco).order_by(TarefaBanco.id)):
+        tarefas[t.protocolo].append(
+            Tarefa(
+                id=t.id,
+                protocolo=t.protocolo,
+                etapa_id=t.etapa_id,
+                titulo=t.titulo,
+                responsaveis=tuple(t.responsaveis),
+                responsavel_descricao=t.responsavel_descricao,
+                criada_em=_do_banco(t.criada_em),
+                prazo=t.prazo,
+                status=t.status,
+                decisao=t.decisao,
+                observacao=t.observacao,
+                concluida_por=t.concluida_por,
+                concluida_em=_opcional_do_banco(t.concluida_em),
+                versao=t.versao,
+                pegada_por=t.pegada_por,
+                pegada_em=_opcional_do_banco(t.pegada_em),
+            )
+        )
+    eventos: dict[str, list[Evento]] = defaultdict(list)
+    for e in s.scalars(select(EventoBanco).order_by(EventoBanco.protocolo, EventoBanco.ordem)):
+        eventos[e.protocolo].append(
+            Evento(_do_banco(e.em), e.tipo, e.titulo, e.detalhe, e.usuario, e.etapa_id)
+        )
+    execucoes: dict[str, list[Execucao]] = defaultdict(list)
+    for x in s.scalars(
+        select(ExecucaoAutomacao).order_by(ExecucaoAutomacao.protocolo, ExecucaoAutomacao.ordem)
+    ):
+        execucoes[x.protocolo].append(
+            Execucao(
+                em=_do_banco(x.em),
+                etapa_id=x.etapa_id,
+                etapa_titulo=x.etapa_titulo,
+                procedure=x.procedure,
+                parametros=x.parametros,
+                sucesso=x.sucesso,
+                linhas=x.linhas,
+                erro=x.erro,
+                duracao_ms=x.duracao_ms,
+            )
+        )
+    return [
+        Instancia(
+            protocolo=i.protocolo,
+            processo=i.processo,
+            versao_processo=i.versao_processo,
+            solicitante=i.solicitante,
+            dados=i.dados,
+            criada_em=_do_banco(i.criada_em),
+            status=i.status,
+            etapa_atual=i.etapa_atual,
+            concluida_em=_opcional_do_banco(i.concluida_em),
+            eventos=eventos[i.protocolo],
+            tarefas=tarefas[i.protocolo],
+            execucoes=execucoes[i.protocolo],
+            teste=i.teste,
+            inicio=i.inicio,
+            caminho=tuple(i.caminho),
+        )
+        for i in s.scalars(select(InstanciaBanco).order_by(InstanciaBanco.protocolo))
+    ]
 
 
 def _definicao(p: Processo) -> dict[str, Any]:
@@ -69,8 +242,8 @@ def _envio(e: EnvioBanco) -> EnvioProducao:
 class RepositorioProcessosSql(RepositorioProcessosMemoria):
     """Versões publicadas são imutáveis; o rascunho é a única coisa editável."""
 
-    # só os pedidos continuam indo para o arquivo do protótipo
-    _PERSISTIR: tuple[str, ...] = ("_instancias", "_proximo_protocolo", "_proxima_tarefa")
+    # nada vai para o arquivo do protótipo: os pedidos também estão no banco
+    _PERSISTIR: tuple[str, ...] = ()
 
     def __init__(self, sessoes: sessionmaker[Session], exemplos: Iterable[Processo] = ()) -> None:
         super().__init__([])
@@ -78,6 +251,35 @@ class RepositorioProcessosSql(RepositorioProcessosMemoria):
         self._cache: dict[tuple[str, int], Processo] = {}  # versões lidas (nunca mudam)
         for p in exemplos:
             self.incluir_exemplo(p)
+        self._trava = threading.Lock()
+        self._gravados: dict[str, Instancia] = {}  # como cada pedido está no banco
+        self._ler_pedidos()
+
+    # ----- pedidos -----
+
+    def _ler_pedidos(self) -> None:
+        with self._sessoes() as s:
+            pedidos = ler_pedidos(s)
+        self._instancias = {i.protocolo: i for i in pedidos}
+        self._gravados = copy.deepcopy(self._instancias)
+        numeros = [int(p) for p in self._instancias if p.isdigit()]
+        self._proximo_protocolo = max([510001, *(n + 1 for n in numeros)])
+        ids = [t.id for i in pedidos for t in i.tarefas]
+        self._proxima_tarefa = max([1, *(n + 1 for n in ids)])
+
+    def gravar_pedidos(self) -> int:
+        """Grava os pedidos que mudaram desde a última vez (a API chama depois de cada
+        alteração). Devolve quantos foram gravados."""
+        with self._trava:
+            mudaram = [i for p, i in self._instancias.items() if self._gravados.get(p) != i]
+            if not mudaram:
+                return 0
+            with self._sessoes.begin() as s:
+                for i in mudaram:
+                    gravar_pedido(s, i)
+            for i in mudaram:
+                self._gravados[i.protocolo] = copy.deepcopy(i)
+            return len(mudaram)
 
     # ----- leitura -----
 

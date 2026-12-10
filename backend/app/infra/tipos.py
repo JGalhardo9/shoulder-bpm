@@ -6,14 +6,19 @@ O que é específico de cada banco fica aqui; modelos e migrações continuam ig
 
 from typing import Any
 
-from sqlalchemy import DateTime
-from sqlalchemy.dialects.mssql import DATETIME2
+from sqlalchemy import DateTime, LargeBinary
+from sqlalchemy.dialects.mssql import DATETIME2, VARBINARY
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.expression import FunctionElement
 
 # Data e hora em UTC, sem fuso: DATETIME2 no SQL Server, TIMESTAMP no PostgreSQL.
 DataHoraUTC = DateTime(timezone=False).with_variant(DATETIME2, "mssql")
+
+
+# Arquivo (bytes): VARBINARY(max) no SQL Server (o IMAGE, padrão de lá, é obsoleto), BYTEA no
+# PostgreSQL.
+Binario = LargeBinary().with_variant(VARBINARY("max"), "mssql")  # type: ignore[no-untyped-call]
 
 
 class agora_utc(FunctionElement[Any]):  # noqa: N801  (nome no estilo das funções SQL)

@@ -86,7 +86,8 @@ def test_com_banco_o_arquivo_guarda_intacto_o_que_nao_usa(tmp_path: Path) -> Non
 
 
 def test_com_banco_os_processos_ficam_no_arquivo_como_estavam(tmp_path: Path) -> None:
-    """Só os pedidos vão para o arquivo; versões e rascunhos de antes ficam lá intactos."""
+    """Com o banco, nada dos processos vai para o arquivo (nem os pedidos); o que já estava
+    lá fica intacto, para desligar o banco voltar ao de antes."""
     from datetime import UTC, datetime
 
     from app.infra.processos_banco import RepositorioProcessosSql
@@ -97,16 +98,17 @@ def test_com_banco_os_processos_ficam_no_arquivo_como_estavam(tmp_path: Path) ->
     tic = memoria.obter("TIC.01")
     assert tic is not None
     memoria.salvar_rascunho(tic.model_copy(update={"nome": "Rascunho de antes"}))
+    memoria.nova_instancia(tic, "ana", {}, datetime.now(UTC))  # pedido de antes do banco
     ArquivoDados(caminho, {"p": lambda: memoria}).salvar()
 
     banco = RepositorioProcessosSql(sqlite(), processos_exemplo())
     arquivo = ArquivoDados(caminho, {"p": lambda: banco})
     arquivo.carregar()
-    banco.nova_instancia(tic, "ana", {}, datetime.now(UTC))
+    banco.nova_instancia(tic, "bia", {}, datetime.now(UTC))  # este fica só no banco
     arquivo.salvar()
 
     de_novo = RepositorioProcessosMemoria([])
     ArquivoDados(caminho, {"p": lambda: de_novo}).carregar()
     rascunho = de_novo.rascunho("TIC.01")
     assert rascunho is not None and rascunho.nome == "Rascunho de antes"
-    assert len(de_novo.todas_instancias()) == 1  # o pedido feito com o banco ligado
+    assert [i.solicitante for i in de_novo.todas_instancias()] == ["ana"]

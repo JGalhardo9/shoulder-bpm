@@ -70,6 +70,9 @@ class CaixaEmails:
     def obter(self, email_id: int) -> Email | None:
         return next((e for e in self._emails if e.id == email_id), None)
 
+    def atualizar(self, email: Email) -> None:
+        """Depois do envio (situação e erro). Na memória o objeto já é o guardado."""
+
 
 def _html(assunto: str, texto: str, link: str | None) -> str:
     paragrafos = "".join(
@@ -177,3 +180,4 @@ class EnviadorEmail:
             log.exception("Falha ao enviar o e-mail %s", email.id)
             email.situacao = "erro"
             email.erro = f"{type(erro).__name__}: {erro}"[:500]
+        self._caixa().atualizar(email)
