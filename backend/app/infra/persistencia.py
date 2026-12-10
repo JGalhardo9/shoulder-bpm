@@ -2,7 +2,7 @@
 
 Só vale em desenvolvimento e sem banco. O arquivo fica na máquina (pasta `dados/`, fora do git)
 e é escrito pela própria API depois de cada alteração. No MVP isso sai: os dados vão para o
-schema `bpm`.
+schema `bpm_lite`.
 
 Cada repositório em memória diz o que guardar no atributo `_PERSISTIR` (nomes dos seus atributos).
 O formato é pickle porque os objetos são dataclasses e modelos Pydantic com datas; o arquivo só é
@@ -28,14 +28,20 @@ class ArquivoDados:
         self.caminho = Path(caminho)
         self._objetos = objetos
         self._trava = threading.Lock()
+        # partes do arquivo que este processo não usa (ex.: usuários, com o banco ligado): são
+        # regravadas como estavam, para desligar o banco voltar ao que era antes
+        self._outros: dict[str, dict[str, Any]] = {}
 
     def _repos(self) -> dict[str, Any]:
         return {nome: pegar() for nome, pegar in self._objetos.items()}
 
     def salvar(self) -> None:
         estado = {
-            nome: {attr: getattr(repo, attr) for attr in repo._PERSISTIR}
-            for nome, repo in self._repos().items()
+            **self._outros,
+            **{
+                nome: {attr: getattr(repo, attr) for attr in repo._PERSISTIR}
+                for nome, repo in self._repos().items()
+            },
         }
         with self._trava:
             self.caminho.parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +63,7 @@ class ArquivoDados:
         except Exception:
             log.exception("Não deu para ler %s; seguindo com os dados de exemplo", self.caminho)
             return False
+        self._outros = {k: v for k, v in estado.items() if k not in self._objetos}
         for nome, repo in self._repos().items():
             for attr, valor in estado.get(nome, {}).items():
                 if attr in repo._PERSISTIR:

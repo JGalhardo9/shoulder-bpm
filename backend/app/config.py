@@ -6,7 +6,7 @@ Senhas e segredos nunca ficam no código nem no repositório.
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _SEGREDO_DEV = "segredo-apenas-para-desenvolvimento"
@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     # mssql+pyodbc://usuario:senha@servidor/banco?driver=ODBC+Driver+18+for+SQL+Server
     database_url: SecretStr | None = None
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _vazio_e_sem_banco(cls, valor: object) -> object:
+        return None if valor == "" else valor
+
     # Sessão (cookie assinado)
     session_secret: SecretStr = SecretStr(_SEGREDO_DEV)
     session_max_age_horas: int = 10
@@ -43,7 +48,8 @@ class Settings(BaseSettings):
     exportacao_gravar: bool = False
 
     # Protótipo sem banco: arquivo local onde a API guarda os dados da memória (vazio = não guarda).
-    # Só vale em dev e sem BPM_DATABASE_URL; a pasta dados/ fica fora do git.
+    # Só vale em dev; a pasta dados/ fica fora do git. Com BPM_DATABASE_URL, o que já foi para o
+    # banco (usuários e funções) sai do arquivo e o resto continua nele.
     arquivo_dados: str = "dados/prototipo.pkl"
 
     # E-mail (SMTP). Sem servidor, o e-mail só fica registrado em Administração › E-mails.
@@ -79,11 +85,7 @@ class Settings(BaseSettings):
 
     @property
     def guardar_em_arquivo(self) -> bool:
-        return (
-            self.ambiente == Ambiente.DESENVOLVIMENTO
-            and self.database_url is None
-            and bool(self.arquivo_dados)
-        )
+        return self.ambiente == Ambiente.DESENVOLVIMENTO and bool(self.arquivo_dados)
 
     @property
     def dev_login_ativo(self) -> bool:

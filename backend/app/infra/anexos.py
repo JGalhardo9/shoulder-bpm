@@ -1,7 +1,7 @@
 """Arquivos anexados aos pedidos.
 
 No protótipo ficam na memória da API (e no arquivo local do protótipo, ver `persistencia.py`).
-No MVP viram a tabela `bpm.Anexo`, com o arquivo numa pasta do servidor.
+No MVP viram a tabela `bpm_lite.Anexo`, com o arquivo numa pasta do servidor.
 """
 
 import secrets

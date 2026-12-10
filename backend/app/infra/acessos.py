@@ -1,6 +1,6 @@
 """Log de acessos: cada entrada, saída e tentativa barrada no sistema.
 
-No protótipo fica na memória da API; no MVP vira linhas de `bpm.Evento`.
+No protótipo fica na memória da API; no MVP vira linhas de `bpm_lite.Evento`.
 """
 
 from dataclasses import dataclass, field

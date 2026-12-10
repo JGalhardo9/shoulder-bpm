@@ -1,7 +1,7 @@
 """Avisos dentro do sistema (o sino no topo): tarefa nova, pedido cancelado.
 
 É a implementação "dentro do sistema" do Notificador; o e-mail entra no MVP.
-No protótipo fica na memória da API; no MVP vira uma tabela do schema `bpm`.
+No protótipo fica na memória da API; no MVP vira uma tabela do schema `bpm_lite`.
 """
 
 from dataclasses import dataclass, field

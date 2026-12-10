@@ -2,7 +2,7 @@
 
 Com `BPM_SMTP_SERVIDOR` o e-mail sai pelo SMTP; sem ele fica só registrado (simulado). Todo
 e-mail, enviado ou não, fica em Administração › E-mails. O envio roda numa thread à parte, para
-a tela não esperar o servidor de e-mail. No MVP o registro vira uma tabela do schema `bpm`.
+a tela não esperar o servidor de e-mail. No MVP o registro vira uma tabela do schema `bpm_lite`.
 """
 
 import html

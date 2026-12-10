@@ -1,4 +1,4 @@
-"""Fase 1: schema bpm, usuários e grupos
+"""Fase 1: schema bpm_lite, usuários e grupos (SQL Server e PostgreSQL)
 
 Revision ID: 0001
 Revises:
@@ -9,18 +9,20 @@ from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects.mssql import DATETIME2
+
+from app.infra.db import SCHEMA
+from app.infra.tipos import DataHoraUTC, agora_utc, sql_criar_schema
 
 revision: str = "0001"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-S = "bpm"
+S = SCHEMA
 
 
 def upgrade() -> None:
-    op.execute(f"IF SCHEMA_ID('{S}') IS NULL EXEC('CREATE SCHEMA [{S}]')")
+    op.execute(sql_criar_schema(op.get_context().dialect.name, S))
 
     op.create_table(
         "Usuario",
@@ -28,11 +30,9 @@ def upgrade() -> None:
         sa.Column("login", sa.Unicode(200), nullable=False),
         sa.Column("nome", sa.Unicode(200), nullable=False),
         sa.Column("email", sa.Unicode(320)),
-        sa.Column("ativo", sa.Boolean, nullable=False, server_default=sa.text("1")),
-        sa.Column(
-            "criado_em", DATETIME2, nullable=False, server_default=sa.text("SYSUTCDATETIME()")
-        ),
-        sa.Column("ultimo_login_em", DATETIME2),
+        sa.Column("ativo", sa.Boolean, nullable=False, server_default=sa.true()),
+        sa.Column("criado_em", DataHoraUTC, nullable=False, server_default=agora_utc()),
+        sa.Column("ultimo_login_em", DataHoraUTC),
         sa.PrimaryKeyConstraint("id", name="PK_Usuario"),
         sa.UniqueConstraint("login", name="UQ_Usuario_login"),
         schema=S,
@@ -41,9 +41,7 @@ def upgrade() -> None:
         "Grupo",
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("nome", sa.Unicode(256), nullable=False),
-        sa.Column(
-            "criado_em", DATETIME2, nullable=False, server_default=sa.text("SYSUTCDATETIME()")
-        ),
+        sa.Column("criado_em", DataHoraUTC, nullable=False, server_default=agora_utc()),
         sa.PrimaryKeyConstraint("id", name="PK_Grupo"),
         sa.UniqueConstraint("nome", name="UQ_Grupo_nome"),
         schema=S,

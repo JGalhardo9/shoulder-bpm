@@ -8,14 +8,15 @@ Este documento é o guia de construção do novo BPM: um motor genérico onde a 
 
 **É proibido alterar qualquer procedure ou dado existente no banco.** Não há exceção, nem para "corrigir", "testar" ou "melhorar".
 
-- **Nunca** executar `ALTER`, `CREATE OR ALTER`, `DROP`, `CREATE` ou `RENAME` em procedures, views, funções, triggers ou tabelas do `dbo`, nem em qualquer objeto que não seja do schema `bpm`.
+- **Nunca** executar `ALTER`, `CREATE OR ALTER`, `DROP`, `CREATE` ou `RENAME` em procedures, views, funções, triggers ou tabelas do `dbo`, nem em qualquer objeto que não seja do schema `bpm_lite`.
 - **Nunca** executar `UPDATE`, `INSERT`, `DELETE`, `MERGE` ou `TRUNCATE` nas tabelas de negócio (`dbo`), com uma única exceção abaixo (Exportar dados).
 - **Exceção decidida pelo Juliano (03/12/2026): Exportar dados da transação.** O próprio sistema, em produção, poderá fazer `INSERT`/`UPDATE` **só** nas tabelas e colunas configuradas na aba "Exportar dados" de cada processo, com comandos parametrizados e nomes conferidos (`backend/app/exportacao/comandos.py`), como o sistema antigo já faz hoje. Nunca `DELETE`, `MERGE`, `TRUNCATE` ou DDL.
   - **Hoje está desligado:** no protótipo a exportação é **simulada** (os comandos são montados, nada é gravado). Em produção, só grava se a variável `BPM_EXPORTACAO_GRAVAR` for ligada de propósito.
   - O Claude **nunca** executa esses comandos nem conecta no banco para testá-los. As procedures continuam intocáveis.
 - **Nunca** gerar scripts de alteração de procedures para alguém rodar, nem sugerir mudar uma procedure como solução. Se uma procedure parecer errada, apenas **avisar o Juliano** e seguir sem ela.
-- O sistema só **executa** procedures (`EXEC`) habilitadas no catálogo e só **lê** os metadados (`sys.procedures`, `sys.parameters`). Desde 07/12/2026 o formulário também **lê** (`SELECT`, com nomes conferidos e parâmetros) views, tabelas e funções liberadas no catálogo; só leitura, nunca escrita. As únicas tabelas que o sistema cria e altera são as do schema `bpm`.
-- O login de banco do sistema terá apenas `EXECUTE` nas procedures liberadas e leitura e escrita no schema `bpm`; `INSERT`/`UPDATE` fora do `bpm` só nas tabelas de exportação liberadas, quando a exportação for ligada. Nenhuma permissão de `ALTER`, `DELETE` ou DDL fora do `bpm`.
+- **Procedures novas no `bpm_lite` (decidido pelo Juliano em 10/12/2026, ainda não começado):** no futuro, as procedures antigas do `dbo`, que têm más práticas, serão **refeitas como procedures novas no schema `bpm_lite`**; as do `dbo` continuam intocadas e o sistema antigo segue usando-as. Só começar quando o Juliano pedir. Ao começar, decidir com ele em que banco desenvolver (procedure de PostgreSQL não passa para o SQL Server) e onde guardar os scripts (o repositório é público e eles citam tabelas e regras de negócio).
+- O sistema só **executa** procedures (`EXEC`) habilitadas no catálogo e só **lê** os metadados (`sys.procedures`, `sys.parameters`). Desde 07/12/2026 o formulário também **lê** (`SELECT`, com nomes conferidos e parâmetros) views, tabelas e funções liberadas no catálogo; só leitura, nunca escrita. As únicas tabelas que o sistema cria e altera são as do schema `bpm_lite`.
+- O login de banco do sistema terá apenas `EXECUTE` nas procedures liberadas e leitura e escrita no schema `bpm_lite`; `INSERT`/`UPDATE` fora do `bpm_lite` só nas tabelas de exportação liberadas, quando a exportação for ligada. Nenhuma permissão de `ALTER`, `DELETE` ou DDL fora do `bpm_lite`.
 
 ## 📌 Ao começar uma sessão
 
@@ -25,13 +26,17 @@ Se existir o arquivo `SEGUIMENTO.md` na raiz do projeto, **leia-o antes de tudo*
 
 O projeto hoje é um **protótipo para apresentar à chefia**. Se for aprovado, segue para o MVP descrito abaixo.
 
-- **Sem conexão com nenhum banco**, nem de desenvolvimento nem de produção. Não pedir dados de conexão e não conectar.
+- **Sem conexão com nenhum banco da empresa**, nem de desenvolvimento nem de produção. Não pedir dados de conexão e não conectar.
+- **Exceção: PostgreSQL local (10/12/2026, pedido do Juliano).** Um PostgreSQL 17 só nesta máquina (localhost:5432, sem administrador, em `%USERPROFILE%\PostgreSQL17`), banco `bpm2`, usuário `bpm2`, schema `bpm_lite`, com as migrações aplicadas. Liga e desliga com `backend\scripts\banco-local.ps1 ligar|desligar|situacao` (não liga sozinho com o Windows). As senhas ficam fora do git: a do sistema no `backend/.env`, a do superusuário em `%USERPROFILE%\PostgreSQL17\superusuario-postgres.txt`. Se o banco estiver desligado, a API não sobe com ele ligado no `.env`: rode o `ligar`.
+  - **Passagem da memória para o banco, uma parte por vez (10/12/2026).** Com `BPM_DATABASE_URL` preenchido, a API troca **usuários** (tela Usuários, com acesso, subfunção e histórico) e **funções** pelos repositórios do banco (`RepositorioUsuariosSql`, `RepositorioFuncoesSql`, migração `0002`; `deps.usar_banco`). O resto (processos, pedidos, avisos, anexos, e-mails, log de acessos, lojas) continua na memória e no `prototipo.pkl`. O arquivo guarda intacta a parte que não usa: comentar a linha do `.env` volta usuários e funções para a memória como estavam antes. Próximas partes: processos e versões, depois pedidos.
+  - **Importar:** `uv run python -m app.infra.importar_prototipo` leva usuários e funções do `prototipo.pkl` para um banco vazio (guarda antes a cópia `prototipo-antes-do-banco.pkl`). Já foi rodado no banco local.
+  - **Mesmas regras na memória e no banco:** `tests/test_repositorios_banco.py` roda os mesmos testes na memória e num SQLite em memória (também na CI); com `BPM_TESTE_BANCO_URL` roda também num PostgreSQL, no schema `bpm_lite_teste`, criado e apagado pelo teste. Os testes nunca usam o banco do `.env` (o `conftest` deixa `BPM_DATABASE_URL` vazio).
 - **Dados em memória ou de exemplo:** usuários, processos, pedidos e tarefas ficam na memória da API ou em arquivos de exemplo dentro do repositório.
-  - **Guardados num arquivo local (07/12/2026):** depois de cada alteração, a API grava a memória em `backend/dados/prototipo.pkl` (fora do git, porque tem nomes de pessoas) e a lê de novo ao subir. Assim reiniciar a API não perde nada. Só em `dev` e sem banco; a variável `BPM_ARQUIVO_DADOS` troca o caminho (vazia, desliga). Apagar o arquivo volta aos dados de exemplo. Código em `backend/app/infra/persistencia.py`; cada repositório em memória diz o que guardar em `_PERSISTIR`. Os testes nunca usam o arquivo. No MVP isso sai: os dados vão para o schema `bpm`.
+  - **Guardados num arquivo local (07/12/2026):** depois de cada alteração, a API grava a memória em `backend/dados/prototipo.pkl` (fora do git, porque tem nomes de pessoas) e a lê de novo ao subir. Assim reiniciar a API não perde nada. Só em `dev` e sem banco; a variável `BPM_ARQUIVO_DADOS` troca o caminho (vazia, desliga). Apagar o arquivo volta aos dados de exemplo. Código em `backend/app/infra/persistencia.py`; cada repositório em memória diz o que guardar em `_PERSISTIR`. Os testes nunca usam o arquivo. No MVP isso sai: os dados vão para o schema `bpm_lite`.
 - **Procedures simuladas:** listas e automações devolvem dados de exemplo. Os nomes e parâmetros podem imitar os reais, mas nenhuma chamada sai da máquina.
 - **Okta adiado:** só o login de desenvolvimento.
 - **O que importa é a demonstração:** telas completas, fluxo navegável de ponta a ponta e visual da marca. O código continua organizado como no MVP (motor isolado, interfaces injetadas), para que trocar a memória pelo banco depois seja só uma nova implementação dos repositórios.
-- As migrações Alembic do schema `bpm` continuam no repositório, mas não são executadas no protótipo.
+- As migrações Alembic do schema `bpm_lite` continuam no repositório, mas não são executadas no protótipo.
 
 ## Visão e princípios
 
@@ -73,16 +78,18 @@ O navegador só fala com a API. Dentro dela, o construtor grava definições, o 
 | Peça | Escolha | Por quê |
 | --- | --- | --- |
 | API | Python 3.12 + FastAPI | Rápido de desenvolver, validação com Pydantic e documentação da API gerada sozinha |
-| Acesso ao schema bpm | SQLAlchemy 2 + Alembic | Migrações do banco versionadas junto com o código |
+| Acesso ao schema bpm_lite | SQLAlchemy 2 + Alembic | Migrações do banco versionadas junto com o código |
 | Chamada de procedures | pyodbc + ODBC Driver 18 for SQL Server | Execução de procedures com parâmetros tipados, sem SQL montado em texto |
-| Jobs e retentativas | Worker Python separado (APScheduler), com a fila numa tabela do schema bpm | Sem infraestrutura nova; Celery com Redis só se o volume exigir |
+| Jobs e retentativas | Worker Python separado (APScheduler), com a fila numa tabela do schema bpm_lite | Sem infraestrutura nova; Celery com Redis só se o volume exigir |
 | Frontend | React + TypeScript + Vite | Construtor e formulários dinâmicos com pré-visualização ao vivo |
 | Login | Okta via OIDC (Authlib), com os grupos do AD enviados pelo Okta | Usuários e grupos que a empresa já mantém |
 | Hospedagem | Windows Server: API e worker como serviços do Windows, com o IIS na frente como proxy reverso | O servidor de produção da empresa é Windows |
 
 ## Modelo de dados
 
-Todas as tabelas do sistema ficam num schema próprio, `bpm`, no mesmo SQL Server das procedures. A definição de cada processo (etapas, regras e formulários) é guardada como JSON numa versão imutável; os dados preenchidos ficam em JSON na instância. A aba **Exportar dados** de cada processo diz em que tabela e coluna cada dado vai, como no sistema antigo (decidido em 03/12/2026; ver a exceção na regra absoluta).
+Todas as tabelas do sistema ficam num schema próprio, **`bpm_lite`** (antes chamado `bpm`; renomeado em 10/12/2026, um schema só para tudo do sistema novo, nada no `dbo`), no mesmo SQL Server das procedures.
+
+**SQL Server e PostgreSQL (10/12/2026).** Produção é sempre SQL Server, mas modelos e migrações também rodam em PostgreSQL, para um banco local de desenvolvimento. Regra: tudo o que é específico de um banco fica em `backend/app/infra/tipos.py` (`DataHoraUTC` = `DATETIME2` no SQL Server, `agora_utc()` = `SYSUTCDATETIME()`, `sql_criar_schema`); modelos e migrações usam só tipos portáveis (`Unicode`, `Boolean` com `sa.true()`, `JSON`), nunca SQL de um banco só. O teste `tests/test_banco.py` e a CI geram o SQL dos dois bancos sem conectar (`alembic upgrade head --sql` e `alembic -x banco=postgresql upgrade head --sql`). Procedures não são portáveis: ficam fora disso. A definição de cada processo (etapas, regras e formulários) é guardada como JSON numa versão imutável; os dados preenchidos ficam em JSON na instância. A aba **Exportar dados** de cada processo diz em que tabela e coluna cada dado vai, como no sistema antigo (decidido em 03/12/2026; ver a exceção na regra absoluta).
 
 | Tabela | Guarda | Campos principais |
 | --- | --- | --- |
@@ -132,7 +139,7 @@ O motor avança cada pedido etapa por etapa a partir da definição da versão: 
 
 Procedures de aviso e de prazo, como `CML03_NOTIFICA_SLA_ATRASO_ATIVIDADE`, podem continuar como etapas de automação, mas o motor já controla prazos e avisos sozinho; decida caso a caso ao migrar cada processo.
 
-**Execução.** Sempre pelo pyodbc com parâmetros nomeados e tipados (`EXEC dbo.procedure @param = ?`), com o nome da procedure conferido contra o catálogo antes de cada chamada; nunca SQL montado com texto vindo do usuário. O sistema usa um login de banco próprio, com permissão só de `EXECUTE` nas procedures liberadas e de leitura e escrita no schema `bpm`. Só procedures marcadas como habilitadas no catálogo podem ser usadas.
+**Execução.** Sempre pelo pyodbc com parâmetros nomeados e tipados (`EXEC dbo.procedure @param = ?`), com o nome da procedure conferido contra o catálogo antes de cada chamada; nunca SQL montado com texto vindo do usuário. O sistema usa um login de banco próprio, com permissão só de `EXECUTE` nas procedures liberadas e de leitura e escrita no schema `bpm_lite`. Só procedures marcadas como habilitadas no catálogo podem ser usadas.
 
 **Falhas.** Cada chamada gera um registro em `ExecucaoAutomacao`. A política padrão é tentar de novo 3 vezes com intervalo crescente; se ainda falhar, **o pedido se encerra sozinho** (decidido em 04/12/2026), com status "Erro de automação". Quem pediu recebe um aviso de que o pedido foi encerrado por erro no sistema, sem o motivo técnico, e a orientação de abrir um chamado com a TI informando o protocolo. A TI vê o motivo em Administração › Protocolos.
 
@@ -210,7 +217,7 @@ O botão "Testar como usuário" cria pedidos marcados como teste. Neles as autom
 - **Sem execução duplicada:** cada execução tem uma chave única (protocolo + etapa + versão), gravada em `ExecucaoAutomacao` com índice único. O worker nunca repete uma chave que terminou com sucesso. Quando a procedure aceitar, a chave também vai como parâmetro (`@chave_execucao`), para ela própria ignorar repetições.
 - **Retentativa só quando faz sentido:** timeout, deadlock (erro 1205) e queda de conexão são tentados de novo. Erro de negócio lançado pela procedure (`RAISERROR`/`THROW`) vai direto para a fila de atenção da TI.
 - **Tempo limite:** 60 segundos por chamada, ajustável por procedure no catálogo.
-- **Consistência:** o resultado da procedure e o avanço do pedido são gravados juntos, na mesma transação do schema `bpm`.
+- **Consistência:** o resultado da procedure e o avanço do pedido são gravados juntos, na mesma transação do schema `bpm_lite`.
 
 ### Concorrência
 
@@ -232,7 +239,7 @@ Uma interface `Notificador` com duas implementações no MVP: e-mail por SMTP (s
 - **erro de automação** → quem pediu, sem o motivo técnico, com a orientação de abrir chamado;
 - **envio para produção** (pedido, aprovação, recusa) → os admins.
 
-Comentários, "pegou" e "devolveu" ficam só no sino. Pedido de teste leva `[TESTE]` no assunto. No MVP o registro vira uma tabela do schema `bpm`.
+Comentários, "pegou" e "devolveu" ficam só no sino. Pedido de teste leva `[TESTE]` no assunto. No MVP o registro vira uma tabela do schema `bpm_lite`.
 
 ### Testes
 
@@ -246,7 +253,7 @@ Comentários, "pegou" e "devolveu" ficam só no sino. Pedido de teste leva `[TES
 - Git com integração contínua rodando ruff (estilo), mypy (tipos), pytest e o build do frontend a cada alteração.
 - No Windows Server 2022, a API (Uvicorn) e o worker rodam como serviços do Windows; o IIS faz o HTTPS, serve o frontend e repassa as chamadas para a API.
 - Configuração por variáveis de ambiente; senha do banco e segredo do Okta nunca ficam no código nem no repositório.
-- Logs estruturados em JSON, com o protocolo em cada linha; endpoint `/health` para monitoramento; o schema `bpm` entra no backup do banco.
+- Logs estruturados em JSON, com o protocolo em cada linha; endpoint `/health` para monitoramento; o schema `bpm_lite` entra no backup do banco.
 
 ## Plano de construção para o Claude Code
 
@@ -254,13 +261,13 @@ A construção vai em sete fases, cada uma pedida ao Claude Code como uma tarefa
 
 **Documentação.** Este `CLAUDE.md` é a fonte única do projeto; não há arquivos de documentação separados. Ao concluir uma fase, marque-a como `✅` na lista abaixo. Quando uma decisão mudar esta especificação, edite a seção afetada aqui mesmo (o histórico fica no git).
 
-1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm`, login pelo Okta, layout base com o menu do protótipo.
+1. **Fundação.** Estrutura do repositório (backend, frontend, banco), scripts de migração do schema `bpm_lite`, login pelo Okta, layout base com o menu do protótipo.
    - Pronto quando: um usuário entra pelo Okta e vê o Início vazio.
    - Status no protótipo: ✅ login de desenvolvimento, layout com a marca e as duas telas iniciais do DEV, com dados em memória. A validação com banco e Okta fica para o MVP.
    - **Okta adiado (01/12/2026):** depende do time de infraestrutura. Até lá, o login de desenvolvimento é usado; o fluxo OIDC já está pronto e só precisa das variáveis `BPM_OKTA_*`.
    - ✅ Tela **Usuários** na Administração (no protótipo, em memória, com 4 pessoas fictícias de exemplo):
      - Lista quem já entrou e permite cadastrar um e-mail antes do primeiro login.
-     - Marca ou desmarca quem é admin. No MVP, isso vira uma coluna em `bpm.Usuario`, sem tabela nova.
+     - Marca ou desmarca quem é admin. No MVP, isso vira uma coluna em `bpm_lite.Usuario`, sem tabela nova.
      - É admin quem está no grupo `BPM_GRUPO_DEV` **ou** marcado nessa tela.
      - Cada mudança vai para a auditoria: quem fez, para quem e quando.
      - Ninguém remove o próprio acesso, e o último admin não pode ser removido.
@@ -285,14 +292,14 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
 
 - **Tabelas existentes e novas (01/12/2026, confirmado).**
   - **Dados do negócio (já existem, não mexer):** as tabelas de cada processo e as procedures em `dbo`. Só são lidas ou gravadas pelas procedures do catálogo.
-  - **Controle do fluxo (novas, no schema `bpm`):** `Usuario`, `Processo`, `ProcessoVersao`, `ProcedureCatalogo`, `Instancia`, `Tarefa`, `ExecucaoAutomacao`, `Evento`, `Comentario` e `Anexo`. Cada uma é criada na fase que a usa.
+  - **Controle do fluxo (novas, no schema `bpm_lite`):** `Usuario`, `Processo`, `ProcessoVersao`, `ProcedureCatalogo`, `Instancia`, `Tarefa`, `ExecucaoAutomacao`, `Evento`, `Comentario` e `Anexo`. Cada uma é criada na fase que a usa.
   - **Separadas da plataforma atual:** nada é compartilhado com as tabelas de controle dela (incluindo usuários), porque ela segue rodando os processos que ainda não migraram.
 - **Administração só para desenvolvedores (01/12/2026).** As telas da TI (Construtor, Fontes de dados, Fila de atenção) ficam no painel `/admin`, acessível apenas ao grupo do AD configurado em `BPM_GRUPO_DEV` (padrão `BPM-DEV`). A API bloqueia com 403 tudo em `/api/admin/*`. O DEV tem duas telas iniciais, **Processos** (`/`) e **Administração** (`/admin`, que abre em **Protocolos** desde 08/12/2026; a tela Painel saiu em 04/12/2026), trocadas por um seletor no topo do menu, que quem não é DEV não vê. O botão "Buscar…" saiu do menu lateral; a busca rápida continua no Ctrl+K. **Engrenagem (08/12/2026):** no pé do menu, no lugar do nome e das iniciais, a engrenagem "Configurações" abre só "Produção" (ou "Homologação/Admin"; só admin, só em `dev`) e "Sair"; o nome da pessoa aparece embaixo de "Configurações".
 - **Acesso de usuário (02/12/2026; chamado de "Acesso" desde 03/12, antes "Função").** No código, `perfil`. **Desde 04/12/2026 há só dois acessos: usuário comum e admin** (o "gerente de loja" saiu; registros antigos com `gerente` aparecem como usuário comum).
   - Os admins definem o acesso na tela Usuários. Admin pelo grupo do AD aparece como "Admin *AD" e só é tirado pelo AD.
   - **Subfunção (04/12/2026) = as lojas a que a pessoa tem acesso**, para qualquer usuário (antes só o gerente tinha lojas). São **marcas inteiras** (Shoulder, Haight, Oriba: todas as lojas da marca, inclusive as que abrirem depois) e **lojas avulsas**. Pode ficar vazia.
   - A lista de lojas com a marca vem da procedure `GER_LISTA_LOJAS`, simulada no protótipo.
-  - **Aba Subfunções (04/12/2026)** em Usuários: as lojas agrupadas por marca, com quantas pessoas têm acesso a cada uma. **Nova subfunção** cadastra uma loja só com nome e marca (uma das marcas que já existem; o código é gerado sozinho). Qualquer loja pode ser apagada, desde que ninguém a tenha como loja avulsa; apagar uma loja da procedure só a esconde no BPM, nada muda no banco da empresa. Ao passar o mouse na loja aparecem o lápis (editar nome e marca, também só no BPM; o código não muda) e a lixeira (07/12/2026). Tudo fica no BPM (`backend/app/infra/lojas.py`; no MVP, uma tabela do schema `bpm`).
+  - **Aba Subfunções (04/12/2026)** em Usuários: as lojas agrupadas por marca, com quantas pessoas têm acesso a cada uma. **Nova subfunção** cadastra uma loja só com nome e marca (uma das marcas que já existem; o código é gerado sozinho). Qualquer loja pode ser apagada, desde que ninguém a tenha como loja avulsa; apagar uma loja da procedure só a esconde no BPM, nada muda no banco da empresa. Ao passar o mouse na loja aparecem o lápis (editar nome e marca, também só no BPM; o código não muda) e a lixeira (07/12/2026). Tudo fica no BPM (`backend/app/infra/lojas.py`; no MVP, uma tabela do schema `bpm_lite`).
   - O responsável "gerente da loja" do motor passou a ser quem tem a loja na subfunção.
   - A sessão traz `perfil`, `marcas` e `lojas`.
   - **Tela Usuários (04/12/2026):** colunas Usuário, Acesso, Funções e Subfunção (a coluna Última entrada saiu em 07/12/2026; as entradas ficam no Log de acessos). Funções e subfunção são editadas na própria linha (painel lateral), e também escolhidas ao adicionar o usuário. O filtro é por **função** (e "Sem função"). As mensagens somem sozinhas depois de alguns segundos.
@@ -312,7 +319,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   As abas não mostram contagem; Formulário e Automações ficam em vermelho quando têm problema.
   A lista mostra só a etapa em que o pedido está (ou "Erro de automação", sem explicação), a última mudança e quando foi aberto; os detalhes ficam dentro do protocolo.
   Botões "Copiar resumo" (texto para colar num chamado), "Ver como o usuário vê" e "Cancelar pedido" (09/12/2026; o admin cancela qualquer pedido em andamento, com motivo). No protótipo, a automação simulada do CML.01 falha de propósito quando a vendedora nova já é a do ticket, para demonstrar o suporte.
-- **Log de acessos (04/12/2026).** Aba em Administração (`/admin/acessos`) com cada entrada, saída e tentativa barrada (acesso removido): quando, quem, como entrou (Okta ou login de desenvolvimento) e IP. No protótipo fica na memória (`backend/app/infra/acessos.py`); no MVP vira `bpm.Evento`.
+- **Log de acessos (04/12/2026).** Aba em Administração (`/admin/acessos`) com cada entrada, saída e tentativa barrada (acesso removido): quando, quem, como entrou (Okta ou login de desenvolvimento) e IP. No protótipo fica na memória (`backend/app/infra/acessos.py`); no MVP vira `bpm_lite.Evento`.
 - **Funções (03/12/2026).** Papéis que as pessoas exercem nos processos ("Gerência Comercial", "RH"), com nome e membros (`backend/app/infra/funcoes.py`).
   - Criadas e editadas em Usuários › **Funções**; o construtor só escolhe entre as que já existem (desde 04/12/2026).
   - No desenho, cada raia do BPMN é uma **função**: as atividades dela vão para os membros (`Responsavel.tipo = "funcao"`).
@@ -321,7 +328,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - **Tarefa só para quem tem a loja (07/12/2026):** numa raia cuja função tem subfunção, o painel pede a **Loja do pedido** (o campo do formulário com a loja; sugere a lista de filial/loja). A atividade vai só para os membros da função que têm essa loja (a loja avulsa ou a marca inteira). Se ninguém da função tiver a loja, ou o pedido não disser a loja, vai para a função inteira, para a tarefa nunca ficar sem dono. Grava `Responsavel.campoLoja`; a verificação ao publicar acusa campo apagado. O CML.01 de exemplo usa a Filial Origem.
   - **Cada botão edita só a sua parte (07/12/2026):** "Adicionar funções" (ou clicar nas funções) abre o painel só com as funções; "Adicionar lojas" (ou clicar nas lojas) só com a subfunção.
   - **Aba Funções (07/12/2026):** o cartão mostra só o nome, quantas pessoas e se tem subfunção; as pessoas aparecem ao clicar no cartão (painel lateral com o selo "Função" ao lado do nome, busca quando são muitas). No painel dá para tirar uma pessoa (ícone ao lado do nome, com confirmação) e "Adicionar pessoa"; as mudanças só são gravadas no "Salvar", que pede confirmação mostrando quem entra e quem sai ("Cancelar" descarta). Editar e apagar a função aparecem ao passar o mouse no cartão.
-  - No MVP vira a tabela `bpm.Funcao` (+ membros).
+  - No banco: `bpm_lite.Funcao` e `bpm_lite.FuncaoMembro` (já usadas com o PostgreSQL local, desde 10/12/2026).
 - **Workspace (01/12/2026).** O espaço do usuário se chama **Workspace**, e a tela Início foi retirada. A primeira aba é **Processos** ("Olá, nome. Escolha o processo desejado"), com a busca em linguagem natural, que abre a lista de processos enquanto se digita, e todos os processos que a pessoa pode abrir, agrupados por área. Depois vêm **Pendências** (antes "Minhas tarefas", renomeada em 04/12/2026) e Acompanhar, que destaca a sigla do processo e o protocolo. No preenchimento, a última etapa se chama **Resumo**.
 - **TIC.01 como processo de exemplo (01/12/2026).** Recriado a partir da tela da plataforma atual (`backend/app/infra/exemplos.py`), com pessoas e filiais fictícias e procedures simuladas `TIC01_*`. O campo **"Senha de Rede"** ficou de fora de propósito: o formulário não coleta senhas, porque elas ficariam gravadas nos dados do pedido e no histórico. **O TIC.01 não tem aprovação (confirmado em 02/12/2026):** enviou, a automação libera os acessos e o pedido termina. Aprovação só existe nos processos que precisam dela.
 - **CML.01 como segundo exemplo (02/12/2026).** Alteração de Vendedores nos Tickets, recriado a partir dos prints da plataforma atual:
@@ -330,7 +337,7 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
   - Etapa **Aprovação Gerência Comercial** (prazo de 2 dias úteis). Reprovar exige motivo.
   - Depois vem a automação simulada `CML01_ALTERAR_VENDEDOR_VENDA_NEW`.
   - Ficaram de fora por ora: o lote de pedidos Omni e os botões "Validar pedido" e "Carrega itens do ticket", que no MVP viram listas e validações por procedure.
-  - **Anexos (07/12/2026):** o arquivo vai para a API ao ser escolhido (`POST /api/anexos`, só imagem ou PDF, até 10 MB) e o pedido guarda id, nome, tamanho e tipo. Na página do pedido (Pendências, Acompanhar) as imagens aparecem em miniatura e abrem ampliadas, com "Abrir em nova aba" e "Baixar"; o PDF abre numa aba nova. Só abre o arquivo quem enviou ou quem pode ver o pedido (`GET /api/anexos/{id}`). Anexos de antes disso só têm o nome ("Arquivo não guardado"). No protótipo os arquivos ficam na memória (e no arquivo local); no MVP, `bpm.Anexo`.
+  - **Anexos (07/12/2026):** o arquivo vai para a API ao ser escolhido (`POST /api/anexos`, só imagem ou PDF, até 10 MB) e o pedido guarda id, nome, tamanho e tipo. Na página do pedido (Pendências, Acompanhar) as imagens aparecem em miniatura e abrem ampliadas, com "Abrir em nova aba" e "Baixar"; o PDF abre numa aba nova. Só abre o arquivo quem enviou ou quem pode ver o pedido (`GET /api/anexos/{id}`). Anexos de antes disso só têm o nome ("Arquivo não guardado"). No protótipo os arquivos ficam na memória (e no arquivo local); no MVP, `bpm_lite.Anexo`.
 - **RHU.01 como terceiro exemplo (09/12/2026).** Desligamento de pessoal, o processo mais complexo do sistema antigo, recriado com nomes e procedures fictícios (`RHU01_*`). Decisões do Juliano:
   - **Dois inícios:** "Informar desligamento" (Gerência de Loja) e "Informar desligamento de gerente" (Supervisão Comercial). Com mais de um início, a pessoa escolhe por onde começa e cada início só aparece para a sua função (a raia em que ele está) e para os admins.
   - **Escalonamento como no antigo:** a atividade com prazo pode ter a seta **"Prazo vencido"** (`Etapa.aoVencer`): vencido o prazo, a tarefa sai de quem estava ("vencida") e o pedido segue por ela. Um job confere os prazos a cada 5 minutos; em dev, Protocolos tem o botão "Simular prazo vencido" (`POST /api/admin/protocolos/{p}/vencer-prazo`). Isso substitui o "SLA com escalonamento fica fora" só onde o processo desenhar a seta.
@@ -394,13 +401,13 @@ Já decidido: login pelo Okta (AD), a configurar com a infraestrutura; SQL Serve
     - **Devolver para a função** (abandonar): quem pegou devolve, com confirmação. A tarefa volta para todos, e os outros recebem um aviso no sino ("Tarefa disponível").
     - **Admin libera:** na página do pedido, um DEV vê "Fulano pegou…" com o botão "Liberar para a função" (ex.: a pessoa saiu de férias); quem estava com ela é avisado.
     - Pegar e devolver entram no histórico. Nas etapas e na situação aparece só quem pegou ("Bruno Costa (pegou)").
-    - Tarefa de uma pessoa só não precisa pegar. No motor: `Tarefa.pegada_por`/`pegada_em`, `Motor.pegar` e `Motor.devolver`. Rotas `POST /api/tarefas/{id}/pegar` e `/devolver`, com a versão lida (no MVP, colunas de `bpm.Tarefa`).
+    - Tarefa de uma pessoa só não precisa pegar. No motor: `Tarefa.pegada_por`/`pegada_em`, `Motor.pegar` e `Motor.devolver`. Rotas `POST /api/tarefas/{id}/pegar` e `/devolver`, com a versão lida (no MVP, colunas de `bpm_lite.Tarefa`).
   - **Voltar no Preencher (09/12/2026):** a barra de baixo sempre tem "Voltar": volta uma aba; na primeira, volta à escolha do início (processo com mais de um) ou a Workspace › Processos. O rascunho continua salvo.
   - **Acompanhar:** os pedidos da pessoa com barra de progresso, com filtro Todos / Em andamento / Encerrados.
   - **Visual novo (04/12/2026):** Processos, Preencher, Pendências, Acompanhar e a página do pedido já usam os componentes novos (peças comuns em `pages/visual.tsx`).
   - **Cancelar pedido (04/12/2026):** só o solicitante (ou um DEV), enquanto o pedido está em andamento ou com erro na automação. O motivo é obrigatório. As tarefas abertas saem das Pendências de quem estava com elas, e o pedido fica "Cancelada". Não dá para desfazer.
   - **Erro de automação (04/12/2026):** o pedido **se encerra sozinho** e não pode mais ser cancelado. Na página do pedido aparece só "Erro de automação · pedido encerrado sozinho", para todos, sem o motivo técnico; no histórico, "Erro no sistema". Quem pediu recebe um aviso no sino. O motivo fica só em Administração › Protocolos, na aba Automações.
-  - **Avisos dentro do sistema (04/12/2026):** um sino no menu (`components/SinoAvisos.tsx`). Avisa quando chega uma tarefa nova e quando um pedido em que a pessoa estava é cancelado, com um aviso flutuante e o botão "Abrir". **Desde 08/12/2026** também chega no sino cada mensagem nova do **histórico** dos pedidos em que a pessoa está (quem pediu e quem teve tarefa): comentários, aprovações, reprovações, pegou, automação e conclusão; quem fez a ação não é avisado, e o que já tem aviso próprio (tarefa nova, cancelado, erro) não se repete. O botão **Limpar** apaga os avisos da pessoa (`DELETE /api/avisos`). No protótipo a tela consulta a cada 15 segundos e os avisos ficam na memória (`backend/app/infra/avisos.py`). No MVP viram uma tabela do schema `bpm`, que é a implementação "dentro do sistema" do `Notificador`.
+  - **Avisos dentro do sistema (04/12/2026):** um sino no menu (`components/SinoAvisos.tsx`). Avisa quando chega uma tarefa nova e quando um pedido em que a pessoa estava é cancelado, com um aviso flutuante e o botão "Abrir". **Desde 08/12/2026** também chega no sino cada mensagem nova do **histórico** dos pedidos em que a pessoa está (quem pediu e quem teve tarefa): comentários, aprovações, reprovações, pegou, automação e conclusão; quem fez a ação não é avisado, e o que já tem aviso próprio (tarefa nova, cancelado, erro) não se repete. O botão **Limpar** apaga os avisos da pessoa (`DELETE /api/avisos`). No protótipo a tela consulta a cada 15 segundos e os avisos ficam na memória (`backend/app/infra/avisos.py`). No MVP viram uma tabela do schema `bpm_lite`, que é a implementação "dentro do sistema" do `Notificador`.
 - **Frontend profissional (02/12/2026).** A pilha visual passa a ser:
   - **Tailwind CSS v4** e **componentes no padrão shadcn/ui sobre Radix UI**, escritos à mão em `frontend/src/components/ui/`, porque o instalador do shadcn trava pedindo respostas no terminal;
   - **Motion** para as animações, **Lucide** para os ícones, **cmdk** para a busca e **sonner** para os avisos.

@@ -2,8 +2,8 @@
 
 A lista vem da procedure `GER_LISTA_LOJAS` (só leitura). A tela Usuários › Subfunções pode
 cadastrar lojas a mais e apagar lojas da lista. Tudo isso fica só no BPM (no protótipo, na
-memória; no MVP, numa tabela do schema `bpm`): apagar uma loja da procedure só a esconde no BPM,
-nada muda no banco da empresa.
+memória; no MVP, numa tabela do schema `bpm_lite`): apagar uma loja da procedure só a esconde
+no BPM, nada muda no banco da empresa.
 """
 
 from collections.abc import Callable

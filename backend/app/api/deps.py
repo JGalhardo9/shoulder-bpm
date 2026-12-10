@@ -1,19 +1,19 @@
 """Dependências comuns das rotas: usuário logado e repositórios."""
 
-from collections.abc import Iterator
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, status
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Ambiente, Settings, get_settings
 from app.infra.acessos import Acesso, LogAcessosMemoria, Resultado
 from app.infra.anexos import AnexosMemoria
 from app.infra.avisos import AvisosMemoria
-from app.infra.db import get_session
+from app.infra.db import BancoNaoConfigurado
 from app.infra.email import CaixaEmails, EnviadorEmail
 from app.infra.exemplos import funcoes_exemplo, usuarios_exemplo
-from app.infra.funcoes import RepositorioFuncoesMemoria
+from app.infra.funcoes import RepositorioFuncoes, RepositorioFuncoesMemoria, RepositorioFuncoesSql
 from app.infra.usuarios import (
     AcessoRemovido,
     PerfilExterno,
@@ -65,9 +65,10 @@ class UsuarioLogado(BaseModel):
     lojas: list[str] = []  # subfunção: lojas avulsas, além das marcas
 
 
-# Protótipo: sem banco, os usuários ficam na memória da API, com pessoas de exemplo
-_repo_memoria = RepositorioUsuariosMemoria(usuarios_exemplo())
-_repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())
+# Protótipo: sem banco, usuários e funções ficam na memória da API, com pessoas de exemplo.
+# Com BPM_DATABASE_URL, `usar_banco` troca os dois pelo schema bpm_lite (ver create_app).
+_repo_usuarios: RepositorioUsuarios = RepositorioUsuariosMemoria(usuarios_exemplo())
+_repo_funcoes: RepositorioFuncoes = RepositorioFuncoesMemoria(funcoes_exemplo())
 _log_acessos = LogAcessosMemoria()
 _avisos = AvisosMemoria()
 _anexos = AnexosMemoria()
@@ -95,16 +96,23 @@ def get_log_acessos() -> LogAcessosMemoria:
     return _log_acessos
 
 
-def get_repositorio_funcoes() -> RepositorioFuncoesMemoria:
+def usar_banco(sessoes: sessionmaker[Session]) -> None:
+    """Usuários e funções passam a ser lidos e gravados no banco (os outros dados continuam
+    na memória e no arquivo do protótipo, até a vez deles)."""
+    global _repo_usuarios, _repo_funcoes
+    _repo_usuarios = RepositorioUsuariosSql(sessoes)
+    _repo_funcoes = RepositorioFuncoesSql(sessoes)
+
+
+def get_repositorio_funcoes() -> RepositorioFuncoes:
     return _repo_funcoes
 
 
-def get_repositorio_usuarios(settings: SettingsDep) -> Iterator[RepositorioUsuarios]:
-    if settings.database_url is None and settings.ambiente == Ambiente.DESENVOLVIMENTO:
-        yield _repo_memoria
-        return
-    for sessao in get_session():
-        yield RepositorioUsuariosSql(sessao)
+def get_repositorio_usuarios(settings: SettingsDep) -> RepositorioUsuarios:
+    if settings.database_url is None and settings.ambiente != Ambiente.DESENVOLVIMENTO:
+        # fora de dev, usuários só no banco
+        raise BancoNaoConfigurado("Defina BPM_DATABASE_URL no .env")
+    return _repo_usuarios
 
 
 def _ip(request: Request) -> str | None:
@@ -192,7 +200,7 @@ def em_producao(request: Request, settings: SettingsDep) -> bool:
 
 EmProducaoDep = Annotated[bool, Depends(em_producao)]
 RepoUsuariosDep = Annotated[RepositorioUsuarios, Depends(get_repositorio_usuarios)]
-RepoFuncoesDep = Annotated[RepositorioFuncoesMemoria, Depends(get_repositorio_funcoes)]
+RepoFuncoesDep = Annotated[RepositorioFuncoes, Depends(get_repositorio_funcoes)]
 LogAcessosDep = Annotated[LogAcessosMemoria, Depends(get_log_acessos)]
 AvisosDep = Annotated[AvisosMemoria, Depends(get_avisos)]
 AnexosDep = Annotated[AnexosMemoria, Depends(get_anexos)]

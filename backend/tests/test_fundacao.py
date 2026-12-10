@@ -95,14 +95,12 @@ def test_perfil_do_token_sem_grupos() -> None:
     assert perfil.grupos == ()
 
 
-def test_sem_banco_configurado_retorna_503(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sem_banco_configurado_retorna_503() -> None:
     from fastapi.testclient import TestClient as Cliente
 
     from app.infra import db
     from app.main import create_app
 
-    monkeypatch.setattr(db, "get_settings", lambda: Settings(_env_file=None))
-    db.get_engine.cache_clear()
     prod = Settings(
         ambiente=Ambiente.HOMOLOGACAO,
         session_secret="x" * 40,
@@ -117,12 +115,10 @@ def test_sem_banco_configurado_retorna_503(monkeypatch: pytest.MonkeyPatch) -> N
     with Cliente(app) as c:
         r = c.get("/auth/config")
         assert r.json()["dev_login"] is False
-    monkeypatch.setattr(db, "get_settings", lambda: prod)
     from app.api.deps import get_repositorio_usuarios
 
-    gen = get_repositorio_usuarios(prod)
     with pytest.raises(db.BancoNaoConfigurado):
-        next(gen)
+        get_repositorio_usuarios(prod)
 
 
 def test_dev_sem_banco_usa_memoria() -> None:
@@ -191,3 +187,12 @@ def test_modo_producao_so_em_dev(cliente: TestClient) -> None:
     assert cliente.get("/auth/config").json()["dev_login"] is True  # continua entrando
     assert cliente.put("/api/admin/modo", json={"modo": "dev"}).status_code == 200
     assert cliente.get("/auth/config").json()["ambiente"] == "dev"
+
+
+def test_testes_nunca_usam_o_banco_do_env() -> None:
+    from app.api import deps
+    from app.infra.usuarios import RepositorioUsuariosMemoria
+
+    assert get_settings().database_url is None
+    assert Settings(database_url="", _env_file=None).database_url is None
+    assert isinstance(deps._repo_usuarios, RepositorioUsuariosMemoria)

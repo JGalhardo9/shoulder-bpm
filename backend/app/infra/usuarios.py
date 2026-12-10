@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from app.infra.modelos import Grupo, Usuario
+from app.infra.modelos import Grupo, Usuario, UsuarioEvento
 
 
 def agora() -> datetime:
@@ -79,6 +79,10 @@ class AcessoRemovido(Exception):
 
 
 class RepositorioUsuarios(Protocol):
+    def incluir_exemplo(self, r: RegistroUsuario) -> None:
+        """Pessoa de exemplo do protótipo (ver `completar_exemplos`)."""
+        ...
+
     def sincronizar(self, perfil: PerfilExterno) -> RegistroUsuario:
         """Grava ou atualiza o usuário no login e devolve o registro."""
         ...
@@ -119,6 +123,36 @@ def _ordenar(itens: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(sorted(set(itens)))
 
 
+def _conferir_deixa_de_ser_admin(
+    r: RegistroUsuario, perfil: str, todos: list[RegistroUsuario], por: str, grupo_dev: str
+) -> None:
+    """Trocar o acesso: ninguém tira o próprio admin, nem o do AD, nem o do último admin."""
+    if not (r.eh_admin(grupo_dev) and perfil != Perfil.ADMIN):
+        return
+    if r.login == por:
+        raise RegraUsuarioViolada("Você não pode tirar o seu próprio acesso de admin.")
+    if grupo_dev in r.grupos:
+        raise RegraUsuarioViolada(f"{r.nome} é admin pelo grupo {grupo_dev} do AD; tire pelo AD.")
+    if not any(u.id != r.id and u.eh_admin(grupo_dev) for u in todos):
+        raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
+
+
+def _conferir_pode_tirar(
+    r: RegistroUsuario, todos: list[RegistroUsuario], por: str, grupo_dev: str, proprio: str
+) -> None:
+    """Remover ou apagar: não a si mesmo, nem admin do AD, nem o último admin."""
+    if r.login == por:
+        raise RegraUsuarioViolada(f"Você não pode {proprio}.")
+    if grupo_dev in r.grupos:
+        raise RegraUsuarioViolada(f"{r.nome} é admin pelo grupo {grupo_dev} do AD; tire pelo AD.")
+    if r.eh_admin(grupo_dev) and not any(u.id != r.id and u.eh_admin(grupo_dev) for u in todos):
+        raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
+
+
+_REMOVER = "remover o seu próprio acesso"
+_APAGAR = "apagar a sua própria conta"
+
+
 class RepositorioUsuariosMemoria:
     """Protótipo: usuários na memória da API (somem quando ela reinicia)."""
 
@@ -134,8 +168,10 @@ class RepositorioUsuariosMemoria:
         return max(self._usuarios, default=0) + 1
 
     def incluir_exemplo(self, r: RegistroUsuario) -> None:
-        """Pessoa de exemplo nova (ver `completar_exemplos`), com o próximo id livre."""
-        self._usuarios[self._proximo_id()] = replace(r, id=self._proximo_id())
+        """Pessoa de exemplo nova (ver `completar_exemplos`), com o próximo id livre.
+        Quem já existe, mesmo com o acesso removido, não entra de novo."""
+        if self._buscar(r.login, r.email) is None:
+            self._usuarios[self._proximo_id()] = replace(r, id=self._proximo_id())
 
     def _buscar(self, login: str, email: str | None) -> RegistroUsuario | None:
         chaves = {login.lower()} | ({email.lower()} if email else set())
@@ -218,54 +254,28 @@ class RepositorioUsuariosMemoria:
         _conferir_perfil(perfil)
         if r.perfil == perfil:
             return r
-        deixa_de_ser_admin = r.eh_admin(grupo_dev) and perfil != Perfil.ADMIN
-        if deixa_de_ser_admin:
-            if r.login == por:
-                raise RegraUsuarioViolada("Você não pode tirar o seu próprio acesso de admin.")
-            if grupo_dev in r.grupos:
-                raise RegraUsuarioViolada(
-                    f"{r.nome} é admin pelo grupo {grupo_dev} do AD; tire pelo AD."
-                )
-            outros = [u for u in self._usuarios.values() if u.id != r.id and u.eh_admin(grupo_dev)]
-            if not outros:
-                raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
+        _conferir_deixa_de_ser_admin(r, perfil, list(self._usuarios.values()), por, grupo_dev)
         r.perfil = perfil
         self._registrar(por, r.login, "mudou_perfil", perfil, (), ())
         return r
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
-        r = self._pode_tirar(usuario_id, por, grupo_dev)
+        r = self._pode_tirar(usuario_id, por, grupo_dev, _REMOVER)
         r.ativo = False
         self._registrar(por, r.login, "removeu", r.perfil, (), ())
         return r
 
     def apagar(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
-        r = self._pode_tirar(usuario_id, por, grupo_dev, "apagar a sua própria conta")
+        r = self._pode_tirar(usuario_id, por, grupo_dev, _APAGAR)
         del self._usuarios[usuario_id]
         self._registrar(por, r.login, "apagou", r.perfil, (), ())
         return r
 
     def _pode_tirar(
-        self,
-        usuario_id: int,
-        por: str,
-        grupo_dev: str,
-        proprio: str = "remover o seu próprio acesso",
+        self, usuario_id: int, por: str, grupo_dev: str, proprio: str
     ) -> RegistroUsuario:
-        """Regras para remover ou apagar: não a si mesmo, nem admin do AD, nem o último admin."""
-        r = self._usuarios.get(usuario_id)
-        if r is None or not r.ativo:
-            raise UsuarioNaoEncontrado
-        if r.login == por:
-            raise RegraUsuarioViolada(f"Você não pode {proprio}.")
-        if grupo_dev in r.grupos:
-            raise RegraUsuarioViolada(
-                f"{r.nome} é admin pelo grupo {grupo_dev} do AD; tire pelo AD."
-            )
-        if r.eh_admin(grupo_dev) and not any(
-            u.id != r.id and u.eh_admin(grupo_dev) for u in self._usuarios.values()
-        ):
-            raise RegraUsuarioViolada("O sistema precisa de pelo menos um admin.")
+        r = self._ativo(usuario_id)
+        _conferir_pode_tirar(r, list(self._usuarios.values()), por, grupo_dev, proprio)
         return r
 
     def historico(self) -> list[EventoUsuario]:
@@ -285,70 +295,220 @@ class RepositorioUsuariosMemoria:
         )
 
 
+def _utc(d: datetime | None) -> datetime | None:
+    """O banco guarda a hora UTC sem fuso (DATETIME2); aqui ela volta com o fuso."""
+    return d.replace(tzinfo=UTC) if d is not None and d.tzinfo is None else d
+
+
+def _sem_fuso(d: datetime) -> datetime:
+    return d.astimezone(UTC).replace(tzinfo=None)
+
+
 class RepositorioUsuariosSql:
-    """MVP (com banco). No protótipo só o login é implementado."""
+    """Usuários no schema bpm_lite (SQL Server em produção, PostgreSQL no desenvolvimento).
 
-    def __init__(self, sessao: Session) -> None:
-        self._sessao = sessao
+    Mesmas regras do repositório em memória. Cada operação abre a sua sessão e grava tudo de uma
+    vez (`begin`): se uma regra recusar, nada muda.
+    """
 
-    def sincronizar(self, perfil: PerfilExterno) -> RegistroUsuario:
-        s = self._sessao
-        usuario = s.scalar(select(Usuario).where(Usuario.login == perfil.login))
-        if usuario is None:
-            usuario = Usuario(login=perfil.login, nome=perfil.nome)
-            s.add(usuario)
-        usuario.nome = perfil.nome
-        usuario.email = perfil.email
-        usuario.ativo = True
-        usuario.ultimo_login_em = agora().replace(tzinfo=None)
+    def __init__(self, sessoes: sessionmaker[Session]) -> None:
+        self._sessoes = sessoes
 
-        nomes = sorted(set(perfil.grupos))
-        existentes = (
-            {g.nome: g for g in s.scalars(select(Grupo).where(Grupo.nome.in_(nomes)))}
-            if nomes
-            else {}
+    @staticmethod
+    def _registro(u: Usuario, grupos: tuple[str, ...] | None = None) -> RegistroUsuario:
+        return RegistroUsuario(
+            id=u.id,
+            login=u.login,
+            nome=u.nome,
+            email=u.email,
+            perfil=u.perfil,
+            marcas=tuple(u.marcas or ()),
+            lojas=tuple(u.lojas or ()),
+            grupos=grupos if grupos is not None else tuple(sorted(g.nome for g in u.grupos)),
+            criado_em=_utc(u.criado_em) or agora(),
+            cadastrado_por=u.cadastrado_por,
+            ultimo_login_em=_utc(u.ultimo_login_em),
+            ativo=u.ativo,
         )
+
+    @staticmethod
+    def _todos(s: Session) -> list[Usuario]:
+        return list(s.scalars(select(Usuario).options(selectinload(Usuario.grupos))))
+
+    @staticmethod
+    def _buscar(s: Session, login: str, email: str | None) -> Usuario | None:
+        chaves = {login.lower()} | ({email.lower()} if email else set())
+        return s.scalars(
+            select(Usuario)
+            .where(
+                or_(func.lower(Usuario.login).in_(chaves), func.lower(Usuario.email).in_(chaves))
+            )
+            .order_by(Usuario.id)
+        ).first()
+
+    @staticmethod
+    def _ativo(s: Session, usuario_id: int) -> Usuario:
+        u = s.get(Usuario, usuario_id)
+        if u is None or not u.ativo:
+            raise UsuarioNaoEncontrado
+        return u
+
+    @staticmethod
+    def _grupos(s: Session, nomes: tuple[str, ...]) -> list[Grupo]:
+        unicos = sorted(set(nomes))
+        if not unicos:
+            return []
+        existentes = {g.nome: g for g in s.scalars(select(Grupo).where(Grupo.nome.in_(unicos)))}
         grupos = []
-        for nome in nomes:
+        for nome in unicos:
             grupo = existentes.get(nome)
             if grupo is None:
                 grupo = Grupo(nome=nome)
                 s.add(grupo)
             grupos.append(grupo)
-        usuario.grupos = grupos
+        return grupos
 
-        s.commit()
-        return RegistroUsuario(
-            id=usuario.id,
-            login=usuario.login,
-            nome=usuario.nome,
-            email=usuario.email,
-            grupos=perfil.grupos,
+    @staticmethod
+    def _registrar(
+        s: Session,
+        por: str,
+        alvo: str,
+        acao: str,
+        perfil: str,
+        marcas: tuple[str, ...] = (),
+        lojas: tuple[str, ...] = (),
+    ) -> None:
+        s.add(
+            UsuarioEvento(
+                em=_sem_fuso(agora()),
+                por=por,
+                alvo=alvo,
+                acao=acao,
+                perfil=perfil,
+                marcas=list(marcas),
+                lojas=list(lojas),
+            )
         )
 
+    def incluir_exemplo(self, r: RegistroUsuario) -> None:
+        with self._sessoes.begin() as s:
+            if self._buscar(s, r.login, r.email) is None:
+                s.add(
+                    Usuario(
+                        login=r.login,
+                        nome=r.nome,
+                        email=r.email,
+                        perfil=r.perfil,
+                        marcas=list(r.marcas),
+                        lojas=list(r.lojas),
+                        ativo=r.ativo,
+                    )
+                )
+
+    def sincronizar(self, perfil: PerfilExterno) -> RegistroUsuario:
+        with self._sessoes.begin() as s:
+            u = self._buscar(s, perfil.login, perfil.email)
+            if u is not None and not u.ativo:
+                raise AcessoRemovido
+            if u is None:
+                u = Usuario(
+                    login=perfil.login, nome=perfil.nome, email=perfil.email, perfil=Perfil.USUARIO
+                )
+                s.add(u)
+            elif u.cadastrado_por and u.nome == u.login:
+                u.nome = perfil.nome  # cadastrado só pelo e-mail: ganha o nome no 1º login
+            u.ativo = True
+            u.grupos = self._grupos(s, perfil.grupos)
+            u.email = u.email or perfil.email
+            u.ultimo_login_em = _sem_fuso(agora())
+            s.flush()
+            return self._registro(u, perfil.grupos)
+
     def listar(self) -> list[RegistroUsuario]:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+        with self._sessoes() as s:
+            ativos = [self._registro(u) for u in self._todos(s) if u.ativo]
+        return sorted(ativos, key=lambda r: r.nome.lower())
 
     def cadastrar(
         self, email: str, perfil: str, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
-
-    def definir_perfil(
-        self, usuario_id: int, perfil: str, por: str, grupo_dev: str
-    ) -> RegistroUsuario:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+        email = email.strip().lower()
+        with self._sessoes.begin() as s:
+            u = self._buscar(s, email, email)
+            if u is not None and u.ativo:
+                raise RegraUsuarioViolada(f"{email} já está cadastrado.")
+            _conferir_perfil(perfil)
+            marcas, lojas = _ordenar(marcas), _ordenar(lojas)
+            if u is None:
+                u = Usuario(login=email, nome=email, email=email)
+                s.add(u)
+            u.ativo = True  # se tinha sido removido, volta com o acesso escolhido agora
+            u.perfil, u.marcas, u.lojas = perfil, list(marcas), list(lojas)
+            u.cadastrado_por = por
+            self._registrar(s, por, u.login, "cadastrou", perfil, marcas, lojas)
+            s.flush()
+            return self._registro(u)
 
     def definir_subfuncao(
         self, usuario_id: int, marcas: tuple[str, ...], lojas: tuple[str, ...], por: str
     ) -> RegistroUsuario:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+        marcas, lojas = _ordenar(marcas), _ordenar(lojas)
+        with self._sessoes.begin() as s:
+            u = self._ativo(s, usuario_id)
+            if (tuple(u.marcas or ()), tuple(u.lojas or ())) != (marcas, lojas):
+                u.marcas, u.lojas = list(marcas), list(lojas)
+                self._registrar(s, por, u.login, "mudou_subfuncao", u.perfil, marcas, lojas)
+            return self._registro(u)
+
+    def definir_perfil(
+        self, usuario_id: int, perfil: str, por: str, grupo_dev: str
+    ) -> RegistroUsuario:
+        with self._sessoes.begin() as s:
+            u = self._ativo(s, usuario_id)
+            _conferir_perfil(perfil)
+            if u.perfil != perfil:
+                todos = [self._registro(x) for x in self._todos(s)]
+                _conferir_deixa_de_ser_admin(self._registro(u), perfil, todos, por, grupo_dev)
+                u.perfil = perfil
+                self._registrar(s, por, u.login, "mudou_perfil", perfil)
+            return self._registro(u)
+
+    def _tirar(
+        self, s: Session, usuario_id: int, por: str, grupo_dev: str, proprio: str
+    ) -> Usuario:
+        u = self._ativo(s, usuario_id)
+        todos = [self._registro(x) for x in self._todos(s)]
+        _conferir_pode_tirar(self._registro(u), todos, por, grupo_dev, proprio)
+        return u
 
     def remover(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+        with self._sessoes.begin() as s:
+            u = self._tirar(s, usuario_id, por, grupo_dev, _REMOVER)
+            u.ativo = False
+            self._registrar(s, por, u.login, "removeu", u.perfil)
+            return self._registro(u)
 
     def apagar(self, usuario_id: int, por: str, grupo_dev: str) -> RegistroUsuario:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+        with self._sessoes.begin() as s:
+            u = self._tirar(s, usuario_id, por, grupo_dev, _APAGAR)
+            r = self._registro(u)
+            u.grupos = []
+            s.delete(u)
+            self._registrar(s, por, u.login, "apagou", u.perfil)
+            return r
 
     def historico(self) -> list[EventoUsuario]:
-        raise NotImplementedError("Gestão de usuários com banco entra no MVP")
+        with self._sessoes() as s:
+            linhas = s.scalars(select(UsuarioEvento).order_by(UsuarioEvento.id.desc()))
+            return [
+                EventoUsuario(
+                    em=_utc(e.em) or agora(),
+                    por=e.por,
+                    alvo=e.alvo,
+                    acao=e.acao,
+                    perfil=e.perfil,
+                    marcas=tuple(e.marcas or ()),
+                    lojas=tuple(e.lojas or ()),
+                )
+                for e in linhas
+            ]

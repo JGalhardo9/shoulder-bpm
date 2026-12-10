@@ -62,3 +62,24 @@ def test_dados_antigos_ganham_campo_novo_com_padrao() -> None:
     antigo.__setstate__(estado)
     assert antigo.mascara is None
     assert pickle.loads(pickle.dumps(antigo)).mascara is None
+
+
+def test_com_banco_o_arquivo_guarda_intacto_o_que_nao_usa(tmp_path: Path) -> None:
+    """Banco ligado: usuários e funções saem do arquivo da API, mas ficam guardados nele como
+    estavam, para desligar o banco voltar ao que era antes."""
+    caminho = tmp_path / "prototipo.pkl"
+    funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())
+    funcoes.criar("Financeiro", (), por="admin")
+    ArquivoDados(caminho, {"funcoes": lambda: funcoes}).salvar()
+
+    avisos = AvisosMemoria()
+    com_banco = ArquivoDados(caminho, {"avisos": lambda: avisos})
+    com_banco.carregar()
+    avisos.registrar("ana", "tarefa", "Nova tarefa", "texto", "510001")
+    com_banco.salvar()
+
+    funcoes2 = RepositorioFuncoesMemoria(funcoes_exemplo())
+    avisos2 = AvisosMemoria()
+    ArquivoDados(caminho, {"funcoes": lambda: funcoes2, "avisos": lambda: avisos2}).carregar()
+    assert any(f.nome == "Financeiro" for f in funcoes2.listar())
+    assert avisos2.nao_lidos("ana") == 1

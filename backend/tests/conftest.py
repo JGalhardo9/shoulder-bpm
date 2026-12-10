@@ -2,6 +2,7 @@
 import os
 
 os.environ["BPM_ARQUIVO_DADOS"] = ""  # os testes nunca leem nem gravam o arquivo do protótipo
+os.environ["BPM_DATABASE_URL"] = ""  # nem o banco do .env (vazio = sem banco)
 
 from collections.abc import Iterator
 
@@ -14,7 +15,7 @@ from app.config import Ambiente, Settings, get_settings
 from app.infra.anexos import AnexosMemoria
 from app.infra.avisos import AvisosMemoria
 from app.infra.email import CaixaEmails, EnviadorEmail
-from app.infra.exemplos import funcoes_exemplo
+from app.infra.exemplos import funcoes_exemplo, usuarios_exemplo
 from app.infra.funcoes import RepositorioFuncoesMemoria
 from app.infra.lojas import RepositorioLojasMemoria
 from app.infra.usuarios import RepositorioUsuariosMemoria
@@ -28,6 +29,7 @@ def repo() -> RepositorioUsuariosMemoria:
 
 def _cliente(settings: Settings, repo: RepositorioUsuariosMemoria) -> Iterator[TestClient]:
     deps._repo_funcoes = RepositorioFuncoesMemoria(funcoes_exemplo())  # cada teste do zero
+    deps._repo_usuarios = RepositorioUsuariosMemoria(usuarios_exemplo())
     deps._avisos = AvisosMemoria()
     deps._anexos = AnexosMemoria()
     # e-mails: nunca saem nos testes (sem SMTP nas configurações de teste) e ficam na caixa

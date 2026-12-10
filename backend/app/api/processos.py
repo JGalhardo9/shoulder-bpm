@@ -27,7 +27,7 @@ from app.formularios.condicoes import avaliar, valor_por_condicao
 from app.formularios.esquema import Campo, Exibicao, FonteLista, Formulario, TipoCampo
 from app.formularios.validacao import limpar_respostas, validar_respostas
 from app.infra.exemplos import processos_exemplo
-from app.infra.funcoes import RepositorioFuncoesMemoria
+from app.infra.funcoes import RepositorioFuncoes
 from app.infra.lojas import RepositorioLojasMemoria
 from app.infra.processos_memoria import RepositorioProcessosMemoria
 from app.infra.usuarios import RepositorioUsuarios
@@ -74,7 +74,7 @@ def criar_motor(
     repo: RepositorioProcessosMemoria,
     catalogo: CatalogoSimulado,
     usuarios: RepositorioUsuarios | None = None,
-    funcoes: RepositorioFuncoesMemoria | None = None,
+    funcoes: RepositorioFuncoes | None = None,
 ) -> Motor:
     def gerentes_da_loja(loja: str) -> tuple[str, ...]:
         # quem tem a loja na subfunção (a marca inteira ou a loja avulsa)
@@ -156,7 +156,7 @@ def vencer_prazos(
     repo: RepositorioProcessosMemoria,
     catalogo: CatalogoSimulado,
     usuarios: RepositorioUsuarios,
-    funcoes: RepositorioFuncoesMemoria,
+    funcoes: RepositorioFuncoes,
     protocolo: str | None = None,
 ) -> list[str]:
     """Etapas com prazo vencido e "se o prazo vencer, ir para": o pedido segue sozinho.
@@ -235,7 +235,7 @@ class InicioSaida(BaseModel):
     quem: str | None  # a função que abre por aqui (vazio = qualquer pessoa)
 
 
-def pode_iniciar(inicio: Etapa, usuario: UsuarioLogado, funcoes: RepositorioFuncoesMemoria) -> bool:
+def pode_iniciar(inicio: Etapa, usuario: UsuarioLogado, funcoes: RepositorioFuncoes) -> bool:
     """Início com função: só os membros dela (e os admins) abrem por ele."""
     r = inicio.responsavel
     if usuario.eh_dev or r is None or not r.funcao:
@@ -244,7 +244,7 @@ def pode_iniciar(inicio: Etapa, usuario: UsuarioLogado, funcoes: RepositorioFunc
 
 
 def inicio_do_envio(
-    p: Processo, escolhido: str | None, usuario: UsuarioLogado, funcoes: RepositorioFuncoesMemoria
+    p: Processo, escolhido: str | None, usuario: UsuarioLogado, funcoes: RepositorioFuncoes
 ) -> Etapa:
     inicios = p.inicios()
     if not inicios:

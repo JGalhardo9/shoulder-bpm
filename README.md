@@ -112,13 +112,13 @@ flowchart LR
     CAT[catalogo/<br/>procedures liberadas]
     I[infra/<br/>repositórios, Okta, e-mail]
   end
-  DB[(SQL Server<br/>schema bpm + procedures dbo)]
+  DB[(SQL Server<br/>schema bpm_lite + procedures dbo)]
   UI -- /api --> R
   R --> C & F & M
   M -. interfaces injetadas .-> I
   R --> CAT
   CAT -- EXEC / SELECT --> DB
-  I -- schema bpm --> DB
+  I -- schema bpm_lite --> DB
 ```
 
 - **Monólito modular:** as dependências só vão num sentido (`api` → módulos → `motor`).
@@ -129,7 +129,7 @@ flowchart LR
 | Camada | Tecnologia |
 | --- | --- |
 | API | Python 3.12, FastAPI, Pydantic |
-| Banco (MVP) | SQL Server 2022, SQLAlchemy 2, Alembic, pyodbc + ODBC Driver 18 |
+| Banco (MVP) | SQL Server 2022 (schema `bpm_lite`), SQLAlchemy 2, Alembic, pyodbc + ODBC Driver 18; as tabelas também rodam em PostgreSQL para desenvolvimento local |
 | Login | Okta via OIDC (Authlib), com os grupos do AD |
 | Frontend | React 19, TypeScript, Vite, React Router |
 | Interface | Tailwind CSS v4, componentes no padrão shadcn/ui sobre Radix UI, Motion, Lucide, cmdk, sonner |
@@ -167,7 +167,7 @@ stateDiagram-v2
 │   │   ├── exportacao/   # comandos de exportação de dados (parametrizados)
 │   │   ├── infra/        # repositórios, Okta, e-mail, avisos, persistência local
 │   │   └── worker/       # jobs de automação e prazos (MVP)
-│   ├── migrations/       # Alembic (schema bpm)
+│   ├── migrations/       # Alembic (schema bpm_lite)
 │   ├── tests/            # pytest
 │   └── .env.example
 ├── frontend/
@@ -201,6 +201,20 @@ A API sobe em `http://localhost:8000`, com a documentação interativa em `http:
 
 > [!TIP]
 > No Windows, `uvicorn --reload` pode deixar um processo órfão na porta 8000. Prefira reiniciar a API sem `--reload`.
+
+### Banco local (opcional)
+
+O protótipo funciona sem banco. Para desenvolver o schema `bpm_lite` num PostgreSQL local:
+
+```bash
+# com um PostgreSQL rodando e o banco criado
+cd backend
+BPM_DATABASE_URL=postgresql+psycopg://USUARIO:SENHA@localhost:5432/BANCO uv run alembic upgrade head
+```
+
+Com `BPM_DATABASE_URL` preenchido, usuários e funções passam a ficar no banco; o resto continua no arquivo do protótipo até a vez dele. Para levar os usuários e as funções do protótipo para um banco vazio: `uv run python -m app.infra.importar_prototipo`. Os testes de repositório rodam também num PostgreSQL com `BPM_TESTE_BANCO_URL`.
+
+Em produção o mesmo schema vai para o SQL Server, com as mesmas migrações. No Windows, `backend/scripts/banco-local.ps1` liga e desliga um PostgreSQL instalado em pasta (sem serviço).
 
 ### Frontend
 
@@ -272,7 +286,8 @@ uv run ruff check .
 uv run ruff format --check .
 uv run mypy app tests        # modo strict
 uv run pytest
-uv run alembic upgrade head --sql > /dev/null   # SQL da migração, sem banco
+uv run alembic upgrade head --sql > /dev/null                        # SQL Server, sem banco
+uv run alembic -x banco=postgresql upgrade head --sql > /dev/null    # PostgreSQL, sem banco
 
 # frontend
 cd frontend
@@ -288,10 +303,10 @@ Nenhuma fase termina com teste falhando.
 ## Segurança e regras do banco
 
 > [!CAUTION]
-> **Procedures e dados existentes são somente leitura.** O sistema nunca executa `ALTER`, `CREATE`, `DROP`, `UPDATE`, `INSERT`, `DELETE`, `MERGE` ou `TRUNCATE` fora do seu próprio schema `bpm`. A única exceção prevista é a aba "Exportar dados", desligada por padrão e restrita às tabelas e colunas configuradas, com comandos parametrizados.
+> **Procedures e dados existentes são somente leitura.** O sistema nunca executa `ALTER`, `CREATE`, `DROP`, `UPDATE`, `INSERT`, `DELETE`, `MERGE` ou `TRUNCATE` fora do seu próprio schema `bpm_lite`. A única exceção prevista é a aba "Exportar dados", desligada por padrão e restrita às tabelas e colunas configuradas, com comandos parametrizados.
 
 - **Procedures:** só as **habilitadas no catálogo** são executadas, sempre com parâmetros nomeados e tipados (`EXEC dbo.proc @param = ?`) e com o nome conferido antes de cada chamada. Nunca se monta SQL com texto vindo do usuário.
-- **Login de banco:** o sistema usa um login próprio, só com `EXECUTE` nas procedures liberadas e com leitura e escrita no schema `bpm`.
+- **Login de banco:** o sistema usa um login próprio, só com `EXECUTE` nas procedures liberadas e com leitura e escrita no schema `bpm_lite`.
 - **Pedidos de teste** nunca executam uma procedure de produção.
 - **Automações sem execução duplicada (MVP):** cada uma tem uma chave única (protocolo + etapa + versão) e retentativa só para erros transitórios.
 - **Concorrência:** uma decisão dupla (outra aba ou outra pessoa) responde `409`; no MVP, com `rowversion` em pedidos e tarefas.

@@ -1,14 +1,16 @@
-"""Acesso ao schema bpm via SQLAlchemy."""
+"""Acesso ao schema bpm_lite via SQLAlchemy.
 
-from collections.abc import Iterator
-from functools import lru_cache
+Produção é SQL Server; o mesmo código também roda em PostgreSQL (desenvolvimento local).
+"""
 
-from sqlalchemy import Engine, MetaData, create_engine
+from typing import Any
+
+from sqlalchemy import Engine, MetaData, create_engine, make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import get_settings
-
-SCHEMA = "bpm"
+# Schema único do sistema novo (decidido pelo Juliano em 10/12/2026): tabelas de controle e,
+# no futuro, as procedures refeitas. Nada do sistema fica no dbo.
+SCHEMA = "bpm_lite"
 
 # Nomes estáveis para índices e constraints, para as migrações não variarem por banco.
 _CONVENCAO_NOMES = {
@@ -28,15 +30,13 @@ class BancoNaoConfigurado(RuntimeError):
     pass
 
 
-@lru_cache
-def get_engine() -> Engine:
-    url = get_settings().database_url
-    if url is None:
-        raise BancoNaoConfigurado("Defina BPM_DATABASE_URL no .env")
-    return create_engine(url.get_secret_value(), pool_pre_ping=True, fast_executemany=True)
+def criar_engine(url: str) -> Engine:
+    opcoes: dict[str, Any] = {"pool_pre_ping": True}
+    if make_url(url).get_backend_name() == "mssql":
+        opcoes["fast_executemany"] = True  # só existe no pyodbc
+    return create_engine(url, **opcoes)
 
 
-def get_session() -> Iterator[Session]:
-    fabrica = sessionmaker(bind=get_engine(), expire_on_commit=False)
-    with fabrica() as sessao:
-        yield sessao
+def fabrica_de_sessoes(url: str) -> sessionmaker[Session]:
+    """Cada repositório abre uma sessão curta por operação (`with fabrica.begin()`)."""
+    return sessionmaker(bind=criar_engine(url), expire_on_commit=False)

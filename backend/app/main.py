@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -11,7 +12,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.api import admin, auth, construtor, deps, pedidos, processos, suporte
 from app.config import Ambiente, Settings, get_settings
-from app.infra.db import BancoNaoConfigurado
+from app.infra.db import BancoNaoConfigurado, fabrica_de_sessoes
 from app.infra.exemplos import funcoes_exemplo, processos_exemplo, usuarios_exemplo
 from app.infra.logs import configurar_logs
 from app.infra.okta import criar_oauth
@@ -27,7 +28,7 @@ def completar_exemplos() -> None:
     o processo, as pessoas e as funções que faltam. Nada que já está lá é mudado."""
     for p in processos_exemplo():
         processos._repo.incluir_exemplo(p)
-    usuarios = deps._repo_memoria
+    usuarios = deps._repo_usuarios
     logins = {u.login for u in usuarios.listar()}
     for u in usuarios_exemplo():
         if u.login not in logins:
@@ -48,7 +49,7 @@ async def conferir_prazos(arquivo: ArquivoDados | None) -> None:
             mudaram = processos.vencer_prazos(
                 processos._repo,
                 processos._catalogo,
-                deps._repo_memoria,
+                deps._repo_usuarios,
                 deps._repo_funcoes,
             )
             if mudaram:
@@ -59,13 +60,18 @@ async def conferir_prazos(arquivo: ArquivoDados | None) -> None:
             _log.exception("erro ao conferir prazos")
 
 
-def arquivo_do_prototipo(caminho: str) -> ArquivoDados:
-    """Os repositórios em memória que vão para o arquivo (lidos na hora: os testes os trocam)."""
+def arquivo_do_prototipo(caminho: str, com_banco: bool = False) -> ArquivoDados:
+    """Os repositórios em memória que vão para o arquivo (lidos na hora: os testes os trocam).
+    Com banco, usuários e funções ficam de fora: estão no schema bpm_lite."""
+    no_banco: dict[str, Callable[[], Any]] = (
+        {}
+        if com_banco
+        else {"usuarios": lambda: deps._repo_usuarios, "funcoes": lambda: deps._repo_funcoes}
+    )
     return ArquivoDados(
         caminho,
         {
-            "usuarios": lambda: deps._repo_memoria,
-            "funcoes": lambda: deps._repo_funcoes,
+            **no_banco,
             "acessos": lambda: deps._log_acessos,
             "avisos": lambda: deps._avisos,
             "anexos": lambda: deps._anexos,
@@ -80,7 +86,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configurar_logs()
 
-    arquivo = arquivo_do_prototipo(settings.arquivo_dados) if settings.guardar_em_arquivo else None
+    if settings.database_url is not None:
+        deps.usar_banco(fabrica_de_sessoes(settings.database_url.get_secret_value()))
+    arquivo = (
+        arquivo_do_prototipo(settings.arquivo_dados, com_banco=settings.database_url is not None)
+        if settings.guardar_em_arquivo
+        else None
+    )
 
     @asynccontextmanager
     async def ciclo(_app: FastAPI) -> AsyncIterator[None]:

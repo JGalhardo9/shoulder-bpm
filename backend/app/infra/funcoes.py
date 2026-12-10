@@ -6,8 +6,15 @@ processo, cada raia é uma função; as atividades da raia vão para os membros 
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Protocol
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload, sessionmaker
+
+from app.infra.modelos import FuncaoBanco, FuncaoMembro
 
 
 def agora() -> datetime:
@@ -46,6 +53,45 @@ def _nome_limpo(nome: str) -> str:
     return nome
 
 
+def _id_livre(nome: str, usados: Iterable[str]) -> str:
+    usados = set(usados)
+    base = _slug(nome)
+    fid = base
+    for n in range(2, 1000):
+        if fid not in usados:
+            break
+        fid = f"{base}_{n}"
+    return fid
+
+
+def _conferir_nome_livre(
+    nome: str, existentes: Iterable[tuple[str, str]], exceto: str | None
+) -> None:
+    """`existentes`: pares (id, nome) das funções que já existem."""
+    if any(n.lower() == nome.lower() and fid != exceto for fid, n in existentes):
+        raise RegraFuncaoViolada(f"Já existe a função “{nome}”.")
+
+
+class RepositorioFuncoes(Protocol):
+    def incluir_exemplo(self, f: Funcao) -> None: ...
+    def listar(self) -> list[Funcao]: ...
+    def obter(self, funcao_id: str) -> Funcao | None: ...
+    def membros(self, funcao_id: str) -> tuple[str, ...]: ...
+    def criar(
+        self, nome: str, membros: tuple[str, ...], por: str, tem_subfuncao: bool = False
+    ) -> Funcao: ...
+    def atualizar(
+        self,
+        funcao_id: str,
+        nome: str,
+        membros: tuple[str, ...],
+        tem_subfuncao: bool | None = None,
+    ) -> Funcao: ...
+    def remover(self, funcao_id: str) -> None: ...
+    def definir_da_pessoa(self, login: str, funcao_ids: tuple[str, ...]) -> None: ...
+    def tirar_pessoa(self, login: str) -> None: ...
+
+
 class RepositorioFuncoesMemoria:
     """Protótipo: funções na memória da API."""
 
@@ -68,20 +114,14 @@ class RepositorioFuncoesMemoria:
         return f.membros if f else ()
 
     def _nome_livre(self, nome: str, exceto: str | None = None) -> None:
-        if any(f.nome.lower() == nome.lower() and f.id != exceto for f in self._funcoes.values()):
-            raise RegraFuncaoViolada(f"Já existe a função “{nome}”.")
+        _conferir_nome_livre(nome, ((f.id, f.nome) for f in self._funcoes.values()), exceto)
 
     def criar(
         self, nome: str, membros: tuple[str, ...], por: str, tem_subfuncao: bool = False
     ) -> Funcao:
         nome = _nome_limpo(nome)
         self._nome_livre(nome)
-        base = _slug(nome)
-        fid = base
-        for n in range(2, 1000):
-            if fid not in self._funcoes:
-                break
-            fid = f"{base}_{n}"
+        fid = _id_livre(nome, self._funcoes)
         f = Funcao(
             id=fid,
             nome=nome,
@@ -129,3 +169,128 @@ class RepositorioFuncoesMemoria:
         """Quem perde o acesso sai de todas as funções."""
         for f in self._funcoes.values():
             f.membros = tuple(m for m in f.membros if m != login)
+
+
+def _utc(d: datetime) -> datetime:
+    return d.replace(tzinfo=UTC) if d.tzinfo is None else d
+
+
+class RepositorioFuncoesSql:
+    """Funções no schema bpm_lite (tabelas Funcao e FuncaoMembro), com as regras da memória."""
+
+    def __init__(self, sessoes: sessionmaker[Session]) -> None:
+        self._sessoes = sessoes
+
+    @staticmethod
+    def _funcao(f: FuncaoBanco) -> Funcao:
+        return Funcao(
+            id=f.id,
+            nome=f.nome,
+            membros=tuple(sorted(m.login for m in f.membros)),
+            tem_subfuncao=f.tem_subfuncao,
+            criada_por=f.criada_por,
+            criada_em=_utc(f.criada_em),
+        )
+
+    @staticmethod
+    def _todas(s: Session) -> list[FuncaoBanco]:
+        return list(s.scalars(select(FuncaoBanco).options(selectinload(FuncaoBanco.membros))))
+
+    @staticmethod
+    def _trocar_membros(f: FuncaoBanco, logins: Iterable[str]) -> None:
+        """Mexe só em quem entra e em quem sai (apagar e incluir a mesma chave dá conflito)."""
+        novos = set(logins)
+        f.membros = [m for m in f.membros if m.login in novos]
+        atuais = {m.login for m in f.membros}
+        f.membros.extend(FuncaoMembro(login=login) for login in sorted(novos - atuais))
+
+    def incluir_exemplo(self, f: Funcao) -> None:
+        with self._sessoes.begin() as s:
+            if s.get(FuncaoBanco, f.id) is None:
+                linha = FuncaoBanco(
+                    id=f.id, nome=f.nome, tem_subfuncao=f.tem_subfuncao, criada_por=f.criada_por
+                )
+                self._trocar_membros(linha, f.membros)
+                s.add(linha)
+
+    def listar(self) -> list[Funcao]:
+        with self._sessoes() as s:
+            funcoes = [self._funcao(f) for f in self._todas(s)]
+        return sorted(funcoes, key=lambda f: f.nome.lower())
+
+    def obter(self, funcao_id: str) -> Funcao | None:
+        with self._sessoes() as s:
+            f = s.get(FuncaoBanco, funcao_id)
+            return self._funcao(f) if f else None
+
+    def membros(self, funcao_id: str) -> tuple[str, ...]:
+        with self._sessoes() as s:
+            logins = s.scalars(
+                select(FuncaoMembro.login).where(FuncaoMembro.funcao_id == funcao_id)
+            )
+            return tuple(sorted(logins))
+
+    def criar(
+        self, nome: str, membros: tuple[str, ...], por: str, tem_subfuncao: bool = False
+    ) -> Funcao:
+        nome = _nome_limpo(nome)
+        with self._sessoes.begin() as s:
+            todas = self._todas(s)
+            _conferir_nome_livre(nome, ((f.id, f.nome) for f in todas), None)
+            linha = FuncaoBanco(
+                id=_id_livre(nome, (f.id for f in todas)),
+                nome=nome,
+                tem_subfuncao=tem_subfuncao,
+                criada_por=por,
+                criada_em=datetime.now(UTC).replace(tzinfo=None),
+            )
+            self._trocar_membros(linha, membros)
+            s.add(linha)
+            s.flush()
+            return self._funcao(linha)
+
+    def atualizar(
+        self,
+        funcao_id: str,
+        nome: str,
+        membros: tuple[str, ...],
+        tem_subfuncao: bool | None = None,
+    ) -> Funcao:
+        with self._sessoes.begin() as s:
+            todas = self._todas(s)
+            linha = next((f for f in todas if f.id == funcao_id), None)
+            if linha is None:
+                raise FuncaoNaoEncontrada
+            nome = _nome_limpo(nome)
+            _conferir_nome_livre(nome, ((f.id, f.nome) for f in todas), funcao_id)
+            linha.nome = nome
+            self._trocar_membros(linha, membros)
+            if tem_subfuncao is not None:
+                linha.tem_subfuncao = tem_subfuncao
+            s.flush()
+            return self._funcao(linha)
+
+    def remover(self, funcao_id: str) -> None:
+        with self._sessoes.begin() as s:
+            linha = s.get(FuncaoBanco, funcao_id)
+            if linha is None:
+                raise FuncaoNaoEncontrada
+            s.delete(linha)
+
+    def definir_da_pessoa(self, login: str, funcao_ids: tuple[str, ...]) -> None:
+        with self._sessoes.begin() as s:
+            todas = self._todas(s)
+            if set(funcao_ids) - {f.id for f in todas}:
+                raise FuncaoNaoEncontrada
+            for f in todas:
+                logins = {m.login for m in f.membros}
+                if f.id in funcao_ids:
+                    logins.add(login)
+                else:
+                    logins.discard(login)
+                self._trocar_membros(f, logins)
+
+    def tirar_pessoa(self, login: str) -> None:
+        with self._sessoes.begin() as s:
+            for f in self._todas(s):
+                self._trocar_membros(f, (m.login for m in f.membros if m.login != login))
