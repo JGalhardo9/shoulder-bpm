@@ -336,16 +336,26 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
           <>
             <Card className="gap-5 p-0">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
-                <Segmentado<Filtro>
-                  rotulo="Filtrar por função"
-                  valor={filtro}
-                  aoMudar={setFiltro}
-                  opcoes={[
-                    { valor: "todos", rotulo: "Todos", contagem: contagem("todos") },
-                    ...funcoes.map((f) => ({ valor: f.id, rotulo: f.nome, contagem: contagem(f.id) })),
-                    { valor: SEM_FUNCAO, rotulo: "Sem função", contagem: contagem(SEM_FUNCAO) },
-                  ]}
-                />
+                <div className="flex items-center gap-2">
+                  <Select value={filtro} onValueChange={setFiltro}>
+                    <SelectTrigger className="h-9 w-64" aria-label="Filtrar por função">
+                      <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        <span className="text-muted-foreground">Função:</span>
+                        <SelectValue />
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent className="max-h-80">
+                      <SelectItem value="todos">Todas ({contagem("todos")})</SelectItem>
+                      {funcoes.map((f) => (
+                        <SelectItem key={f.id} value={f.id}>{f.nome} ({contagem(f.id)})</SelectItem>
+                      ))}
+                      <SelectItem value={SEM_FUNCAO}>Sem função ({contagem(SEM_FUNCAO)})</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {filtro !== "todos" && (
+                    <Button variant="ghost" size="sm" onClick={() => setFiltro("todos")}>Limpar</Button>
+                  )}
+                </div>
                 <div className="relative w-full sm:w-72">
                   <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input aria-label="Buscar usuário" placeholder="Buscar por nome ou e-mail" className="pl-9" value={busca} onChange={(e) => setBusca(e.target.value)} />

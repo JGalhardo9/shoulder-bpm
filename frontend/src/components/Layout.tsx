@@ -153,8 +153,8 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
     { rotulo: "Protocolos", para: "/admin/protocolos", icone: FileSearch },
     { rotulo: "Usuários", para: "/admin/usuarios", icone: Users },
     { rotulo: "Construtor", para: "/admin/construtor", icone: Workflow },
-    { rotulo: "Fontes de dados", para: "/admin/catalogo", icone: Database },
     { rotulo: "Fila de atenção", para: "/admin/atencao", icone: ShieldAlert, contagem: atencao },
+    { rotulo: "Fontes de dados", para: "/admin/catalogo", icone: Database },
     { rotulo: "Log de acessos", para: "/admin/acessos", icone: ClipboardList },
   ];
   const itens = naAdmin ? admin : workspace;

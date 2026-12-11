@@ -5,7 +5,6 @@ import {
   CircleAlert,
   CircleCheck,
   Clock,
-  Copy,
   ExternalLink,
   Info,
   RotateCw,
@@ -36,28 +35,6 @@ const ALERTA: Record<AlertaSuporte["nivel"], { icone: LucideIcon; cor: string }>
   atencao: { icone: TriangleAlert, cor: "border-amber-200 bg-amber-50 text-amber-900" },
   info: { icone: Info, cor: "border-border bg-muted/50 text-foreground" },
 };
-
-/** Texto simples com o resumo do pedido, para colar num chamado ou numa conversa. */
-function resumoEmTexto(s: Suporte) {
-  const p = s.pedido;
-  const linhas = [
-    `Protocolo #${p.protocolo} · ${p.processo} ${p.nome_processo} (versão ${s.rotulo_versao || s.versao})`,
-    `Aberto por ${p.solicitante} (${s.solicitante_login}) em ${quando(p.criada_em)}`,
-    `Situação: ${p.situacao}`,
-  ];
-  if (s.atual) linhas.push(`Com: ${s.atual.responsaveis.map((r) => r.nome).join(", ") || "ninguém"} desde ${quando(s.atual.desde)}`);
-  for (const a of s.alertas) linhas.push(`! ${a.titulo}${a.detalhe ? `: ${a.detalhe}` : ""}`);
-  linhas.push("", "Formulário:");
-  for (const c of s.campos.filter((c) => c.visivel)) linhas.push(`- ${c.rotulo}: ${c.valor}${c.erro ? `  [${c.erro}]` : ""}`);
-  if (s.execucoes.length) {
-    linhas.push("", "Automações:");
-    for (const x of s.execucoes) {
-      linhas.push(`- ${quando(x.em)} ${x.procedure}: ${x.sucesso ? "ok" : `ERRO ${x.erro}`}`);
-      linhas.push(`  ${Object.entries(x.parametros).map(([k, v]) => `${k}=${v}`).join(", ")}`);
-    }
-  }
-  return linhas.join("\n");
-}
 
 function Dado({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
   return (
@@ -142,14 +119,6 @@ export default function ProtocoloSuporte() {
   const errosForm = s.campos.filter((c) => c.erro).length;
   const falhas = s.execucoes.filter((x) => !x.sucesso).length;
 
-  const copiar = async () => {
-    try {
-      await navigator.clipboard.writeText(resumoEmTexto(s));
-      toast.success("Resumo copiado. É só colar no chamado.");
-    } catch {
-      toast.error("O navegador não deixou copiar.");
-    }
-  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -169,7 +138,6 @@ export default function ProtocoloSuporte() {
                 <Link to={`/admin/atencao?protocolo=${p.protocolo}`}><RotateCw /> Reexecutar na Fila de atenção</Link>
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={copiar}><Copy /> Copiar resumo</Button>
             {s.pedido.pode_cancelar && (
               <Button variant="outline" size="sm" onClick={() => setCancelando(true)}
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive">

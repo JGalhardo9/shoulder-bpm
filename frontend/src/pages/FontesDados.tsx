@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, CircleOff, Database, FlaskConical, Loader2, Play, RefreshCw, Search, TriangleAlert } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight,  FlaskConical, Loader2, Play, RefreshCw, Search, TriangleAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -6,7 +6,6 @@ import { api, type AtualizacaoFontes, type Fontes, type MudancaFonte, type Objet
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/avisos";
 import { Card, Checkbox, Input, Label, Skeleton, Textarea } from "@/components/ui/basicos";
-import { Segmentado } from "@/components/ui/escolhas";
 import {
   Dialog,
   DialogContent,
@@ -17,7 +16,7 @@ import {
   SelectValue,
   SheetContent,
 } from "@/components/ui/sobreposicoes";
-import { CabecalhoPagina, Vazio } from "@/pages/visual";
+import { CabecalhoPagina } from "@/pages/visual";
 import { cn } from "@/lib/utils";
 
 const formatoData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
@@ -104,7 +103,7 @@ export default function FontesDados() {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [tipo, setTipo] = useState<"todos" | ObjetoFonte["objeto"]>("todos");
-  const [grupo, setGrupo] = useState<string>("todos");
+  const [grupo, setGrupo] = useState<string | null>(null);
   const [copias, setCopias] = useState(false);
   const [aberto, setAberto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -150,26 +149,28 @@ export default function FontesDados() {
       (copias || !o.copia) &&
       (tipo === "todos" || o.objeto === tipo) &&
       (filtro === "todos" || (filtro === "habilitados") === o.habilitada) &&
-      (ignorarGrupo || grupo === "todos" || grupoDe(o) === grupo) &&
+      (ignorarGrupo || busca.trim() !== "" || grupoDe(o) === grupoAtual) &&
       (!termo || `${o.nome} ${o.descricao}`.toLowerCase().includes(termo))
     );
   };
 
-  const visiveis = objetos.filter((o) => passaFiltros(o));
-  const grupos = useMemo(() => {
-    const mapa = new Map<string, ObjetoFonte[]>();
-    for (const o of visiveis) mapa.set(grupoDe(o), [...(mapa.get(grupoDe(o)) ?? []), o]);
-    return [...mapa.entries()].sort(([a], [b]) => (a === GERAIS ? 1 : b === GERAIS ? -1 : a.localeCompare(b)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dados, busca, filtro, tipo, grupo, copias]);
-
-  // a coluna de processos: todos os grupos, com quantos passam nos outros filtros
-  const menuGrupos = useMemo(() => {
+  // blocos: um por processo (prefixo), com quantos objetos passam nos filtros
+  const blocos = useMemo(() => {
     const todos = [...new Set(objetos.filter((o) => copias || !o.copia).map(grupoDe))];
     todos.sort((a, b) => (a === GERAIS ? 1 : b === GERAIS ? -1 : a.localeCompare(b)));
-    return todos.map((g) => ({ g, n: objetos.filter((o) => grupoDe(o) === g && passaFiltros(o, true)).length }));
+    return todos.map((g) => {
+      const doGrupo = objetos.filter((o) => grupoDe(o) === g && (copias || !o.copia));
+      return {
+        g,
+        total: doGrupo.length,
+        ligados: doGrupo.filter((o) => o.habilitada).length,
+        problema: doGrupo.some((o) => (!o.habilitada && o.usado_em.length > 0) || (o.habilitada && o.copia)),
+      };
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dados, busca, filtro, tipo, copias]);
+  }, [dados, copias]);
+  const grupoAtual = grupo ?? blocos[0]?.g ?? GERAIS;
+  const visiveis = objetos.filter((o) => passaFiltros(o));
 
   /** Leva até objetos: limpa o que esconderia, escolhe o grupo e destaca (abre se for um só). */
   const irPara = (nomes: string[], abrir = false) => {
@@ -179,8 +180,7 @@ export default function FontesDados() {
     setFiltro("todos");
     setTipo("todos");
     if (alvos.some((o) => o.copia)) setCopias(true);
-    const gs = new Set(alvos.map(grupoDe));
-    setGrupo(gs.size === 1 ? [...gs][0] : "todos");
+    setGrupo(grupoDe(alvos[0]));
     setDestaque(nomes);
     if (abrir && nomes.length === 1) window.setTimeout(() => setAberto(nomes[0]), 450);
   };
@@ -263,20 +263,8 @@ export default function FontesDados() {
   };
 
   const objetoAberto = objetos.find((o) => o.nome === aberto) ?? null;
-  const semCopias = objetos.filter((o) => copias || !o.copia);
   const nCopias = objetos.filter((o) => o.copia).length;
-  const resumo = [
-    { rotulo: "No banco", valor: semCopias.length, icone: Database, cor: "text-foreground", aoClicar: () => setFiltro("todos") },
-    { rotulo: "Habilitados", valor: semCopias.filter((o) => o.habilitada).length, icone: CheckCircle2, cor: "text-emerald-600", aoClicar: () => setFiltro("habilitados") },
-    { rotulo: "Desabilitados", valor: semCopias.filter((o) => !o.habilitada).length, icone: CircleOff, cor: "text-zinc-500", aoClicar: () => setFiltro("desabilitados") },
-    {
-      rotulo: "Precisam de atenção",
-      valor: problemas.length,
-      icone: TriangleAlert,
-      cor: problemas.length ? "text-amber-600" : "text-zinc-400",
-      aoClicar: () => document.getElementById("fontes-atencao")?.scrollIntoView({ behavior: "smooth", block: "center" }),
-    },
-  ];
+  const semCopias = objetos.filter((o) => !o.copia);
 
   return (
     <div className="flex flex-col gap-6">
@@ -297,28 +285,16 @@ export default function FontesDados() {
 
       {erro && <p className="aviso-erro">{erro}</p>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {resumo.map((r) => (
-          <button
-            key={r.rotulo}
-            type="button"
-            onClick={r.aoClicar}
-            className="group flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-zinc-300 hover:shadow-md"
-          >
-            <span className={cn("flex size-9 items-center justify-center rounded-lg bg-muted", r.cor)}>
-              <r.icone className="size-[18px]" />
-            </span>
-            <span className="flex flex-col">
-              <span className="text-2xl leading-none font-semibold tabular-nums">{dados ? r.valor : "–"}</span>
-              <span className="text-xs text-muted-foreground">{r.rotulo}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+      {dados && (
+        <p className="-mt-3 text-sm text-muted-foreground">
+          {semCopias.length} objetos no banco · {semCopias.filter((o) => o.habilitada).length} habilitados
+          {nCopias > 0 && ` · ${nCopias} cópias ocultas`}
+        </p>
+      )}
 
       {problemas.length > 0 && (
-        <Card id="fontes-atencao" className="gap-0 overflow-hidden p-0">
-          <div className="flex items-center gap-2 border-b border-border bg-amber-50/60 px-5 py-3">
+        <Card id="fontes-atencao" className="gap-0 overflow-hidden border-amber-200 p-0">
+          <div className="flex items-center gap-2 bg-amber-50/70 px-5 py-2.5">
             <TriangleAlert className="size-4 text-amber-600" />
             <h2 className="text-sm font-semibold">Precisa de atenção</h2>
             <span className="rounded-full bg-amber-100 px-2 text-xs font-semibold text-amber-800">{problemas.length}</span>
@@ -326,19 +302,14 @@ export default function FontesDados() {
           <ul className="divide-y divide-border">
             {problemas.map((p) => (
               <li key={p.id}>
-                <button
-                  type="button"
-                  onClick={p.ir}
-                  className="group flex w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-secondary/60"
-                >
+                <button type="button" onClick={p.ir}
+                  className="group flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors hover:bg-secondary/60">
                   <span className={cn("size-2 shrink-0 rounded-full", p.nivel === "erro" ? "bg-red-500" : "bg-amber-500")} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{p.titulo}</span>
                     <span className="truncate text-xs text-muted-foreground">{p.texto}</span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-marca opacity-70 transition-opacity group-hover:opacity-100">
-                    {p.acao} <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </span>
+                  <ArrowRight className="size-4 shrink-0 text-marca opacity-50 transition-all group-hover:translate-x-0.5 group-hover:opacity-100" />
                 </button>
               </li>
             ))}
@@ -346,134 +317,102 @@ export default function FontesDados() {
         </Card>
       )}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[240px_1fr]">
-        <Card className="gap-0 p-2 lg:sticky lg:top-4">
-          <span className="px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">Processos</span>
-          <nav aria-label="Processos" className="flex flex-col gap-0.5">
-            {[{ g: "todos", n: objetos.filter((o) => passaFiltros(o, true)).length }, ...menuGrupos].map(({ g, n }) => {
-              const ativo = grupo === g;
-              const info = g === "todos" ? { codigo: "Todos", nome: "" } : nomeDoGrupo(g);
-              return (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => setGrupo(g)}
-                  className={cn(
-                    "relative flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
-                    ativo ? "text-marca" : "text-foreground hover:bg-muted",
-                  )}
-                >
-                  {ativo && (
-                    <motion.span layoutId="fontes-grupo" className="absolute inset-0 rounded-lg bg-primary/10" transition={{ type: "spring", stiffness: 400, damping: 34 }} />
-                  )}
-                  <span className="relative flex min-w-0 flex-1 flex-col">
-                    <span className="font-semibold">{info.codigo}</span>
-                    {info.nome && <span className="truncate text-[11px] text-muted-foreground">{info.nome}</span>}
-                  </span>
-                  <span className="relative text-xs text-muted-foreground tabular-nums">{n}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </Card>
+      {dados === null && !erro && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+        </div>
+      )}
 
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card className="flex-row flex-wrap items-center gap-3 p-3">
-            <div className="relative min-w-56 flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input aria-label="Buscar" placeholder="Buscar por nome ou descrição" className="pl-9" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            </div>
-            <Segmentado<Filtro>
-              rotulo="Situação"
-              valor={filtro}
-              aoMudar={setFiltro}
-              opcoes={[
-                { valor: "todos", rotulo: "Todos" },
-                { valor: "habilitados", rotulo: "Habilitados" },
-                { valor: "desabilitados", rotulo: "Desabilitados" },
-              ]}
-            />
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tipo de objeto">
-              {(["todos", "proc", "view", "tabela", "funcao"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  aria-pressed={tipo === t}
-                  onClick={() => setTipo(t)}
-                  className={cn(
-                    "rounded-full px-3 py-1 text-xs font-semibold ring-1 transition-colors",
-                    tipo === t ? "bg-foreground text-background ring-foreground" : "bg-card text-muted-foreground ring-border hover:text-foreground hover:ring-zinc-300",
-                  )}
-                >
-                  {t === "todos" ? "Todos os tipos" : OBJETO[t]}
-                </button>
-              ))}
-            </div>
-            {nCopias > 0 && (
-              <Label className="flex cursor-pointer items-center gap-2 text-xs font-normal text-muted-foreground">
-                <Checkbox checked={copias} onCheckedChange={(v) => setCopias(v === true)} />
-                Mostrar cópias ({nCopias})
-              </Label>
-            )}
-          </Card>
-
-          {dados === null && !erro && (
-            <Card className="gap-3 p-5">
-              {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-4" style={{ width: `${40 + ((i * 13) % 45)}%` }} />)}
-            </Card>
-          )}
-          {dados !== null && visiveis.length === 0 && <Vazio icone={Database} titulo="Nada encontrado">Mude a busca ou os filtros.</Vazio>}
-
-          {grupos.map(([g, itens]) => {
+      {/* um bloco por processo */}
+      {dados && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" role="tablist" aria-label="Processos">
+          {blocos.map(({ g, total, ligados, problema }) => {
             const info = nomeDoGrupo(g);
-            const ligados = itens.filter((o) => o.habilitada).length;
+            const ativo = !busca.trim() && g === grupoAtual;
             return (
-              <Card key={g} className="gap-0 overflow-hidden p-0">
-                <div className="flex flex-wrap items-center gap-3 border-b border-border bg-muted/40 px-5 py-3">
-                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-xs font-bold text-marca">{info.codigo}</span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{info.nome}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {itens.length} {itens.length === 1 ? "objeto" : "objetos"} · {ligados} habilitado{ligados === 1 ? "" : "s"}
-                  </span>
-                </div>
-                <ul className="divide-y divide-border/70">
-                  {itens.map((o) => {
-                    const realce = destaque.includes(o.nome);
-                    return (
-                      <li
-                        key={o.nome}
-                        id={`fonte-${o.nome}`}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setAberto(o.nome)}
-                        onKeyDown={(e) => e.key === "Enter" && setAberto(o.nome)}
-                        className={cn(
-                          "group grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-3 transition-all outline-none hover:bg-secondary/60 focus-visible:bg-secondary/60",
-                          realce && "bg-amber-50 ring-2 ring-amber-300 ring-inset",
-                        )}
-                      >
-                        <Chave ligada={o.habilitada} ocupada={ocupado === o.nome} rotulo={`Habilitar ${o.nome}`} aoMudar={() => ligarDesligar(o)} />
-                        <div className={cn("flex min-w-0 flex-col gap-0.5", !o.habilitada && "opacity-60")}>
-                          <span className="flex min-w-0 items-center gap-2">
-                            <code className="truncate font-mono text-[13px] font-semibold">{o.nome}</code>
-                            {o.copia && <span className="rounded bg-zinc-100 px-1.5 py-px text-[10px] font-semibold text-zinc-600 ring-1 ring-zinc-200">Cópia</span>}
-                          </span>
-                          <span className="truncate text-xs text-muted-foreground">{o.descricao}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="hidden w-14 text-right text-[11px] font-medium text-muted-foreground sm:inline">{OBJETO[o.objeto]}</span>
-                          <SeloUso uso={o.tipo} />
-                          <ChevronRight className="size-4 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100" />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
+              <button key={g} type="button" role="tab" aria-selected={ativo}
+                onClick={() => { setBusca(""); setGrupo(g); }}
+                className={cn(
+                  "relative flex flex-col gap-1 rounded-xl border bg-card p-4 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md",
+                  ativo ? "border-primary ring-2 ring-primary/20" : "border-border hover:border-zinc-300",
+                )}>
+                {problema && <span className="absolute top-3 right-3 size-2 rounded-full bg-amber-500" title="Precisa de atenção" />}
+                <span className={cn("text-lg font-semibold tracking-tight", ativo && "text-marca")}>{info.codigo}</span>
+                <span className="line-clamp-2 min-h-8 text-xs leading-4 text-muted-foreground">{info.nome}</span>
+                <span className="mt-1 text-[11px] font-medium text-muted-foreground tabular-nums">{ligados}/{total} habilitados</span>
+              </button>
             );
           })}
         </div>
-      </div>
+      )}
+
+      {dados && (
+        <Card className="gap-0 overflow-hidden p-0">
+          <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-3">
+            <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
+              {busca.trim() ? `Busca em todos os processos` : `${nomeDoGrupo(grupoAtual).codigo} · ${nomeDoGrupo(grupoAtual).nome}`}
+            </h2>
+            <div className="relative w-full max-w-64">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Buscar" placeholder="Buscar em todos" className="h-9 pl-9" value={busca} onChange={(e) => setBusca(e.target.value)} />
+            </div>
+            <Select value={filtro} onValueChange={(v) => setFiltro(v as Filtro)}>
+              <SelectTrigger className="h-9 w-48" aria-label="Situação"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todas as situações</SelectItem>
+                <SelectItem value="habilitados">Habilitados</SelectItem>
+                <SelectItem value="desabilitados">Desabilitados</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={tipo} onValueChange={(v) => setTipo(v as typeof tipo)}>
+              <SelectTrigger className="h-9 w-40" aria-label="Tipo de objeto"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos os tipos</SelectItem>
+                {(["proc", "view", "tabela", "funcao"] as const).map((t) => <SelectItem key={t} value={t}>{OBJETO[t]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {nCopias > 0 && (
+              <Label className="flex cursor-pointer items-center gap-2 text-xs font-normal text-muted-foreground">
+                <Checkbox checked={copias} onCheckedChange={(v) => setCopias(v === true)} /> Cópias
+              </Label>
+            )}
+          </div>
+
+          {visiveis.length === 0 ? (
+            <p className="px-5 py-10 text-center text-sm text-muted-foreground">Nada encontrado com esses filtros.</p>
+          ) : (
+            <ul className="divide-y divide-border/70">
+              {visiveis.map((o) => {
+                const realce = destaque.includes(o.nome);
+                return (
+                  <li key={o.nome} id={`fonte-${o.nome}`} role="button" tabIndex={0}
+                    onClick={() => setAberto(o.nome)}
+                    onKeyDown={(e) => e.key === "Enter" && setAberto(o.nome)}
+                    className={cn(
+                      "group grid cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-4 px-5 py-3 transition-all outline-none hover:bg-secondary/60 focus-visible:bg-secondary/60",
+                      realce && "bg-amber-50 ring-2 ring-amber-300 ring-inset",
+                    )}>
+                    <Chave ligada={o.habilitada} ocupada={ocupado === o.nome} rotulo={`Habilitar ${o.nome}`} aoMudar={() => ligarDesligar(o)} />
+                    <div className={cn("flex min-w-0 flex-col gap-0.5", !o.habilitada && "opacity-60")}>
+                      <span className="flex min-w-0 items-center gap-2">
+                        <code className="truncate font-mono text-[13px] font-semibold">{o.nome}</code>
+                        {o.copia && <span className="rounded bg-zinc-100 px-1.5 py-px text-[10px] font-semibold text-zinc-600 ring-1 ring-zinc-200">Cópia</span>}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {busca.trim() && `${nomeDoGrupo(grupoDe(o)).codigo} · `}{OBJETO[o.objeto]} · {o.descricao}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <SeloUso uso={o.tipo} />
+                      <ChevronRight className="size-4 text-muted-foreground opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100" />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <Dialog open={objetoAberto !== null} onOpenChange={(v) => !v && setAberto(null)}>
         {objetoAberto && (
