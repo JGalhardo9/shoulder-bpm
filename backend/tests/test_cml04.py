@@ -118,6 +118,9 @@ def test_troca_com_100_por_cento_passa_pela_aprovacao_e_gera_o_vale(
     assert inst.dados["cliente_nome"] == "ADRIANA FONSECA MELO"
     assert inst.dados["valor_bonus"] == 919.9
     assert inst.etapa_atual == "aprovar"
+    # esperando a aprovação: só ela aparece, as próximas (vale, fim) ainda não
+    etapas = c.get(f"/api/pedidos/{protocolo}").json()["etapas"]
+    assert [(e["id"], e["estado"]) for e in etapas] == [("aprovar", "atual")]
 
     r = _decidir(c, "igor.santos", protocolo, "aprovado", dados={"observacao_aprovacao": "Ok."})
     assert r.status_code == 200, r.text
@@ -128,15 +131,22 @@ def test_troca_com_100_por_cento_passa_pela_aprovacao_e_gera_o_vale(
     assert inst.dados["codigo_vale"] == f"VT{''.join(ch for ch in protocolo if ch.isdigit())}"
     assert "R$ 919,90" in inst.dados["mensagem_vale"]
     assert inst.execucoes[-1].parametros["@cpf_troca"] == "000.000.011-01"
+    etapas = c.get(f"/api/pedidos/{protocolo}").json()["etapas"]
+    assert [e["estado"] for e in etapas] == ["feito", "feito", "feito"]  # aprovar, vale e fim
 
 
 def test_troca_com_bonus_menor_termina_sem_aprovacao(
     c: TestClient, procs: RepositorioProcessosMemoria
 ) -> None:
-    inst = _pedido(procs, _enviar(c, {**TROCA, "percentual_bonus": "30", "adiciona_frete": "S"}))
+    protocolo = _enviar(c, {**TROCA, "percentual_bonus": "30", "adiciona_frete": "S"})
+    inst = _pedido(procs, protocolo)
     assert inst.status == "concluida" and not inst.tarefas and not inst.execucoes
     assert inst.dados["valor_bonus"] == 275.97
     assert "codigo_vale" not in inst.dados
+    # a página do pedido só mostra o caminho percorrido: nada de aprovação nem de vale
+    etapas = c.get(f"/api/pedidos/{protocolo}").json()["etapas"]
+    assert [e["tipo"] for e in etapas] == ["fim"]
+    assert all(e["estado"] == "feito" for e in etapas)
 
 
 def test_troca_sem_apertar_o_calculo_nao_envia(c: TestClient) -> None:

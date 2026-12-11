@@ -9,8 +9,10 @@ parâmetros e nomes conferidos — nunca ALTER, nunca escrita em dbo (ver CLAUDE
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
+
+from app.catalogo.fontes import ItemCatalogo, RepositorioCatalogoMemoria, eh_copia
 
 Linha = dict[str, Any]
 
@@ -784,6 +786,67 @@ PROCEDURES: dict[str, ProcedureSimulada] = {
 }
 
 
+def _nada(_p: Mapping[str, Any]) -> list[Linha]:
+    return []
+
+
+# Objetos que também existem no banco simulado, mas não vêm habilitados: cópias de backup e
+# teste (ficam ocultas na tela) e um prefixo com a letra O no lugar do zero, como no banco real.
+EXTRAS_DO_BANCO: dict[str, ProcedureSimulada] = {
+    p.nome: p
+    for p in [
+        ProcedureSimulada(
+            "CML01_ALTERAR_VENDEDOR_VENDA_NEW_BKP",
+            "acao",
+            "Cópia de backup da troca de vendedora",
+            ("@protocolo", "@registro", "@vendedora_nova"),
+            _nada,
+        ),
+        ProcedureSimulada(
+            "TIC01_LIBERA_ACESSOS_TESTE",
+            "acao",
+            "Cópia de teste da liberação de acessos",
+            ("@protocolo", "@cpf"),
+            _nada,
+        ),
+        ProcedureSimulada(
+            "TIC01_LISTA_FILIAIS_DEV",
+            "lista",
+            "Cópia de desenvolvimento da lista de filiais",
+            ("@tipo_funcionario",),
+            _nada,
+            ("id", "rotulo"),
+        ),
+        ProcedureSimulada(
+            "CML04_GERA_VALE_20261115",
+            "acao",
+            "Cópia antiga da geração do vale",
+            ("@protocolo", "@valor"),
+            _nada,
+        ),
+        ProcedureSimulada(
+            "CML05_LISTA_PRODUTOS",
+            "lista",
+            "Produtos da coleção",
+            ("@colecao",),
+            _nada,
+            ("id", "rotulo", "preco"),
+        ),
+        ProcedureSimulada(
+            "CMLO5_LISTA_PRODUTOS_ESTOQUE",
+            "lista",
+            "Produtos com estoque (prefixo com a letra O)",
+            ("@filial",),
+            _nada,
+            ("id", "rotulo", "estoque"),
+        ),
+    ]
+}
+
+# tudo o que o banco simulado tem (no MVP: lido de sys.procedures, sys.views, sys.tables...)
+OBJETOS_DO_BANCO: dict[str, ProcedureSimulada] = {**PROCEDURES, **EXTRAS_DO_BANCO}
+
+
 def _passa(valor: Any, op: str, esperado: Any) -> bool:
     a, b = str(valor if valor is not None else "").casefold(), str(esperado).casefold()
     if op == "contem":
@@ -791,12 +854,73 @@ def _passa(valor: Any, op: str, esperado: Any) -> bool:
     return (a == b) == (op == "=")
 
 
+def habilitada_por_padrao(nome: str) -> bool:
+    """Sem registro no catálogo: os objetos de exemplo valem; cópias e extras, não."""
+    return nome in PROCEDURES and not eh_copia(nome)
+
+
 class CatalogoSimulado:
+    """As procedures simuladas, filtradas pelo catálogo (Fontes de dados): só o que está
+    habilitado aparece no construtor e pode ser executado, com o uso escolhido pela TI."""
+
+    def __init__(self, config: RepositorioCatalogoMemoria | None = None) -> None:
+        self.config = config if config is not None else RepositorioCatalogoMemoria()
+
+    def objetos_do_banco(self) -> list[ProcedureSimulada]:
+        """Tudo o que o banco tem, habilitado ou não (a leitura dos metadados)."""
+        return sorted(OBJETOS_DO_BANCO.values(), key=lambda p: p.nome)
+
+    @staticmethod
+    def _padrao(obj: ProcedureSimulada) -> ItemCatalogo:
+        return ItemCatalogo(
+            nome=obj.nome,
+            habilitada=habilitada_por_padrao(obj.nome),
+            tipo=obj.tipo,
+            descricao=obj.descricao,
+            parametros=obj.parametros,
+            colunas=obj.colunas,
+        )
+
+    def item(self, nome: str) -> ItemCatalogo | None:
+        """O que o catálogo diz do objeto (registro gravado ou o padrão)."""
+        obj = OBJETOS_DO_BANCO.get(nome)
+        if obj is None:
+            return None
+        return self.config.obter(nome) or self._padrao(obj)
+
+    def itens(self) -> list[tuple[ProcedureSimulada, ItemCatalogo]]:
+        """Cada objeto do banco com o que o catálogo diz dele (uma leitura só do catálogo)."""
+        gravados = {i.nome: i for i in self.config.listar()}
+        return [(o, gravados.get(o.nome) or self._padrao(o)) for o in self.objetos_do_banco()]
+
+    @staticmethod
+    def _como_ativa(obj: ProcedureSimulada, item: ItemCatalogo) -> ProcedureSimulada | None:
+        if not item.habilitada:
+            return None
+        return replace(obj, tipo=item.tipo, descricao=item.descricao or obj.descricao)
+
+    def _ativa(self, nome: str) -> ProcedureSimulada | None:
+        obj, item = OBJETOS_DO_BANCO.get(nome), self.item(nome)
+        return self._como_ativa(obj, item) if obj and item else None
+
     def procedures(self) -> list[ProcedureSimulada]:
-        return sorted(PROCEDURES.values(), key=lambda p: p.nome)
+        """Só as habilitadas, com o uso e a descrição do catálogo."""
+        ativas = (self._como_ativa(o, i) for o, i in self.itens())
+        return [p for p in ativas if p is not None]
+
+    def testar(self, nome: str, parametros: Mapping[str, Any]) -> list[Linha]:
+        """Teste pela tela Fontes de dados, mesmo antes de habilitar. Só leitura: a TI escolhe
+        o uso, e uma ação (que grava) não é testada aqui."""
+        obj, item = OBJETOS_DO_BANCO.get(nome), self.item(nome)
+        if obj is None or item is None or item.tipo not in TIPOS_DO_FORMULARIO:
+            raise ProcedureNaoLiberada(nome)
+        desconhecidos = set(parametros) - set(obj.parametros)
+        if desconhecidos:
+            raise ProcedureNaoLiberada(f"{nome}: parâmetros desconhecidos {sorted(desconhecidos)}")
+        return obj.executar(parametros)
 
     def executar(self, nome: str, parametros: Mapping[str, Any]) -> list[Linha]:
-        proc = PROCEDURES.get(nome)
+        proc = self._ativa(nome)
         if proc is None:
             raise ProcedureNaoLiberada(nome)
         desconhecidos = set(parametros) - set(proc.parametros)
@@ -817,7 +941,7 @@ class CatalogoSimulado:
         não recebem parâmetros, mas podem ser filtradas: (coluna, "=" | "!=" | "contem", valor),
         todos juntos (E). No MVP: `SELECT ... WHERE coluna = ?` com a coluna conferida.
         """
-        proc = PROCEDURES.get(nome)
+        proc = self._ativa(nome)
         if proc is None or proc.tipo not in TIPOS_DO_FORMULARIO or proc.objeto != objeto:
             raise ProcedureNaoLiberada(nome)
         if objeto not in ("view", "tabela"):
@@ -832,14 +956,14 @@ class CatalogoSimulado:
         ]
 
     def listar(self, nome: str, parametros: Mapping[str, Any]) -> list[Linha]:
-        proc = PROCEDURES.get(nome)
+        proc = self._ativa(nome)
         if proc is None or proc.tipo != "lista":
             raise ProcedureNaoLiberada(nome)
         return self.executar(nome, parametros)
 
     def consultar(self, nome: str, parametros: Mapping[str, Any]) -> Linha | None:
         """Consulta (botão do formulário): a primeira linha devolvida, ou nada."""
-        proc = PROCEDURES.get(nome)
+        proc = self._ativa(nome)
         if proc is None or proc.tipo != "consulta":
             raise ProcedureNaoLiberada(nome)
         linhas = self.executar(nome, parametros)

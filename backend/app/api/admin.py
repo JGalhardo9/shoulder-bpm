@@ -4,7 +4,7 @@ A permissão é checada aqui na API; esconder o botão na tela é só conveniên
 Toda rota nova de administração entra neste router e herda a proteção.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -448,12 +448,16 @@ def historico_usuarios(repo: RepoUsuariosDep) -> list[EventoUsuarioSaida]:
 
 
 @router.get("/acessos")
-def log_de_acessos(log: LogAcessosDep) -> list[AcessoSaida]:
+def log_de_acessos(
+    log: LogAcessosDep, de: datetime | None = None, ate: datetime | None = None
+) -> list[AcessoSaida]:
+    """`de` (incluído) e `ate` (excluído): o período, com fuso (sem fuso = UTC)."""
+    de, ate = (d if d is None or d.tzinfo else d.replace(tzinfo=UTC) for d in (de, ate))
     return [
         AcessoSaida(
             em=a.em, login=a.login, nome=a.nome, resultado=a.resultado, origem=a.origem, ip=a.ip
         )
-        for a in log.listar()
+        for a in log.listar(de, ate)
     ]
 
 

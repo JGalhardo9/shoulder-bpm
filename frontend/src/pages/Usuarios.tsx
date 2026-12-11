@@ -323,7 +323,7 @@ export default function Usuarios({ eu }: { eu: Usuario }) {
         </div>
 
         {aba === "subfuncoes" && (
-          <ListaSubfuncoes lojas={lojas} usuarios={usuarios ?? []} novaAberta={lojaNova}
+          <ListaSubfuncoes lojas={lojas} usuarios={usuarios ?? []} funcoes={funcoes} novaAberta={lojaNova}
             aoFecharNova={() => setLojaNova(false)} aoMudar={() => { carregarLojas(); void carregar(); }} />
         )}
 
@@ -862,9 +862,10 @@ function ListaFuncoes({ funcoes, usuarios, nomePessoa, aoMudar, aoEditar, aoApag
 
 // ---------------- subfunções (lojas por marca) ----------------
 
-function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }: {
+function ListaSubfuncoes({ lojas, usuarios, funcoes, novaAberta, aoFecharNova, aoMudar }: {
   lojas: Loja[];
   usuarios: UsuarioAdmin[];
+  funcoes: Funcao[];
   novaAberta: boolean;
   aoFecharNova: () => void;
   aoMudar: () => void;
@@ -875,8 +876,80 @@ function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }:
   const [apagando, setApagando] = useState<Loja | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const marcas = [...new Set(lojas.map((l) => l.marca))];
-  /** Quantas pessoas têm acesso à loja (pela marca inteira ou avulsa). */
-  const pessoas = (l: Loja) => usuarios.filter((u) => u.marcas.includes(l.marca) || u.lojas.includes(l.id)).length;
+  /** Quem tem acesso à loja (pela marca inteira ou avulsa). */
+  const quemTem = (l: Loja) => usuarios.filter((u) => u.marcas.includes(l.marca) || u.lojas.includes(l.id));
+  const pessoas = (l: Loja) => quemTem(l).length;
+  /** Painel "quem tem": uma loja ou uma marca inteira. */
+  const [vendo, setVendo] = useState<{ loja: Loja } | { marca: string } | null>(null);
+  const [buscaPessoa, setBuscaPessoa] = useState("");
+  const verPessoas = (v: { loja: Loja } | { marca: string }) => { setBuscaPessoa(""); setVendo(v); };
+  const [adicionandoPessoa, setAdicionandoPessoa] = useState(false);
+  const [tirandoPessoa, setTirandoPessoa] = useState<UsuarioAdmin | null>(null);
+  /** Só quem tem uma função com subfunção recebe lojas (como no Adicionar usuário). */
+  const comSubfuncao = new Set(funcoes.filter((f) => f.tem_subfuncao).map((f) => f.id));
+  const podeTerLojas = (u: UsuarioAdmin) => u.funcoes.some((f) => comSubfuncao.has(f));
+  const temAcesso = (u: UsuarioAdmin) =>
+    vendo ? ("loja" in vendo ? u.marcas.includes(vendo.loja.marca) || u.lojas.includes(vendo.loja.id) : u.marcas.includes(vendo.marca)) : false;
+  const candidatos = usuarios.filter((u) => podeTerLojas(u) && !temAcesso(u)).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const marcaDaLoja = (id: string) => lojas.find((l) => l.id === id)?.marca;
+
+  const gravarSubfuncao = async (u: UsuarioAdmin, marcas: string[], lojasU: string[], aviso: string) => {
+    setOcupado(true);
+    try {
+      await api.mudarSubfuncao(u.id, marcas, lojasU);
+      toast.success(aviso);
+      aoMudar();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const adicionarPessoa = (u: UsuarioAdmin) => {
+    if (!vendo) return;
+    setAdicionandoPessoa(false);
+    if ("loja" in vendo)
+      return gravarSubfuncao(u, u.marcas, [...u.lojas, vendo.loja.id], `${u.nome} agora tem acesso a ${vendo.loja.nome}.`);
+    // a marca inteira já cobre as lojas avulsas dela
+    return gravarSubfuncao(u, [...u.marcas, vendo.marca], u.lojas.filter((id) => marcaDaLoja(id) !== vendo.marca),
+      `${u.nome} agora tem a marca ${vendo.marca} inteira.`);
+  };
+
+  /** O que acontece ao tirar a pessoa (texto da confirmação). */
+  const efeitoDeTirar = (u: UsuarioAdmin) => {
+    if (!vendo) return "";
+    if ("marca" in vendo) return `${u.nome} deixa de ter todas as lojas da ${vendo.marca}. As lojas avulsas de outras marcas continuam.`;
+    if (u.marcas.includes(vendo.loja.marca)) {
+      const outras = lojas.filter((l) => l.marca === vendo.loja.marca && l.id !== vendo.loja.id).length;
+      return `${u.nome} tem a marca ${vendo.loja.marca} inteira. Tirando só ${vendo.loja.nome}, as outras ${outras} lojas da marca ficam como avulsas, e as lojas que abrirem depois não entram sozinhas.`;
+    }
+    return `${u.nome} deixa de ter acesso a ${vendo.loja.nome}.`;
+  };
+
+  const tirarPessoa = async () => {
+    const u = tirandoPessoa;
+    if (!u || !vendo) return;
+    setTirandoPessoa(null);
+    if ("marca" in vendo)
+      return gravarSubfuncao(u, u.marcas.filter((m) => m !== vendo.marca), u.lojas, `${u.nome} saiu da marca ${vendo.marca}.`);
+    const { loja } = vendo;
+    if (u.marcas.includes(loja.marca)) {
+      const outras = lojas.filter((l) => l.marca === loja.marca && l.id !== loja.id).map((l) => l.id);
+      return gravarSubfuncao(u, u.marcas.filter((m) => m !== loja.marca), [...new Set([...u.lojas, ...outras])].filter((id) => id !== loja.id),
+        `${u.nome} saiu de ${loja.nome}.`);
+    }
+    return gravarSubfuncao(u, u.marcas, u.lojas.filter((id) => id !== loja.id), `${u.nome} saiu de ${loja.nome}.`);
+  };
+
+  const listaVendo = (() => {
+    if (!vendo) return [];
+    const termo = buscaPessoa.trim().toLowerCase();
+    const base = "loja" in vendo ? quemTem(vendo.loja) : usuarios.filter((u) => u.marcas.includes(vendo.marca));
+    return base
+      .filter((u) => !termo || `${u.nome} ${u.login} ${u.email ?? ""}`.toLowerCase().includes(termo))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  })();
 
   const abrirEdicao = (l: Loja) => { setNova({ nome: l.nome, marca: l.marca }); setEditando(l); };
   const fecharFormulario = () => { setNova({ nome: "", marca: "" }); setEditando(null); aoFecharNova(); };
@@ -925,17 +998,27 @@ function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }:
                   <h3 className="text-lg font-semibold">{m}</h3>
                   <span className="text-xs text-muted-foreground">{daMarca.length} loja{daMarca.length === 1 ? "" : "s"}</span>
                 </div>
+                {(() => {
+                  const inteira = usuarios.filter((u) => u.marcas.includes(m)).length;
+                  return (
+                    <button type="button" onClick={() => verPessoas({ marca: m })}
+                      className="-mt-1 flex w-fit items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-marca transition-colors hover:bg-primary/10">
+                      <Users className="size-3.5" />
+                      {inteira ? `${inteira} pessoa${inteira === 1 ? "" : "s"} com a marca inteira` : "Ninguém com a marca inteira"}
+                    </button>
+                  );
+                })()}
                 <ul className="flex flex-col">
                   {daMarca.map((l) => {
                     const n = pessoas(l);
                     return (
                       <li key={l.id} className="group flex items-center gap-3 border-t border-border/70 py-2 text-sm first:border-t-0">
-                        <span className="min-w-0 flex-1">
+                        <button type="button" onClick={() => verPessoas({ loja: l })} aria-label={`Ver quem tem acesso a ${l.nome}`}
+                          className="min-w-0 flex-1 cursor-pointer text-left transition-colors hover:text-marca">
                           <span className="block truncate">{l.nome}</span>
                           {l.origem === "bpm" && <span className="block text-xs text-marca">Criada no BPM</span>}
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">{n ? `${n} pessoa${n === 1 ? "" : "s"}` : ""}</span>
-                        <span className="flex shrink-0 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        </button>
+                        <span className="hidden shrink-0 gap-0.5 group-hover:flex group-focus-within:flex">
                           <Button variant="ghost" size="icon" aria-label={`Editar ${l.nome}`}
                             className="size-7 text-muted-foreground hover:bg-primary/10 hover:text-marca"
                             onClick={() => abrirEdicao(l)}>
@@ -947,6 +1030,11 @@ function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }:
                             <Trash2 />
                           </Button>
                         </span>
+                        <button type="button" onClick={() => verPessoas({ loja: l })}
+                          className={cn("flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs transition-colors",
+                            n ? "bg-muted text-foreground hover:bg-primary/10 hover:text-marca" : "text-muted-foreground hover:bg-muted")}>
+                          <Users className="size-3" /> {n ? `${n} pessoa${n === 1 ? "" : "s"}` : "Ninguém"}
+                        </button>
                       </li>
                     );
                   })}
@@ -956,6 +1044,95 @@ function ListaSubfuncoes({ lojas, usuarios, novaAberta, aoFecharNova, aoMudar }:
           );
         })}
       </div>
+
+      <Dialog open={vendo !== null} onOpenChange={(v) => !v && setVendo(null)}>
+        {vendo && (
+          <SheetContent titulo={
+            <span className="flex flex-wrap items-center gap-2">
+              {"loja" in vendo ? vendo.loja.nome : vendo.marca}
+              <Badge variant="outline">{"loja" in vendo ? `Loja · ${vendo.loja.marca}` : "Marca inteira"}</Badge>
+            </span>
+          }>
+            <p className="-mt-2 text-sm text-muted-foreground">
+              {"loja" in vendo
+                ? "Quem tem acesso a esta loja: pela marca inteira ou com a loja escolhida avulsa."
+                : "Quem tem todas as lojas da marca, inclusive as que abrirem depois."}
+            </p>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input aria-label="Buscar pessoa" placeholder="Buscar pessoa" className="pl-9"
+                  value={buscaPessoa} onChange={(e) => setBuscaPessoa(e.target.value)} />
+              </div>
+              <Popover open={adicionandoPessoa} onOpenChange={setAdicionandoPessoa}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" disabled={ocupado}><UserPlus /> Adicionar pessoa</Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72 p-0">
+                  <Command>
+                    <CommandInput placeholder="Buscar pessoa…" />
+                    <CommandList>
+                      <CommandEmpty>
+                        {candidatos.length === 0
+                          ? "Ninguém para adicionar: só quem tem uma função com subfunção recebe lojas."
+                          : "Ninguém encontrado."}
+                      </CommandEmpty>
+                      {candidatos.map((u) => (
+                        <CommandItem key={u.login} value={`${u.nome} ${u.login}`} onSelect={() => adicionarPessoa(u)}>
+                          <Avatar nome={u.nome} className="size-6 text-[10px]" />
+                          <span className="min-w-0 flex-1 truncate">{u.nome}</span>
+                        </CommandItem>
+                      ))}
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+            </div>
+            <ul className="flex flex-col">
+              {listaVendo.map((u) => {
+                const avulsa = "loja" in vendo && !u.marcas.includes(vendo.loja.marca);
+                return (
+                  <li key={u.id} className="group flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-muted">
+                    <Avatar nome={u.nome} className="size-8" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm font-medium">{u.nome}</span>
+                      <span className="truncate text-xs text-muted-foreground">{u.email ?? u.login}</span>
+                    </span>
+                    {"loja" in vendo && (
+                      <span className={cn("shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1",
+                        avulsa ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-primary/10 text-marca ring-primary/20")}>
+                        {avulsa ? "Loja avulsa" : "Marca inteira"}
+                      </span>
+                    )}
+                    <Dica texto="Tirar o acesso" lado="left">
+                      <Button variant="ghost" size="icon" aria-label={`Tirar ${u.nome}`} disabled={ocupado}
+                        className="size-7 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => setTirandoPessoa(u)}>
+                        <UserMinus />
+                      </Button>
+                    </Dica>
+                  </li>
+                );
+              })}
+              {listaVendo.length === 0 && (
+                <li className="py-8 text-center text-sm text-muted-foreground">
+                  {buscaPessoa ? "Ninguém encontrado." : "Ninguém tem acesso ainda."}
+                </li>
+              )}
+            </ul>
+          </SheetContent>
+        )}
+      </Dialog>
+
+      <Confirmacao
+        aberto={tirandoPessoa !== null}
+        titulo={`Tirar ${tirandoPessoa?.nome ?? ""}?`}
+        texto={tirandoPessoa ? efeitoDeTirar(tirandoPessoa) : ""}
+        botao="Tirar acesso"
+        ocupado={ocupado}
+        aoConfirmar={tirarPessoa}
+        aoFechar={() => setTirandoPessoa(null)}
+      />
 
       <Dialog open={novaAberta || editando !== null} onOpenChange={(v) => !v && fecharFormulario()}>
         <DialogContent titulo={editando ? "Editar subfunção" : "Nova subfunção"} className="max-w-lg">

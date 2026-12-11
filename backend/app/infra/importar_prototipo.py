@@ -1,7 +1,8 @@
 """Leva do arquivo do protótipo (dados/prototipo.pkl) para o banco o que já mora no banco:
 usuários, funções, processos (versões, rascunhos, homologação e envios para produção), pedidos
 (com tarefas, histórico e chamadas de procedure), avisos, anexos, e-mails, log de acessos e as
-lojas mudadas no BPM. Depois disso, com o banco ligado, o arquivo não é mais usado.
+lojas mudadas no BPM e as Fontes de dados. Depois disso, com o banco ligado, o arquivo não é
+mais usado.
 
 Uso, com o banco no BPM_DATABASE_URL e as migrações aplicadas:
 
@@ -20,6 +21,8 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.catalogo.fontes import RepositorioCatalogoMemoria
+from app.catalogo.fontes_banco import gravar_item
 from app.config import get_settings
 from app.construtor.definicao import Processo
 from app.infra.acessos import LogAcessosMemoria
@@ -41,6 +44,7 @@ from app.infra.modelos import (
     Grupo,
     InstanciaBanco,
     LojaBanco,
+    ProcedureCatalogoBanco,
     ProcessoBanco,
     ProcessoRascunho,
     ProcessoVersao,
@@ -293,6 +297,12 @@ def _lojas(s: Session, r: RepositorioLojasMemoria) -> str:
     return "lojas: {} criadas, {} editadas e {} apagadas no BPM".format(*feitas)
 
 
+def _catalogo(s: Session, r: RepositorioCatalogoMemoria) -> str:
+    for item in r.listar():
+        gravar_item(s, item)
+    return f"fontes de dados: {len(r.listar())} registros"
+
+
 def main() -> int:
     settings = get_settings()
     if settings.database_url is None:
@@ -304,6 +314,7 @@ def main() -> int:
     processos = RepositorioProcessosMemoria(processos_exemplo())
     avisos, anexos, emails = AvisosMemoria(), AnexosMemoria(), CaixaEmails()
     acessos, lojas = LogAcessosMemoria(), RepositorioLojasMemoria(lambda: [])
+    catalogo = RepositorioCatalogoMemoria()
     arquivo = ArquivoDados(
         settings.arquivo_dados,
         {
@@ -315,6 +326,7 @@ def main() -> int:
             "emails": lambda: emails,
             "acessos": lambda: acessos,
             "lojas": lambda: lojas,
+            "catalogo": lambda: catalogo,
         },
     )
     if arquivo.carregar():
@@ -338,6 +350,7 @@ def main() -> int:
             (EmailBanco, lambda: _emails(s, emails)),
             (AcessoBanco, lambda: _acessos(s, acessos)),
             (LojaBanco, lambda: _lojas(s, lojas)),
+            (ProcedureCatalogoBanco, lambda: _catalogo(s, catalogo)),
         ]
         for tabela, importar in partes:
             if _vazia(s, tabela):

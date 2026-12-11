@@ -14,6 +14,21 @@ const RESULTADO: Record<AcessoLog["resultado"], { rotulo: string; icone: typeof 
 };
 
 type Filtro = "todos" | AcessoLog["resultado"];
+type Periodo = "hoje" | "7" | "30" | "tudo" | "periodo";
+
+/** Começo do dia (no fuso de quem vê), `dias` atrás. */
+const inicioDoDia = (dias = 0) => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - dias);
+  return d;
+};
+const doCampo = (valor: string, maisUmDia = false) => {
+  const [a, m, d] = valor.split("-").map(Number);
+  return new Date(a, m - 1, d + (maisUmDia ? 1 : 0));
+};
+const paraCampo = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Administração › Log de acessos: quem entrou, saiu ou foi barrado, e quando. */
 export default function LogAcessos() {
@@ -21,10 +36,31 @@ export default function LogAcessos() {
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [periodo, setPeriodo] = useState<Periodo>("tudo");
+  const [deCampo, setDeCampo] = useState(paraCampo(inicioDoDia(7)));
+  const [ateCampo, setAteCampo] = useState(paraCampo(inicioDoDia()));
 
+  // o período vai para a API (o banco filtra; não depende de quantos acessos a tela recebe)
   useEffect(() => {
-    api.logAcessos().then(setAcessos).catch((e: Error) => setErro(e.message));
-  }, []);
+    let de: Date | undefined;
+    let ate: Date | undefined;
+    if (periodo === "hoje") de = inicioDoDia();
+    else if (periodo === "7") de = inicioDoDia(6);
+    else if (periodo === "30") de = inicioDoDia(29);
+    else if (periodo === "periodo") {
+      if (deCampo) de = doCampo(deCampo);
+      if (ateCampo) ate = doCampo(ateCampo, true); // até o fim do dia escolhido
+    }
+    let vivo = true;
+    setAcessos(null);
+    api
+      .logAcessos(de?.toISOString(), ate?.toISOString())
+      .then((r) => vivo && setAcessos(r))
+      .catch((e: Error) => vivo && setErro(e.message));
+    return () => {
+      vivo = false;
+    };
+  }, [periodo, deCampo, ateCampo]);
 
   const contagem = (f: Filtro) => (acessos ?? []).filter((a) => f === "todos" || a.resultado === f).length;
   const visiveis = useMemo(() => {
@@ -39,14 +75,43 @@ export default function LogAcessos() {
       <div className="flex flex-col gap-1">
         <h1 className="text-4xl">Log de acessos</h1>
         <p className="text-sm text-muted-foreground">
-          Cada entrada e saída do sistema, e as tentativas de quem teve o acesso removido. No protótipo o log fica na memória e recomeça quando a API reinicia.
+          Cada entrada e saída do sistema, e as tentativas de quem teve o acesso removido.
         </p>
       </div>
 
       {erro && <p className="aviso-erro">{erro}</p>}
 
       <Card className="gap-5 p-0">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border px-6 py-4">
+          <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Período</span>
+          <Segmentado<Periodo>
+            rotulo="Período"
+            valor={periodo}
+            aoMudar={setPeriodo}
+            opcoes={[
+              { valor: "hoje", rotulo: "Hoje" },
+              { valor: "7", rotulo: "7 dias" },
+              { valor: "30", rotulo: "30 dias" },
+              { valor: "tudo", rotulo: "Tudo" },
+              { valor: "periodo", rotulo: "Escolher datas" },
+            ]}
+          />
+          {periodo === "periodo" && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <label className="flex items-center gap-2">
+                <span className="text-muted-foreground">De</span>
+                <Input type="date" className="h-9 w-40" value={deCampo} max={ateCampo || undefined}
+                  onChange={(e) => setDeCampo(e.target.value)} />
+              </label>
+              <label className="flex items-center gap-2">
+                <span className="text-muted-foreground">até</span>
+                <Input type="date" className="h-9 w-40" value={ateCampo} min={deCampo || undefined}
+                  onChange={(e) => setAteCampo(e.target.value)} />
+              </label>
+            </div>
+          )}
+        </div>
+        <div className="-mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
           <Segmentado<Filtro>
             rotulo="Filtrar por resultado"
             valor={filtro}
@@ -105,7 +170,7 @@ export default function LogAcessos() {
                 );
               })}
               {acessos !== null && visiveis.length === 0 && (
-                <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">Nenhum acesso registrado.</td></tr>
+                <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">{periodo === "tudo" ? "Nenhum acesso registrado." : "Nenhum acesso neste período."}</td></tr>
               )}
             </tbody>
           </table>

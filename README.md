@@ -95,8 +95,8 @@ Quatro processos de exemplo vêm prontos, recriados com nomes e dados **fictíci
 
   O admin também pode cancelar o pedido.
 - **Usuários:** acesso (usuário comum ou admin), funções, lojas (subfunção), espelhar outro usuário, remover acesso e apagar usuário.
-- **Fontes de dados:** o catálogo de procedures, views, tabelas e funções liberadas.
-- **Fila de atenção, E-mails e Log de acessos.**
+- **Fontes de dados:** o catálogo de procedures, views, tabelas e funções do banco: habilitar, dizer para que serve, ver onde é usado, testar e reler do banco (a decisão fica em `bpm_lite.ProcedureCatalogo`).
+- **Fila de atenção e Log de acessos.**
 
 ## Arquitetura
 
@@ -319,7 +319,7 @@ Nenhuma fase termina com teste falhando.
 | # | Fase | Situação |
 | --- | --- | --- |
 | 1 | Fundação: estrutura, migrações, login, layout | ✅ no protótipo (Okta aguardando a infraestrutura) |
-| 2 | Catálogo de procedures | 🟡 simulado no protótipo |
+| 2 | Catálogo de procedures | ✅ tela Fontes de dados (objetos simulados; leitura do SQL Server no MVP) |
 | 3 | Construtor de formulário | ✅ |
 | 4 | Construtor de etapas e versões | ✅ |
 | 5 | Motor de execução | 🟡 no protótipo, sem fila nem worker |

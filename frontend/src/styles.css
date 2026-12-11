@@ -247,7 +247,7 @@ h1, h2, h3 { font-family: var(--fonte-titulo); font-weight: 600; letter-spacing:
 .campo-form.largura-3 { grid-column: 1 / -1; }
 .campo-form.consulta .botao { align-self: flex-start; height: 42px; }
 .campo-form .erro-consulta { color: var(--perigo); }
-.campo-form > label, .campo-form > legend { font-weight: 500; color: var(--texto-2); padding: 0; }
+.campo-form > label, .campo-form > legend, .campo-form > .rotulo-campo { font-weight: 500; color: var(--texto-2); padding: 0; }
 .campo-form input:not([type=radio]):not([type=checkbox]), .campo-form select, .campo-form textarea {
   height: 42px; border: 1px solid var(--borda); border-radius: 8px; padding: 0 12px;
   font-size: 15px; font-family: inherit; background: #fff; color: var(--texto); width: 100%;
@@ -260,6 +260,14 @@ h1, h2, h3 { font-family: var(--fonte-titulo); font-weight: 600; letter-spacing:
 .campo-form select:disabled { background: var(--fundo); color: var(--texto-3); }
 /* escolha somente leitura: o navegador pinta tudo de cinza; destaca a opção marcada */
 .campo-form .opcao:has(input:disabled) { cursor: default; }
+/* somente leitura (preenchido pelo sistema): nem clica, nem seleciona, nem recebe o cursor */
+.campo-form.somente-leitura input:not([type=radio]):not([type=checkbox]),
+.campo-form.somente-leitura textarea,
+.campo-form.somente-leitura select {
+  pointer-events: none; user-select: none; caret-color: transparent; cursor: default;
+  background: var(--fundo); color: var(--texto-2); box-shadow: none; border-color: var(--borda, #e4e4e7);
+}
+.campo-form.somente-leitura .opcao { pointer-events: none; }
 .campo-form .opcao:has(input:disabled:not(:checked)) { color: var(--texto-3); }
 .campo-form .opcao:has(input:disabled:checked) { color: var(--texto); font-weight: 600; }
 .campo-form .opcao input:disabled:checked { accent-color: #4f46e5; opacity: 1; }

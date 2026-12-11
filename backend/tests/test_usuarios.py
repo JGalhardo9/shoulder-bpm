@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -244,6 +246,11 @@ def test_log_de_acessos(cliente: TestClient) -> None:
         ("ana.ribeiro", "saiu"),
         ("ana.ribeiro", "entrou"),
     ]
+    # período: amanhã em diante não tem nada; desde ontem tem tudo
+    agora = datetime.now(UTC)
+    url = "/api/admin/acessos"
+    assert cliente.get(url, params={"de": (agora + timedelta(days=1)).isoformat()}).json() == []
+    assert len(cliente.get(url, params={"de": (agora - timedelta(days=1)).isoformat()}).json()) >= 4
     _entrar(cliente, "carla.souza")
     assert cliente.get("/api/admin/acessos").status_code == 403
 

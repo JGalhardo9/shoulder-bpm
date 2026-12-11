@@ -9,7 +9,9 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import admin, auth, construtor, deps, pedidos, processos, suporte
+from app.api import admin, auth, construtor, deps, fontes, pedidos, processos, suporte
+from app.catalogo.fontes_banco import RepositorioCatalogoSql
+from app.catalogo.simulado import CatalogoSimulado
 from app.config import Ambiente, Settings, get_settings
 from app.infra.db import BancoNaoConfigurado, fabrica_de_sessoes
 from app.infra.exemplos import funcoes_exemplo, processos_exemplo, usuarios_exemplo
@@ -88,6 +90,7 @@ def arquivo_do_prototipo(caminho: str) -> ArquivoDados:
             "emails": lambda: deps._emails,
             "processos": lambda: processos._repo,
             "lojas": lambda: processos._lojas,
+            "catalogo": lambda: processos._catalogo.config,
         },
     )
 
@@ -101,6 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         deps.usar_banco(sessoes)
         processos._repo = RepositorioProcessosSql(sessoes, processos_exemplo())
         processos._lojas = RepositorioLojasSql(sessoes, processos._lojas._ler)
+        processos._catalogo = CatalogoSimulado(RepositorioCatalogoSql(sessoes))
     arquivo = (
         arquivo_do_prototipo(settings.arquivo_dados)
         if settings.guardar_em_arquivo and settings.database_url is None
@@ -158,6 +162,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin.router)
     app.include_router(construtor.router)
     app.include_router(suporte.router)
+    app.include_router(fontes.router)
     return app
 
 

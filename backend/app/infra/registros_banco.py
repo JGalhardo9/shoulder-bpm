@@ -191,11 +191,14 @@ class LogAcessosSql(LogAcessosMemoria):
                 )
             )
 
-    def listar(self) -> list[Acesso]:
+    def listar(self, de: datetime | None = None, ate: datetime | None = None) -> list[Acesso]:
+        consulta = select(AcessoBanco)
+        if de is not None:
+            consulta = consulta.where(AcessoBanco.em >= _para_banco(de))
+        if ate is not None:
+            consulta = consulta.where(AcessoBanco.em < _para_banco(ate))
         with self._sessoes() as s:
-            linhas = s.scalars(
-                select(AcessoBanco).order_by(AcessoBanco.id.desc()).limit(self._limite)
-            )
+            linhas = s.scalars(consulta.order_by(AcessoBanco.id.desc()).limit(self._limite))
             return [
                 Acesso(a.login, a.nome, a.resultado, a.origem, a.ip, _do_banco(a.em))
                 for a in linhas

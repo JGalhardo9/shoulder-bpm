@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, enderecoAnexo, ErrosDeCampo, type AnexoPedido, type Campo, type Pedido } from "../api";
 import CampoFormulario from "../formulario/CampoFormulario";
 import { aplicarValores, errosDoPasso, visivel, type Respostas } from "../formulario/condicoes";
@@ -307,9 +307,23 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
   const [motivo, setMotivo] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
+  const navegar = useNavigate();
+  const jaResolvida = Boolean((local.state as { resolvida?: boolean } | null)?.resolvida);
+
+  // aberto como tarefa (pelo sino, por Pendências ou por um link antigo), mas a tarefa não está
+  // mais com a pessoa (já decidida, cancelada, devolvida...): abre o pedido só para ver
   const carregar = useCallback(() => {
-    api.pedido(protocolo).then(setPedido).catch(() => setErro("Pedido não encontrado."));
-  }, [protocolo]);
+    api
+      .pedido(protocolo)
+      .then((p) => {
+        if (modo === "tarefa" && !p.minha_tarefa) {
+          navegar(`/pedidos/${protocolo}`, { replace: true, state: { resolvida: true } });
+          return;
+        }
+        setPedido(p);
+      })
+      .catch(() => setErro("Pedido não encontrado."));
+  }, [protocolo, modo, navegar]);
   useEffect(carregar, [carregar]);
 
   if (erro) return <p className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{erro}</p>;
@@ -348,7 +362,12 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
     <>
     {/* etapas ---------- */}
     <Card>
-      <h2 className="text-lg font-semibold">Etapas</h2>
+      <div className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold">Etapas</h2>
+        <p className="text-xs text-muted-foreground">
+          {pedido.status === "em_andamento" ? "Por onde o pedido passou até agora e onde ele está." : "O caminho que o pedido percorreu."}
+        </p>
+      </div>
       <ol className="flex flex-col">
         {[
           { id: "_envio", titulo: "Solicitação enviada", estado: "feito" as Estado, legenda: `${pedido.solicitante} · ${quando(pedido.criada_em)}` },
@@ -501,6 +520,15 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
           <span>Solicitação enviada. Você acompanha tudo por aqui ou em <Link to="/acompanhar" className="font-medium underline-offset-2 hover:underline">Acompanhar</Link>.</span>
         </div>
       )}
+      {jaResolvida && !pedido.minha_tarefa && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/60 px-4 py-3 text-sm">
+          <CircleCheck className="size-5 shrink-0 text-muted-foreground" />
+          <span className="flex-1">
+            Esta tarefa não está mais com você{pedido.status === "em_andamento" ? "" : ": o pedido já foi encerrado"}. Veja abaixo como ele está.
+          </span>
+          <Link to="/tarefas" className="font-medium text-marca underline-offset-2 hover:underline">Ver Pendências</Link>
+        </div>
+      )}
       {decidido && (
         <div role="status" className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           <CircleCheck className="size-5 shrink-0" />
@@ -549,10 +577,9 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
             </div>
           ))}
           {etapas}
-          <div className="grid items-start gap-6 lg:grid-cols-2">
-            {historico}
-            {dados}
-          </div>
+          {/* um embaixo do outro, na largura toda: primeiro o detalhe do pedido, depois o histórico */}
+          {dados}
+          {historico}
         </>
       )}
 

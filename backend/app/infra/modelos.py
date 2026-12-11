@@ -336,3 +336,20 @@ class LojaBanco(Base):
     apagada: Mapped[bool] = mapped_column(Boolean, server_default=false())
     criada_por: Mapped[str | None] = mapped_column(Unicode(200))
     criada_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+
+
+class ProcedureCatalogoBanco(Base):
+    """Fontes de dados: o que o BPM decidiu sobre cada procedure, view, tabela ou função do
+    banco (habilitada, uso, descrição) e os parâmetros e colunas da última leitura."""
+
+    __tablename__ = "ProcedureCatalogo"
+
+    nome: Mapped[str] = mapped_column(Unicode(128), primary_key=True)
+    habilitada: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    tipo: Mapped[str] = mapped_column(Unicode(20))  # lista, consulta, acao ou responsavel
+    descricao: Mapped[str] = mapped_column(Unicode(300))
+    parametros: Mapped[list[str]] = mapped_column(JSON)
+    colunas: Mapped[list[str]] = mapped_column(JSON)
+    alterado_por: Mapped[str | None] = mapped_column(Unicode(200))
+    alterado_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)
+    lido_em: Mapped[datetime | None] = mapped_column(DataHoraUTC)

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.api import deps, processos
 from app.api.deps import get_repositorio_usuarios
+from app.catalogo.simulado import CatalogoSimulado
 from app.config import Ambiente, Settings, get_settings
 from app.infra.anexos import AnexosMemoria
 from app.infra.avisos import AvisosMemoria
@@ -35,6 +36,7 @@ def _cliente(settings: Settings, repo: RepositorioUsuariosMemoria) -> Iterator[T
     # e-mails: nunca saem nos testes (sem SMTP nas configurações de teste) e ficam na caixa
     deps._emails = CaixaEmails()
     deps._enviador = EnviadorEmail(lambda: deps._emails, lambda: settings, em_segundo_plano=False)
+    processos._catalogo = CatalogoSimulado()  # Fontes de dados: o padrão, sem mudanças
     processos._lojas = RepositorioLojasMemoria(
         lambda: processos._catalogo.listar("GER_LISTA_LOJAS", {})
     )

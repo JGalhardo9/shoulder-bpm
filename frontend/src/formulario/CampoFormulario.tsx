@@ -21,6 +21,26 @@ export type BuscarConsulta = (campo: Campo, valores: Record<string, string>) => 
 
 export type BuscarOpcoes = (campo: Campo, valores: Record<string, string>) => Promise<OpcaoLista[]>;
 
+const FOCAVEIS =
+  ".campo-form input:not([type=hidden]):not([type=file]):not([readonly]):not(:disabled), " +
+  ".campo-form select:not(:disabled), .campo-form textarea:not(:disabled)";
+
+/** Enter num componente sai dele e vai para o próximo (como o Tab); no texto longo, Enter
+    continua quebrando a linha. Fora do último componente, só sai dele. */
+function enterVaiAoProximo(e: React.KeyboardEvent) {
+  const alvo = e.target as HTMLElement;
+  if (e.key !== "Enter" || e.defaultPrevented || e.shiftKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
+  if (!(alvo instanceof HTMLInputElement || alvo instanceof HTMLSelectElement)) return;
+  if (alvo instanceof HTMLInputElement && ["button", "submit", "file"].includes(alvo.type)) return;
+  e.preventDefault();
+  const area = alvo.closest("form") ?? alvo.closest("main") ?? document.body;
+  const todos = [...area.querySelectorAll<HTMLElement>(FOCAVEIS)].filter((el) => el.offsetParent !== null);
+  const nome = alvo instanceof HTMLInputElement && alvo.type === "radio" ? alvo.name : null;
+  const depois = todos.slice(todos.indexOf(alvo) + 1).find((el) => !nome || (el as HTMLInputElement).name !== nome);
+  if (depois) depois.focus();
+  else alvo.blur();
+}
+
 function formatarData(iso: unknown) {
   if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return String(iso ?? "");
   const [a, m, d] = iso.split("-");
@@ -168,6 +188,9 @@ function ValorLido({ codigo, campo, respostas, aoMudar, buscarConsulta, idInput,
     <input
       id={idInput}
       readOnly
+      tabIndex={-1}
+      aria-readonly="true"
+      aria-labelledby={`${idInput}-rotulo`}
       aria-describedby={descricao}
       className={numero ? "tabular-nums" : undefined}
       value={estado === "lendo" ? "Lendo…" : texto}
@@ -229,7 +252,7 @@ export default function CampoFormulario(props: Props) {
   const idErro = erro ? `${idInput}-erro` : undefined;
   const descricao = [idAjuda, idErro].filter(Boolean).join(" ") || undefined;
   const valor = respostas[campo.id];
-  const classe = `campo-form largura-${campo.largura}${erro ? " com-erro" : ""}`;
+  const classe = `campo-form largura-${campo.largura}${erro ? " com-erro" : ""}${campo.somenteLeitura ? " somente-leitura" : ""}`;
 
   if (campo.tipo === "consulta") return <Consulta {...props} classe={classe} />;
 
@@ -263,7 +286,7 @@ export default function CampoFormulario(props: Props) {
     const regra = multipla ? undefined : regraQueBate(campo, respostas);
     const opcoes = regra ? campo.opcoes.filter((o) => o.valor === regra.valor) : campo.opcoes;
     return (
-      <fieldset className={classe} aria-describedby={descricao}>
+      <fieldset className={classe} aria-describedby={descricao} onKeyDown={enterVaiAoProximo}>
         <legend>{rotulo}</legend>
         <div className="opcoes">
           {opcoes.map((o) => (
@@ -305,7 +328,7 @@ export default function CampoFormulario(props: Props) {
     );
   } else if (campo.somenteLeitura) {
     controle = (
-      <input id={idInput} readOnly aria-describedby={descricao}
+      <input id={idInput} readOnly tabIndex={-1} aria-readonly="true" aria-labelledby={`${idInput}-rotulo`} aria-describedby={descricao}
         value={campo.tipo === "data" ? formatarData(valor) : String(valor ?? "")} />
     );
   } else if (campo.tipo === "lista") {
@@ -353,8 +376,8 @@ export default function CampoFormulario(props: Props) {
   }
 
   return (
-    <div className={classe}>
-      <label htmlFor={idInput}>{rotulo}</label>
+    <div className={classe} onKeyDown={enterVaiAoProximo}>
+      {campo.somenteLeitura ? <span className="rotulo-campo" id={`${idInput}-rotulo`}>{rotulo}</span> : <label htmlFor={idInput}>{rotulo}</label>}
       {controle}
       {rodape}
     </div>

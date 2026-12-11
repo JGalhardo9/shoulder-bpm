@@ -2,6 +2,7 @@
 banco (SQLite em memória e, com BPM_TESTE_BANCO_URL, PostgreSQL; ver `apoio_banco`)."""
 
 import os
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -93,6 +94,17 @@ def test_log_de_acessos(sessoes: sessionmaker[Session] | None) -> None:
     for login in ("ana", "bia", "caio"):
         log.registrar(Acesso(login, login.title(), "entrou", "Login de desenvolvimento", None))
     assert [a.login for a in log.listar()] == ["caio", "bia"]  # os mais recentes
+
+
+def test_log_de_acessos_por_periodo(sessoes: sessionmaker[Session] | None) -> None:
+    log = LogAcessosSql(sessoes) if sessoes else LogAcessosMemoria()
+    dias = [datetime(2026, 12, d, 12, tzinfo=UTC) for d in (1, 5, 10)]
+    for dia, login in zip(dias, ("ana", "bia", "caio"), strict=True):
+        log.registrar(Acesso(login, login.title(), "entrou", "Okta", None, dia))
+    de, ate = datetime(2026, 12, 2, tzinfo=UTC), datetime(2026, 12, 10, tzinfo=UTC)
+    assert [a.login for a in log.listar(de, ate)] == ["bia"]
+    assert [a.login for a in log.listar(de=de)] == ["caio", "bia"]
+    assert [a.login for a in log.listar(ate=ate)] == ["bia", "ana"]
 
 
 def test_lojas(sessoes: sessionmaker[Session] | None) -> None:

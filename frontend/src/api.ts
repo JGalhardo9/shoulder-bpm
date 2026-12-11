@@ -131,24 +131,6 @@ export interface AcessoLog {
   ip: string | null;
 }
 
-export interface EmailEnviado {
-  id: number;
-  em: string;
-  para: { nome: string; email: string | null }[];
-  assunto: string;
-  texto: string;
-  protocolo: string | null;
-  link: string | null;
-  situacao: "simulado" | "enviando" | "enviado" | "erro" | "sem_destinatario";
-  erro: string | null;
-  desviado_para: string | null;
-}
-
-export interface EmailsAdmin {
-  config: { smtp: boolean; servidor: string | null; remetente: string; desvio: string | null };
-  emails: EmailEnviado[];
-}
-
 export interface EventoUsuario {
   em: string;
   por: string;
@@ -621,6 +603,36 @@ export class ErrosDeCampo extends Error {
   }
 }
 
+// ---------- Administração › Fontes de dados ----------
+export type UsoFonte = "lista" | "consulta" | "acao" | "responsavel";
+export interface ProcessoUso { codigo: string; nome: string; }
+export interface ObjetoFonte {
+  nome: string;
+  objeto: "proc" | "view" | "tabela" | "funcao";
+  tipo: UsoFonte;
+  usos: UsoFonte[];
+  descricao: string;
+  parametros: string[];
+  colunas: string[];
+  habilitada: boolean;
+  copia: boolean;
+  prefixo: string | null;
+  alterado_por: string | null;
+  alterado_em: string | null;
+  usado_em: ProcessoUso[];
+}
+export interface Fontes { lido_em: string | null; objetos: ObjetoFonte[]; processos: ProcessoUso[]; prefixos_parecidos: [string, string][]; }
+export interface MudancaFonte {
+  nome: string;
+  parametros_antes: string[];
+  parametros_depois: string[];
+  colunas_antes: string[];
+  colunas_depois: string[];
+  usado_em: ProcessoUso[];
+}
+export interface AtualizacaoFontes { lido_em: string; lidos: number; mudancas: MudancaFonte[]; }
+export interface TesteFonte { ok: boolean; linhas: Record<string, unknown>[]; colunas: string[]; duracao_ms: number; erro: string | null; }
+
 export const api = {
   me: () => requisicao<Usuario>("/api/me"),
   configLogin: () => requisicao<ConfigLogin>("/auth/config"),
@@ -764,8 +776,17 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ funcoes }),
     }),
-  logAcessos: () => requisicao<AcessoLog[]>("/api/admin/acessos"),
-  emails: () => requisicao<EmailsAdmin>("/api/admin/emails"),
+  logAcessos: (de?: string, ate?: string) =>
+    requisicao<AcessoLog[]>(`/api/admin/acessos?${new URLSearchParams({ ...(de && { de }), ...(ate && { ate }) })}`),
+  fontes: () => requisicao<Fontes>("/api/admin/fontes"),
+  alterarFonte: (nome: string, dados: { habilitada?: boolean; tipo?: UsoFonte; descricao?: string }) =>
+    requisicao<ObjetoFonte>(`/api/admin/fontes/${encodeURIComponent(nome)}`, { method: "PUT", body: JSON.stringify(dados) }),
+  atualizarFontes: () => requisicao<AtualizacaoFontes>("/api/admin/fontes/atualizar", { method: "POST" }),
+  testarFonte: (nome: string, parametros: Record<string, string>) =>
+    requisicao<TesteFonte>(`/api/admin/fontes/${encodeURIComponent(nome)}/testar`, {
+      method: "POST",
+      body: JSON.stringify({ parametros }),
+    }),
   protocolos: (busca: string, filtro: FiltroProtocolo) =>
     requisicao<ProtocoloResumo[]>(`/api/admin/protocolos?${new URLSearchParams({ busca, filtro })}`),
   suporte: (protocolo: string) => requisicao<Suporte>(`/api/admin/protocolos/${encodeURIComponent(protocolo)}`),

@@ -42,6 +42,11 @@ class LogAcessosMemoria:
         if len(self._acessos) > self._limite:
             del self._acessos[: len(self._acessos) - self._limite]
 
-    def listar(self) -> list[Acesso]:
-        """Do mais recente para o mais antigo."""
-        return list(reversed(self._acessos))
+    def listar(self, de: datetime | None = None, ate: datetime | None = None) -> list[Acesso]:
+        """Do mais recente para o mais antigo; `de` (incluído) e `ate` (excluído) limitam o
+        período."""
+        return [
+            a
+            for a in reversed(self._acessos)
+            if (de is None or a.em >= de) and (ate is None or a.em < ate)
+        ]

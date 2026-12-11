@@ -172,7 +172,8 @@ def test_cml01_reprovado_exige_motivo(c: TestClient) -> None:
     )
     pedido = r.json()
     assert pedido["status"] == "reprovada"
-    assert [e["estado"] for e in pedido["etapas"]] == ["feito", "cancelado", "cancelado"]
+    # só o que o pedido percorreu: reprovado na aprovação, a automação e o fim não aparecem
+    assert [e["estado"] for e in pedido["etapas"]] == ["feito"]
     assert pedido["eventos"][1]["detalhe"] == "Sem cupom"
 
 

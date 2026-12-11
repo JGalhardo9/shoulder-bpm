@@ -281,12 +281,28 @@ def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) ->
     return saida
 
 
-def _etapas(p: Processo, inst: Instancia, nomes: dict[str, str]) -> list[EtapaLinha]:
+def _etapas(
+    p: Processo, inst: Instancia, nomes: dict[str, str], so_percorridas: bool = False
+) -> list[EtapaLinha]:
+    """As etapas do pedido. `so_percorridas`: só as que o pedido já passou (e a atual), na
+    ordem em que passou; os caminhos que ele não tomou não aparecem."""
     passou = {e.etapa_id for e in inst.eventos if e.etapa_id} | set(inst.caminho)
+    if so_percorridas:
+        por_id = {e.id: e for e in p.etapas}
+        ordem = list(dict.fromkeys(inst.caminho))  # na ordem em que passou, cada uma uma vez
+        # pedido de antes do caminho guardado (ou guardado só em parte): as etapas com sinal de
+        # passagem que faltam vêm antes, na ordem do desenho
+        antes = [e.id for e in p.etapas_em_ordem() if e.id in passou and e.id not in ordem]
+        ordem = antes + ordem
+        if inst.etapa_atual and inst.etapa_atual not in ordem:
+            ordem.append(inst.etapa_atual)
+        etapas = [por_id[i] for i in ordem if i in por_id]
+    else:
+        etapas = list(p.etapas_em_ordem())
     com_erro = {e.etapa_id for e in inst.eventos if e.tipo == "erro"}
     tarefas = {t.etapa_id: t for t in inst.tarefas}
     saida = []
-    for etapa in p.etapas_em_ordem():
+    for etapa in etapas:
         if etapa.tipo in (TipoEtapa.INICIO, TipoEtapa.REGRA, TipoEtapa.AVISO):
             continue
         t = tarefas.get(etapa.id)
@@ -396,7 +412,7 @@ def _pedido(
         solicitante=nomes.get(inst.solicitante, inst.solicitante),
         criada_em=inst.criada_em,
         concluida_em=inst.concluida_em,
-        etapas=_etapas(p, inst, nomes),
+        etapas=_etapas(p, inst, nomes, so_percorridas=True),
         eventos=[_evento(e, nomes) for e in reversed(inst.eventos)],
         dados=_dados_legiveis(p, inst, catalogo),
         minha_tarefa=minha,
