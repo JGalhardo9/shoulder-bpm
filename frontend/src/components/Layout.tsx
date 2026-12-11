@@ -25,7 +25,7 @@ import { api, type Usuario } from "@/api";
 import { BuscaRapida, type ItemNavegacao } from "@/components/BuscaRapida";
 import { FaixaAmbiente, trocarModo, useAmbiente } from "@/components/FaixaAmbiente";
 import { SinoAvisos } from "@/components/SinoAvisos";
-import { MarcaShoulder } from "@/components/Marca";
+import { MarcaDaEmpresa, marcaDoEmail } from "@/components/Marca";
 import {
   Dica,
   DropdownMenu,
@@ -207,11 +207,11 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
           transition={{ type: "spring", stiffness: 400, damping: 40 }}
           className="sticky top-[var(--faixa,0px)] hidden h-[calc(100vh-var(--faixa,0px))] shrink-0 flex-col overflow-hidden border-r border-border bg-card md:flex"
         >
-          <div className={cn("relative flex h-16 items-center justify-center px-3", recolhido && "px-0")}>
+          <div className={cn("flex min-h-16 items-center justify-between gap-2 py-4 pr-3 pl-5", recolhido && "justify-center px-0")}>
             <Link to={naAdmin ? "/admin" : "/processos"} aria-label="Ir para a tela inicial">
-              <MarcaShoulder compacta={recolhido} />
+              <MarcaDaEmpresa marca={marcaDoEmail(usuario.email)} compacta={recolhido} />
             </Link>
-            {!recolhido && <div className="absolute top-1/2 right-3 -translate-y-1/2"><SinoAvisos lado="bottom" /></div>}
+            {!recolhido && <SinoAvisos lado="bottom" />}
           </div>
           {recolhido && <div className="mb-2 flex justify-center"><SinoAvisos lado="right" /></div>}
 
@@ -261,7 +261,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* ---------- topo (celular) ---------- */}
           <header className="sticky top-[var(--faixa,0px)] z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-4 backdrop-blur md:hidden">
-            <Link to="/processos" aria-label="Ir para a tela inicial"><MarcaShoulder /></Link>
+            <Link to="/processos" aria-label="Ir para a tela inicial"><MarcaDaEmpresa marca={marcaDoEmail(usuario.email)} deitada /></Link>
             <div className="flex items-center gap-1">
               <SinoAvisos />
               <button type="button" className="p-2" aria-label="Busca rápida" onClick={() => setBusca(true)}>

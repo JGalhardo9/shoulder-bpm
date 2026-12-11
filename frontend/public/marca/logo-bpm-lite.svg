@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 32" fill="none">
+  <defs>
+    <linearGradient id="f" x1="2" y1="30" x2="30" y2="2" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#047857"/>
+      <stop offset=".35" stop-color="#10b981"/>
+      <stop offset=".72" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="t" x1="88" y1="0" x2="126" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#059669"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="url(#f)"/>
+  <path d="M6.5 25.5C6.5 14.7 14.7 6.5 25.5 6.5c0 10.8-8.2 19-19 19Z" fill="#fff" fill-opacity=".2" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M4.9 27.1 6.5 25.5" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M12.9 19.1 14.6 17.4M17.4 14.6 19.1 12.9" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="11.6" cy="20.4" r="1.7" fill="#059669" stroke="#fff" stroke-width="1.4"/>
+  <circle cx="16" cy="16" r="2" fill="#fff"/>
+  <rect x="19" y="9.4" width="3.2" height="3.2" rx=".8" fill="#fff" transform="rotate(45 20.6 11)"/>
+  <path d="M8.6 5.2 9.3 7.7 11.8 8.4 9.3 9.1 8.6 11.6 7.9 9.1 5.4 8.4 7.9 7.7Z" fill="#fff" fill-opacity=".9"/>
+  <text x="42" y="22.5" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="19" letter-spacing="-0.4">
+    <tspan font-weight="700" fill="#18181b">BPM</tspan><tspan font-weight="500" fill="url(#t)"> Lite</tspan>
+  </text>
+</svg>
