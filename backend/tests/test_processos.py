@@ -354,14 +354,15 @@ def test_erro_de_automacao_so_admin_ve_o_motivo(c: TestClient) -> None:
 
     entrar(c, "ana.ribeiro")
     p = c.get(f"/api/pedidos/{protocolo}").json()
-    assert p["situacao"] == "Encerrado por erro no sistema"
-    assert p["concluida_em"] is not None and not p["pode_cancelar"]
-    encerrado = p["eventos"][0]
-    assert encerrado["tipo"] == "encerrado" and "erro no sistema" in encerrado["detalhe"]
-    assert "E101" not in encerrado["detalhe"]
+    assert p["situacao"] == "Parado por erro no sistema · a TI está resolvendo"
+    # parado, não encerrado: quem pediu ainda pode cancelar
+    assert p["concluida_em"] is None and p["pode_cancelar"]
+    parado = p["eventos"][0]
+    assert parado["tipo"] == "parado" and "TI já foi avisada" in parado["detalhe"]
+    assert "E101" not in parado["detalhe"]
     avisos = c.get("/api/avisos").json()["avisos"]
-    aviso = next(a for a in avisos if a["tipo"] == "cancelado")
-    assert aviso["titulo"] == f"Pedido #{protocolo} encerrado" and "E101" not in aviso["texto"]
+    aviso = next(a for a in avisos if a["tipo"] == "erro")
+    assert aviso["titulo"] == f"Pedido #{protocolo} parado" and "E101" not in aviso["texto"]
     assert all("E101" not in a["texto"] for a in avisos)
     assert "motivo_erro" not in p
     erro = next(e for e in p["eventos"] if e["tipo"] == "erro")
@@ -426,3 +427,43 @@ def test_historico_vira_aviso_e_limpar(c: TestClient) -> None:
 
     assert c.delete("/api/avisos").status_code == 204
     assert c.get("/api/avisos").json() == {"nao_lidos": 0, "avisos": []}
+
+
+def test_fila_de_atencao_reexecuta_com_dado_corrigido(c: TestClient) -> None:
+    entrar(c, "admin")  # o admin já entrou alguma vez (é quem recebe o aviso)
+    protocolo = enviar(c, "CML.01", {**CML01_LOJA, "nova_vendedora": "E101"})
+    entrar(c, "bruno.costa")
+    t = c.get("/api/tarefas/minhas").json()[0]
+    c.post(f"/api/tarefas/{t['id']}/decisao", json={"decisao": "aprovado", "versao": 1})
+    assert c.get("/api/admin/atencao").status_code == 403  # só admin
+
+    entrar(c, "admin")
+    avisos = c.get("/api/avisos").json()["avisos"]
+    assert any(a["tipo"] == "atencao" and a["protocolo"] == protocolo for a in avisos)
+    [item] = c.get("/api/admin/atencao").json()
+    assert (item["protocolo"], item["tentativas"], item["tipo_erro"]) == (protocolo, 1, "negocio")
+    assert item["procedure"] == "CML01_ALTERAR_VENDEDOR_VENDA_NEW" and "E101" in item["erro"]
+    campo = next(x for x in item["campos"] if x["id"] == "nova_vendedora")
+    assert (campo["parametro"], campo["valor"]) == ("@nova_vendedora", "E101")
+
+    # sem corrigir, falha de novo e continua na fila
+    r = c.post(f"/api/admin/atencao/{protocolo}/reexecutar", json={})
+    assert r.status_code == 200 and not r.json()["ok"] and "E101" in r.json()["erro"]
+    assert c.get("/api/admin/atencao").json()[0]["tentativas"] == 2
+    # só os dados que a automação usa
+    r = c.post(f"/api/admin/atencao/{protocolo}/reexecutar", json={"correcoes": {"motivo": "x"}})
+    assert r.status_code == 422
+
+    r = c.post(
+        f"/api/admin/atencao/{protocolo}/reexecutar",
+        json={"correcoes": {"nova_vendedora": "E102"}},
+    )
+    assert r.status_code == 200 and r.json()["ok"], r.text
+    assert r.json()["status"] == "concluida"
+    assert c.get("/api/admin/atencao").json() == []
+    p = c.get(f"/api/pedidos/{protocolo}").json()
+    tipos = [e["tipo"] for e in p["eventos"]]
+    assert "corrigido" in tipos and "reexecutado" in tipos
+    assert all(e["estado"] == "feito" for e in p["etapas"])  # o erro não fica pintado
+    r = c.post(f"/api/admin/atencao/{protocolo}/reexecutar", json={})
+    assert r.status_code == 409

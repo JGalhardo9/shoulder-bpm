@@ -539,7 +539,10 @@ export default function PedidoDetalhe({ modo = "acompanhar" }: { modo?: "tarefa"
       {pedido.status === "erro_automacao" && (
         <div role="alert" className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <CircleAlert className="size-5 shrink-0" />
-          <strong className="font-semibold">Erro de automação · pedido encerrado sozinho</strong>
+          <span>
+            <strong className="font-semibold">Parado por erro no sistema.</strong>{" "}
+            A TI já foi avisada e vai resolver; quando for resolvido, o pedido continua sozinho.
+          </span>
         </div>
       )}
 

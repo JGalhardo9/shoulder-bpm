@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { api, NaoAutenticado, type Usuario } from "./api";
 import Layout from "./components/Layout";
 import { Avisos } from "./components/ui/avisos";
-import EmConstrucao from "./pages/EmConstrucao";
+import FilaAtencao from "./pages/FilaAtencao";
 import Acompanhar from "./pages/Acompanhar";
 import ConstrutorEditor from "./pages/ConstrutorEditor";
 import ConstrutorLista from "./pages/ConstrutorLista";
@@ -70,10 +70,7 @@ export default function App() {
             <Route path="admin/construtor" element={<ConstrutorLista />} />
             <Route path="admin/construtor/:codigo" element={<ConstrutorEditor />} />
             <Route path="admin/catalogo" element={<FontesDados />} />
-            <Route
-              path="admin/atencao"
-              element={<EmConstrucao titulo="Fila de atenção" fase={5} />}
-            />
+            <Route path="admin/atencao" element={<FilaAtencao />} />
           </>
         )}
         <Route path="*" element={<Navigate to="/" replace />} />

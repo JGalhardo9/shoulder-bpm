@@ -163,15 +163,44 @@ def test_regra_desvia_o_caminho() -> None:
     assert muitos.tarefa_aberta() is not None
 
 
-def test_erro_na_automacao_encerra_o_pedido_sozinho() -> None:
+def test_erro_na_automacao_para_o_pedido_na_etapa() -> None:
     inst = _inst()
-    _motor(ExecutorFalso(falhar=True)).iniciar(_processo([AUTOMACAO, FIM]), inst)
+    erros: list[bool] = []
+    motor = _motor(ExecutorFalso(falhar=True))
+    motor._ao_erro_automacao = lambda _i, reexecucao: erros.append(reexecucao)
+    motor.iniciar(_processo([AUTOMACAO, FIM]), inst)
     assert inst.status == Status.ERRO_AUTOMACAO
-    assert inst.concluida_em is not None and inst.etapa_atual is None
+    assert inst.concluida_em is None and inst.etapa_atual == AUTOMACAO["id"]
     assert inst.eventos[-2].tipo == "erro"
     assert inst.eventos[-2].detalhe == "timeout"
-    assert inst.eventos[-1].tipo == "encerrado"
+    assert inst.eventos[-1].tipo == "parado"
     assert "timeout" not in (inst.eventos[-1].detalhe or "")
+    assert erros == [False]
+
+
+def test_reexecutar_segue_o_pedido_quando_a_automacao_passa() -> None:
+    p = _processo([AUTOMACAO, FIM])
+    inst = _inst()
+    executor = ExecutorFalso(falhar=True)
+    erros: list[bool] = []
+    motor = _motor(executor)
+    motor._ao_erro_automacao = lambda _i, reexecucao: erros.append(reexecucao)
+    motor.iniciar(p, inst)
+
+    motor.reexecutar(p, inst, "ti")  # falha de novo: continua parado, sem novo "parado"
+    assert inst.status == Status.ERRO_AUTOMACAO and inst.etapa_atual == AUTOMACAO["id"]
+    assert [e.tipo for e in inst.eventos].count("parado") == 1
+    assert erros == [False, True]
+
+    executor.falhar = False
+    motor.reexecutar(p, inst, "ti", {"filial": "2"})
+    assert inst.status == Status.CONCLUIDA and inst.dados["filial"] == "2"
+    tipos = [e.tipo for e in inst.eventos]
+    assert "corrigido" in tipos and tipos.count("reexecutado") == 2
+    assert inst.caminho.count(AUTOMACAO["id"]) == 1  # reexecutar não repete a etapa no caminho
+    assert [x.sucesso for x in inst.execucoes] == [False, False, True]
+    with pytest.raises(DecisaoInvalida):
+        motor.reexecutar(p, inst, "ti")
 
 
 def test_funcao_com_subfuncao_vai_so_para_quem_tem_a_loja() -> None:

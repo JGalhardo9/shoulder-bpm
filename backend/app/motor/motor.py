@@ -41,7 +41,9 @@ class Status:
 @dataclass
 class Evento:
     em: datetime
-    tipo: str  # enviado, tarefa, aprovado, reprovado, automacao, erro, concluido, comentario
+    # enviado, tarefa, aprovado, reprovado, automacao, erro, parado, reexecutado, corrigido,
+    # concluido, comentario...
+    tipo: str
     titulo: str
     detalhe: str | None = None
     usuario: str | None = None
@@ -165,7 +167,7 @@ class Motor:
         gerentes_da_loja: Callable[[str], tuple[str, ...]] = lambda _l: (),
         ao_mudar: Callable[[Processo, "Instancia"], None] = lambda _p, _i: None,
         ao_criar_tarefa: Callable[["Tarefa", "Instancia"], None] = lambda _t, _i: None,
-        ao_encerrar_por_erro: Callable[["Instancia"], None] = lambda _i: None,
+        ao_erro_automacao: Callable[["Instancia", bool], None] = lambda _i, _r: None,
         iniciar_processo: Callable[[str, dict[str, Any], "Instancia"], str | None] = (
             lambda _c, _d, _i: None
         ),
@@ -173,8 +175,9 @@ class Motor:
         # etapa "iniciar processo": abre o pedido do outro processo e devolve o protocolo
         # (None = o processo não existe ou não está publicado; a etapa só fica no histórico)
         self._iniciar_processo = iniciar_processo
-        # avisa quem pediu que o pedido foi encerrado por erro
-        self._ao_encerrar_por_erro = ao_encerrar_por_erro
+        # a automação falhou e o pedido parou (o bool diz se foi numa reexecução): avisa quem
+        # pediu e os admins, que veem o pedido na Fila de atenção
+        self._ao_erro_automacao = ao_erro_automacao
         # avisa os responsáveis (no protótipo, o aviso dentro do sistema; no MVP, também e-mail)
         self._ao_criar_tarefa = ao_criar_tarefa
         # chamado depois de cada mudança do pedido (ex.: exportar os dados da transação)
@@ -359,9 +362,58 @@ class Motor:
         inst.eventos.append(Evento(agora, "devolveu", titulo, None, usuario, tarefa.etapa_id))
         return quem
 
+    def reexecutar(
+        self,
+        processo: Processo,
+        inst: Instancia,
+        usuario: str,
+        correcoes: dict[str, Any] | None = None,
+    ) -> None:
+        """Pedido parado por erro de automação: roda a automação de novo e, dando certo, o
+        pedido segue sozinho. `correcoes` troca dados do pedido antes (campo → valor novo), e
+        cada troca fica no histórico. Falhando de novo, o pedido continua parado."""
+        if inst.status != Status.ERRO_AUTOMACAO:
+            raise DecisaoInvalida("Este pedido não está parado por erro de automação.")
+        etapa_id = inst.etapa_atual or next(
+            (e.etapa_id for e in reversed(inst.eventos) if e.tipo == "erro" and e.etapa_id), None
+        )
+        etapa = processo.etapa(etapa_id) if etapa_id else None
+        if etapa is None or etapa.tipo != TipoEtapa.AUTOMACAO:
+            raise DecisaoInvalida("Não foi possível achar a automação que deu erro.")
+        agora = self._agora()
+        rotulos = {c.id: c.rotulo for c in processo.formulario.campos()}
+        trocas = []
+        for campo, valor in (correcoes or {}).items():
+            antes = inst.dados.get(campo)
+            if antes != valor:
+                inst.dados[campo] = valor
+                de = antes if antes not in (None, "") else "—"
+                trocas.append(f"{rotulos.get(campo, campo)}: {de} → {valor}")
+        if trocas:
+            inst.eventos.append(
+                Evento(agora, "corrigido", "Dados corrigidos pela TI", "; ".join(trocas), usuario)
+            )
+        inst.eventos.append(
+            Evento(
+                agora,
+                "reexecutado",
+                f"{etapa.titulo}: automação reexecutada",
+                None,
+                usuario,
+                etapa.id,
+            )
+        )
+        inst.status = Status.EM_ANDAMENTO
+        inst.concluida_em = None
+        if inst.caminho and inst.caminho[-1] == etapa.id:
+            inst.caminho = inst.caminho[:-1]  # a etapa entra de novo no caminho ao rodar
+        self._avancar(processo, inst, etapa.id, reexecucao=True)
+        self._ao_mudar(processo, inst)
+
     def cancelar(self, processo: Processo, inst: Instancia, usuario: str, motivo: str) -> None:
-        """Encerra o pedido sem concluir; as tarefas abertas saem da lista de quem as tinha."""
-        if inst.status != Status.EM_ANDAMENTO:
+        """Encerra o pedido sem concluir; as tarefas abertas saem da lista de quem as tinha.
+        Vale também para o pedido parado por erro de automação."""
+        if inst.status not in (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO):
             raise DecisaoInvalida("Este pedido já foi encerrado e não pode ser cancelado.")
         motivo = motivo.strip()
         if not motivo:
@@ -379,7 +431,10 @@ class Motor:
 
     # ----- avanço -----
 
-    def _avancar(self, processo: Processo, inst: Instancia, etapa_id: str | None) -> None:
+    def _avancar(
+        self, processo: Processo, inst: Instancia, etapa_id: str | None, reexecucao: bool = False
+    ) -> None:
+        reexecutada = etapa_id if reexecucao else None  # só ela é a reexecução
         for _ in range(LIMITE_PASSOS):
             etapa = processo.etapa(etapa_id) if etapa_id else None
             if etapa is None:
@@ -397,7 +452,7 @@ class Motor:
                     destino = etapa.entao if avaliar(etapa.se, inst.dados) else etapa.senao
                     etapa_id = destino or processo.proxima(etapa.id)
                 case TipoEtapa.AUTOMACAO:
-                    if not self._automacao(etapa, inst):
+                    if not self._automacao(etapa, inst, etapa.id == reexecutada):
                         return
                     etapa_id = processo.proxima(etapa.id)
                 case TipoEtapa.SUBPROCESSO:
@@ -455,7 +510,7 @@ class Motor:
         )
         self._ao_criar_tarefa(tarefa, inst)
 
-    def _automacao(self, etapa: Etapa, inst: Instancia) -> bool:
+    def _automacao(self, etapa: Etapa, inst: Instancia, reexecucao: bool = False) -> bool:
         assert etapa.procedure
         params = {p: self._valor(c, inst) for p, c in etapa.parametros.items()}
         params["@chave_execucao"] = f"{inst.protocolo}:{etapa.id}:{inst.versao_processo}"
@@ -479,12 +534,12 @@ class Motor:
 
         try:
             linhas = self._executor.executar(etapa.procedure, params)
-        except Exception as erro:  # falha da procedure: o pedido se encerra sozinho
+        except Exception as erro:  # falha da procedure: o pedido para nesta etapa
             registrar(False, [], str(erro))
             agora = self._agora()
             inst.status = Status.ERRO_AUTOMACAO
-            inst.etapa_atual = None
-            inst.concluida_em = agora
+            inst.etapa_atual = etapa.id  # fica parado aqui, esperando a TI reexecutar
+            inst.concluida_em = None
             inst.eventos.append(
                 Evento(
                     agora,
@@ -494,16 +549,17 @@ class Motor:
                     etapa_id=etapa.id,
                 )
             )
-            inst.eventos.append(
-                Evento(
-                    agora,
-                    "encerrado",
-                    "Pedido encerrado automaticamente",
-                    "O pedido foi encerrado porque deu um erro no sistema. "
-                    "Abra um chamado com a TI informando o protocolo para resolver a situação.",
+            if not reexecucao:
+                inst.eventos.append(
+                    Evento(
+                        agora,
+                        "parado",
+                        "Pedido parado por erro no sistema",
+                        "Deu um erro no sistema e a TI já foi avisada. "
+                        "O pedido continua sozinho quando o problema for resolvido.",
+                    )
                 )
-            )
-            self._ao_encerrar_por_erro(inst)
+            self._ao_erro_automacao(inst, reexecucao)
             return False
         registrar(True, [dict(linha) for linha in linhas], None)
         # a saída da automação volta para os dados do pedido (ex.: o código do vale gerado)

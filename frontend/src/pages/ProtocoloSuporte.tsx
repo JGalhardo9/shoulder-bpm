@@ -8,6 +8,7 @@ import {
   Copy,
   ExternalLink,
   Info,
+  RotateCw,
   TriangleAlert,
   UserRound,
   type LucideIcon,
@@ -161,6 +162,11 @@ export default function ProtocoloSuporte() {
               <Button variant="outline" size="sm" disabled={vencendo} onClick={() => void vencerPrazo()}
                 title="Só em desenvolvimento: faz o prazo da etapa atual vencer agora">
                 <Timer /> Simular prazo vencido
+              </Button>
+            )}
+            {s.pedido.status === "erro_automacao" && (
+              <Button size="sm" asChild>
+                <Link to={`/admin/atencao?protocolo=${p.protocolo}`}><RotateCw /> Reexecutar na Fila de atenção</Link>
               </Button>
             )}
             <Button variant="outline" size="sm" onClick={copiar}><Copy /> Copiar resumo</Button>

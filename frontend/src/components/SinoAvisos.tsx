@@ -1,6 +1,6 @@
 /* Sino de avisos: tarefas novas, pedidos cancelados e o que acontece no histórico dos pedidos
    da pessoa; avisa na hora quando chega algo. */
-import { Bell, ClipboardCheck, History, Rocket, Trash2, XCircle } from "lucide-react";
+import { Bell, CircleAlert, ClipboardCheck, History, Rocket, ShieldAlert, Trash2, XCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Aviso } from "@/api";
@@ -14,12 +14,17 @@ function Icone({ tipo, className }: { tipo: string; className?: string }) {
   if (tipo === "tarefa") return <ClipboardCheck className={className} />;
   if (tipo === "historico") return <History className={className} />;
   if (tipo === "publicacao") return <Rocket className={className} />;
+  if (tipo === "atencao") return <ShieldAlert className={className} />;
+  if (tipo === "erro") return <CircleAlert className={className} />;
   return <XCircle className={className} />;
 }
 const COR: Record<string, string> = {
   tarefa: "bg-primary/10 text-marca", historico: "bg-zinc-100 text-zinc-600", publicacao: "bg-amber-50 text-amber-700",
+  erro: "bg-amber-50 text-amber-700",
 };
-const COR_TOAST: Record<string, string> = { tarefa: "text-marca", historico: "text-zinc-600", publicacao: "text-amber-700" };
+const COR_TOAST: Record<string, string> = {
+  tarefa: "text-marca", historico: "text-zinc-600", publicacao: "text-amber-700", erro: "text-amber-700",
+};
 
 const hora = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -36,6 +41,7 @@ export function SinoAvisos({ lado = "bottom" }: { lado?: "bottom" | "right" }) {
     setAberto(false);
     navegar(tipo === "tarefa" ? `/tarefas/${protocolo}`
       : tipo === "publicacao" ? `/admin/construtor/${encodeURIComponent(protocolo)}?aba=publicar`
+        : tipo === "atencao" ? `/admin/atencao?protocolo=${encodeURIComponent(protocolo)}`
         : `/pedidos/${protocolo}`);
   }, [navegar]);
 

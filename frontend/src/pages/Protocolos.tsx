@@ -8,7 +8,7 @@ import { Segmentado } from "@/components/ui/escolhas";
 import { quando } from "./formatos";
 import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloStatus, SeloTeste, Vazio } from "./visual";
 
-const ABERTO = new Set(["em_andamento"]);
+const ABERTO = new Set(["em_andamento", "erro_automacao"]);
 
 function passa(p: ProtocoloResumo, f: FiltroProtocolo) {
   if (f === "abertos") return ABERTO.has(p.status);

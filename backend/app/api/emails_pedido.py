@@ -133,13 +133,14 @@ def erro_automacao(
     inst: Instancia, nome_processo: str, usuarios: RepositorioUsuarios | None
 ) -> None:
     texto = (
-        f"O seu pedido #{inst.protocolo} ({nome_processo}) foi encerrado por um erro no sistema."
-        f"\n\nAbra um chamado com a TI informando o protocolo #{inst.protocolo}."
+        f"O seu pedido #{inst.protocolo} ({nome_processo}) parou por um erro no sistema."
+        "\n\nA TI já foi avisada e vai resolver. Quando o problema for resolvido, o pedido "
+        "continua sozinho; você não precisa fazer nada."
     )
     _enviar(
         inst,
         _para({inst.solicitante}, usuarios),
-        "Pedido encerrado por erro no sistema",
+        "Pedido parado por erro no sistema",
         texto,
         f"/pedidos/{inst.protocolo}",
     )

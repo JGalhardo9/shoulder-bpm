@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import admin, auth, construtor, deps, fontes, pedidos, processos, suporte
+from app.api import admin, atencao, auth, construtor, deps, fontes, pedidos, processos, suporte
 from app.catalogo.fontes_banco import RepositorioCatalogoSql
 from app.catalogo.simulado import CatalogoSimulado
 from app.config import Ambiente, Settings, get_settings
@@ -163,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(construtor.router)
     app.include_router(suporte.router)
     app.include_router(fontes.router)
+    app.include_router(atencao.router)
     return app
 
 

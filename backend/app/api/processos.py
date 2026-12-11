@@ -20,6 +20,7 @@ from app.api.deps import (
     VerHomologacaoDep,
 )
 from app.catalogo.simulado import CatalogoSimulado, Linha
+from app.config import get_settings
 from app.construtor.acesso import formulario_do_inicio
 from app.construtor.definicao import Etapa, Processo
 from app.exportacao.comandos import DadosPedido, ExportadorSimulado, montar
@@ -100,16 +101,33 @@ def criar_motor(
             )
         emails_pedido.tarefa_nova(t, inst, nome, usuarios)
 
-    def avisar_encerrado(inst: Instancia) -> None:
-        deps.get_avisos().registrar(
-            inst.solicitante,
-            "cancelado",
-            f"Pedido #{inst.protocolo} encerrado",
-            "Deu um erro no sistema. Abra um chamado com a TI para resolver.",
-            inst.protocolo,
-        )
+    def avisar_erro(inst: Instancia, reexecucao: bool) -> None:
+        """A automação falhou e o pedido parou: na 1ª vez, quem pediu é avisado (sem o motivo
+        técnico); os admins recebem no sino o aviso da Fila de atenção."""
         p = repo.obter_versao(inst.processo, inst.versao_processo)
-        emails_pedido.erro_automacao(inst, p.nome if p else inst.processo, usuarios)
+        nome = p.nome if p else inst.processo
+        if not reexecucao:
+            deps.get_avisos().registrar(
+                inst.solicitante,
+                "erro",
+                f"Pedido #{inst.protocolo} parado",
+                "Deu um erro no sistema e a TI já foi avisada. O pedido continua quando for "
+                "resolvido.",
+                inst.protocolo,
+            )
+            emails_pedido.erro_automacao(inst, nome, usuarios)
+        if usuarios is None:
+            return
+        grupo = get_settings().grupo_dev
+        for u in usuarios.listar():
+            if u.ativo and u.eh_admin(grupo):
+                deps.get_avisos().registrar(
+                    u.login,
+                    "atencao",
+                    "Automação com erro" + (" de novo" if reexecucao else ""),
+                    f"{nome} · #{inst.protocolo} · veja na Fila de atenção",
+                    inst.protocolo,
+                )
 
     def iniciar_processo(codigo: str, dados: dict[str, Any], origem: Instancia) -> str | None:
         """Etapa "iniciar processo": abre um pedido do outro processo em nome de quem pediu
@@ -147,7 +165,7 @@ def criar_motor(
         membros_da_funcao=funcoes.membros if funcoes else lambda _f: (),
         ao_mudar=exportar_pedido,
         ao_criar_tarefa=avisar_tarefa,
-        ao_encerrar_por_erro=avisar_encerrado,
+        ao_erro_automacao=avisar_erro,
         iniciar_processo=iniciar_processo,
     )
 
@@ -185,7 +203,17 @@ def vencer_prazos(
 
 
 # o que já tem aviso próprio (tarefa nova, cancelado, erro) ou foi feito por quem pediu
-_SEM_AVISO_DO_HISTORICO = {"tarefa", "cancelado", "erro", "encerrado", "enviado", "devolveu"}
+_SEM_AVISO_DO_HISTORICO = {
+    "tarefa",
+    "cancelado",
+    "erro",
+    "encerrado",
+    "parado",
+    "reexecutado",
+    "corrigido",
+    "enviado",
+    "devolveu",
+}
 # nesses o detalhe é do usuário (comentário, motivo); nos outros pode ser técnico
 _COM_DETALHE = {"comentario", "aprovado", "reprovado"}
 

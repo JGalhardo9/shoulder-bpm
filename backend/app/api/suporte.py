@@ -28,7 +28,7 @@ from app.motor.motor import Instancia, Status
 router = APIRouter(prefix="/api/admin", tags=["suporte"], dependencies=[Depends(usuario_dev)])
 
 Filtro = Literal["todos", "abertos", "atencao", "encerrados"]
-ABERTOS = (Status.EM_ANDAMENTO,)
+ABERTOS = (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO)
 
 
 # ---------- modelos ----------

@@ -49,7 +49,7 @@ router = APIRouter(prefix="/api", tags=["pedidos"])
 SITUACAO = {
     Status.CONCLUIDA: "Concluída",
     Status.REPROVADA: "Reprovada",
-    Status.ERRO_AUTOMACAO: "Encerrado por erro no sistema",
+    Status.ERRO_AUTOMACAO: "Parado por erro no sistema · a TI está resolvendo",
     Status.CANCELADA: "Cancelada",
 }
 
@@ -281,6 +281,16 @@ def _dados_legiveis(p: Processo, inst: Instancia, catalogo: CatalogoSimulado) ->
     return saida
 
 
+def etapa_com_erro(inst: Instancia) -> str | None:
+    """A automação em que o pedido está parado por erro (None se não está). Pedido antigo,
+    encerrado por erro antes de 11/12/2026, não guardou a etapa: vale o último erro."""
+    if inst.status != Status.ERRO_AUTOMACAO:
+        return None
+    return inst.etapa_atual or next(
+        (e.etapa_id for e in reversed(inst.eventos) if e.tipo == "erro" and e.etapa_id), None
+    )
+
+
 def _etapas(
     p: Processo, inst: Instancia, nomes: dict[str, str], so_percorridas: bool = False
 ) -> list[EtapaLinha]:
@@ -299,7 +309,7 @@ def _etapas(
         etapas = [por_id[i] for i in ordem if i in por_id]
     else:
         etapas = list(p.etapas_em_ordem())
-    com_erro = {e.etapa_id for e in inst.eventos if e.tipo == "erro"}
+    com_erro = {etapa_com_erro(inst)} - {None}
     tarefas = {t.etapa_id: t for t in inst.tarefas}
     saida = []
     for etapa in etapas:
@@ -371,7 +381,7 @@ def _da_funcao_que_cancela(p: Processo | None, usuario: UsuarioLogado) -> bool:
 
 
 def _pode_cancelar(inst: Instancia, usuario: UsuarioLogado, p: Processo | None = None) -> bool:
-    aberto = inst.status == Status.EM_ANDAMENTO
+    aberto = inst.status in (Status.EM_ANDAMENTO, Status.ERRO_AUTOMACAO)
     return aberto and (
         usuario.login == inst.solicitante or usuario.eh_dev or _da_funcao_que_cancela(p, usuario)
     )

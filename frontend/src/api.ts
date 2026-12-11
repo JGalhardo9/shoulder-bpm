@@ -633,6 +633,27 @@ export interface MudancaFonte {
 export interface AtualizacaoFontes { lido_em: string; lidos: number; mudancas: MudancaFonte[]; }
 export interface TesteFonte { ok: boolean; linhas: Record<string, unknown>[]; colunas: string[]; duracao_ms: number; erro: string | null; }
 
+export type TipoErroAtencao = "negocio" | "instabilidade" | "outro";
+export type CampoCorrigivel = { id: string; rotulo: string; parametro: string; valor: string | null; tipo: string };
+export type ItemAtencao = {
+  protocolo: string;
+  teste: boolean;
+  processo: string;
+  nome_processo: string;
+  solicitante: string;
+  criada_em: string;
+  etapa: string;
+  procedure: string | null;
+  erro: string | null;
+  tipo_erro: TipoErroAtencao;
+  parametros: Record<string, unknown>;
+  tentativas: number;
+  primeira_falha: string | null;
+  ultima_falha: string | null;
+  campos: CampoCorrigivel[];
+};
+export type ResultadoReexecucao = { ok: boolean; status: StatusPedido; situacao: string; erro: string | null };
+
 export const api = {
   me: () => requisicao<Usuario>("/api/me"),
   configLogin: () => requisicao<ConfigLogin>("/auth/config"),
@@ -790,6 +811,12 @@ export const api = {
   protocolos: (busca: string, filtro: FiltroProtocolo) =>
     requisicao<ProtocoloResumo[]>(`/api/admin/protocolos?${new URLSearchParams({ busca, filtro })}`),
   suporte: (protocolo: string) => requisicao<Suporte>(`/api/admin/protocolos/${encodeURIComponent(protocolo)}`),
+  filaAtencao: () => requisicao<ItemAtencao[]>("/api/admin/atencao"),
+  reexecutar: (protocolo: string, correcoes: Record<string, string> = {}) =>
+    requisicao<ResultadoReexecucao>(`/api/admin/atencao/${encodeURIComponent(protocolo)}/reexecutar`, {
+      method: "POST",
+      body: JSON.stringify({ correcoes }),
+    }),
   vencerPrazo: (protocolo: string) =>
     requisicao<Suporte>(`/api/admin/protocolos/${encodeURIComponent(protocolo)}/vencer-prazo`, { method: "POST" }),
   lojas: () => requisicao<Loja[]>("/api/admin/lojas"),

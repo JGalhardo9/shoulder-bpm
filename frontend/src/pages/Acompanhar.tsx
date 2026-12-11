@@ -10,7 +10,7 @@ import { quando } from "./formatos";
 import { CabecalhoPagina, SeloProtocolo, SeloSigla, SeloStatus, SeloTeste, Vazio } from "./visual";
 
 type Filtro = "abertos" | "encerrados" | "todos";
-const ABERTO = new Set(["em_andamento"]);
+const ABERTO = new Set(["em_andamento", "erro_automacao"]);
 
 export default function Acompanhar() {
   const [pedidos, setPedidos] = useState<PedidoResumo[] | null>(null);

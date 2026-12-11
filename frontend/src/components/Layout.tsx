@@ -135,6 +135,15 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
   useEffect(() => {
     if (ambiente && !verAdmin && local.pathname.startsWith("/admin")) navegar("/processos", { replace: true });
   }, [ambiente, verAdmin, local.pathname, navegar]);
+  // pedidos parados por erro de automação (só para os admins)
+  const [atencao, setAtencao] = useState(0);
+  useEffect(() => {
+    if (!verAdmin) return;
+    const atualizar = () => api.filaAtencao().then((f) => setAtencao(f.length)).catch(() => undefined);
+    atualizar();
+    window.addEventListener("bpm:atencao-mudou", atualizar);
+    return () => window.removeEventListener("bpm:atencao-mudou", atualizar);
+  }, [verAdmin, local.pathname]);
   const workspace: Item[] = [
     { rotulo: "Processos", para: "/processos", icone: LayoutGrid },
     { rotulo: "Pendências", para: "/tarefas", icone: ListChecks, contagem: tarefas },
@@ -145,7 +154,7 @@ export default function Layout({ usuario, aoSair }: { usuario: Usuario; aoSair: 
     { rotulo: "Usuários", para: "/admin/usuarios", icone: Users },
     { rotulo: "Construtor", para: "/admin/construtor", icone: Workflow },
     { rotulo: "Fontes de dados", para: "/admin/catalogo", icone: Database },
-    { rotulo: "Fila de atenção", para: "/admin/atencao", icone: ShieldAlert },
+    { rotulo: "Fila de atenção", para: "/admin/atencao", icone: ShieldAlert, contagem: atencao },
     { rotulo: "Log de acessos", para: "/admin/acessos", icone: ClipboardList },
   ];
   const itens = naAdmin ? admin : workspace;

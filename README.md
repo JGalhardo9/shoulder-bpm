@@ -96,7 +96,8 @@ Quatro processos de exemplo vêm prontos, recriados com nomes e dados **fictíci
   O admin também pode cancelar o pedido.
 - **Usuários:** acesso (usuário comum ou admin), funções, lojas (subfunção), espelhar outro usuário, remover acesso e apagar usuário.
 - **Fontes de dados:** o catálogo de procedures, views, tabelas e funções do banco: habilitar, dizer para que serve, ver onde é usado, testar e reler do banco (a decisão fica em `bpm_lite.ProcedureCatalogo`).
-- **Fila de atenção e Log de acessos.**
+- **Fila de atenção:** os pedidos parados porque uma automação deu erro, com o erro, os parâmetros e as tentativas; corrigir os dados que a automação usa, reexecutar (o pedido segue sozinho) ou encerrar.
+- **Log de acessos.**
 
 ## Arquitetura
 
