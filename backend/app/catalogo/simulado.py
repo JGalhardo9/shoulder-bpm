@@ -791,7 +791,8 @@ def _nada(_p: Mapping[str, Any]) -> list[Linha]:
 
 
 # Objetos que também existem no banco simulado, mas não vêm habilitados: cópias de backup e
-# teste (ficam ocultas na tela) e um prefixo com a letra O no lugar do zero, como no banco real.
+# teste (ficam ocultas na tela). O aviso de prefixos parecidos (CMLO5/CML05) vale para o banco
+# real; no exemplo não há nenhum (o CML05 fictício saiu a pedido do Juliano, 11/12/2026).
 EXTRAS_DO_BANCO: dict[str, ProcedureSimulada] = {
     p.nome: p
     for p in [
@@ -823,22 +824,6 @@ EXTRAS_DO_BANCO: dict[str, ProcedureSimulada] = {
             "Cópia antiga da geração do vale",
             ("@protocolo", "@valor"),
             _nada,
-        ),
-        ProcedureSimulada(
-            "CML05_LISTA_PRODUTOS",
-            "lista",
-            "Produtos da coleção",
-            ("@colecao",),
-            _nada,
-            ("id", "rotulo", "preco"),
-        ),
-        ProcedureSimulada(
-            "CMLO5_LISTA_PRODUTOS_ESTOQUE",
-            "lista",
-            "Produtos com estoque (prefixo com a letra O)",
-            ("@filial",),
-            _nada,
-            ("id", "rotulo", "estoque"),
         ),
     ]
 }

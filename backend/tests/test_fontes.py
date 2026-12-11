@@ -44,7 +44,8 @@ def test_lista_tudo_do_banco(cliente: TestClient) -> None:
     assert nomes["CML01_ALTERAR_VENDEDOR_VENDA_NEW"]["habilitada"]
     bkp = nomes["CML01_ALTERAR_VENDEDOR_VENDA_NEW_BKP"]
     assert bkp["copia"] and not bkp["habilitada"]
-    assert ["CML05", "CMLO5"] in dados["prefixos_parecidos"]
+    assert dados["prefixos_parecidos"] == []  # no exemplo não há prefixos parecidos
+    assert not any(n.startswith("CML05") for n in nomes)
     assert {"codigo": "CML.04", "nome": "Vale-troca e bonificação"} in dados["processos"]
     usos = [u["codigo"] for u in nomes["CML01_ALTERAR_VENDEDOR_VENDA_NEW"]["usado_em"]]
     assert usos == ["CML.01"]
@@ -72,7 +73,7 @@ def test_uso_e_descricao(cliente: TestClient) -> None:
     r = cliente.put(f"{URL}/VW_LOJAS_ATIVAS", json={"tipo": "acao"})
     assert r.status_code == 422  # view não grava
     r = cliente.put(
-        f"{URL}/CML05_LISTA_PRODUTOS", json={"habilitada": True, "descricao": "  A  b "}
+        f"{URL}/TIC01_LISTA_FILIAIS_DEV", json={"habilitada": True, "descricao": "  A  b "}
     )
     assert r.json()["descricao"] == "A b" and r.json()["habilitada"]
     assert cliente.put(f"{URL}/NAO_EXISTE", json={"habilitada": True}).status_code == 404
@@ -86,7 +87,7 @@ def test_testar(cliente: TestClient) -> None:
     r = cliente.post(f"{URL}/TIC01_LIBERA_ACESSOS/testar", json={"parametros": {}})
     assert r.status_code == 422
     # dá para testar antes de habilitar
-    r = cliente.post(f"{URL}/CML05_LISTA_PRODUTOS/testar", json={"parametros": {}})
+    r = cliente.post(f"{URL}/TIC01_LISTA_FILIAIS_DEV/testar", json={"parametros": {}})
     assert r.json()["ok"] and r.json()["linhas"] == []
     r = cliente.post(f"{URL}/TIC01_LISTA_FUNCIONARIOS/testar", json={"parametros": {"@x": 1}})
     assert not r.json()["ok"] and "desconhecidos" in r.json()["erro"]
@@ -144,7 +145,7 @@ def test_catalogo_memoria_e_banco(config: RepositorioCatalogoMemoria) -> None:
     lido = config.obter("TIC01_LISTA_FILIAIS")
     assert lido is not None and lido.alterado_em == em and lido.parametros == ("@tipo_funcionario",)
     assert "TIC01_LISTA_FILIAIS" not in {p.nome for p in catalogo.procedures()}
-    config.salvar_varios([ItemCatalogo("CML05_LISTA_PRODUTOS", True, "consulta", "Produtos")])
-    ativa = {p.nome: p for p in catalogo.procedures()}["CML05_LISTA_PRODUTOS"]
+    config.salvar_varios([ItemCatalogo("TIC01_LISTA_FILIAIS_DEV", True, "consulta", "Produtos")])
+    ativa = {p.nome: p for p in catalogo.procedures()}["TIC01_LISTA_FILIAIS_DEV"]
     assert ativa.tipo == "consulta" and ativa.descricao == "Produtos"
-    assert [i.nome for i in config.listar()] == ["CML05_LISTA_PRODUTOS", "TIC01_LISTA_FILIAIS"]
+    assert [i.nome for i in config.listar()] == ["TIC01_LISTA_FILIAIS", "TIC01_LISTA_FILIAIS_DEV"]
